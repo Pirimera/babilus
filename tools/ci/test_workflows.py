@@ -137,6 +137,22 @@ class ScopeTests(unittest.TestCase):
             jobs["publish-images"]["env"]["IMAGE_PREFIX"] + "-face", repository("face")
         )
 
+    def test_optional_rescan_skip_does_not_skip_release_gates(self) -> None:
+        jobs = workflow("release")["jobs"]
+        previous = "publish-images"
+        for name in (
+            "release-manifest",
+            "native-startup",
+            "sign-portable",
+            "publish-download",
+        ):
+            self.assertEqual(jobs[name]["needs"], previous)
+            self.assertIn(
+                f"!cancelled() && needs.{previous}.result == 'success'",
+                jobs[name]["if"],
+            )
+            previous = name
+
     def test_read_only_checks_and_release(self) -> None:
         ci = workflow("ci")
         self.assertEqual(ci["on"]["push"], {"branches": ["main"]})

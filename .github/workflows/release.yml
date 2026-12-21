@@ -181,6 +181,9 @@ jobs:
 
   release-manifest:
     needs: publish-images
+    # Fresh builds skip rescan. Gate each subsequent job on its direct prerequisite
+    # so the implicit success() check cannot propagate that optional skip.
+    if: ${{ !cancelled() && needs.publish-images.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -206,6 +209,7 @@ jobs:
 
   native-startup:
     needs: release-manifest
+    if: ${{ !cancelled() && needs.release-manifest.result == 'success' }}
     permissions:
       contents: read
     strategy:
@@ -278,7 +282,9 @@ jobs:
 
   sign-portable:
     needs: native-startup
-    if: github.repository == 'Pirimera/babilus' && github.event.repository.visibility == 'public' && vars.BRAIN_SIGN_PORTABLE == 'true'
+    if: >-
+      !cancelled() && needs.native-startup.result == 'success' &&
+      github.repository == 'Pirimera/babilus' && github.event.repository.visibility == 'public' && vars.BRAIN_SIGN_PORTABLE == 'true'
     runs-on: ubuntu-24.04
     environment: portable-signing
     permissions:
@@ -315,7 +321,9 @@ jobs:
 
   publish-download:
     needs: sign-portable
-    if: github.repository == 'Pirimera/babilus' && github.event.repository.visibility == 'public' && github.ref_type == 'tag'
+    if: >-
+      !cancelled() && needs.sign-portable.result == 'success' &&
+      github.repository == 'Pirimera/babilus' && github.event.repository.visibility == 'public' && github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     environment: portable-publishing
     permissions:
