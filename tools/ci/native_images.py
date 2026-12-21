@@ -85,6 +85,7 @@ def main() -> None:
     if {"aarch64": "arm64", "x86_64": "amd64"}[platform.machine()] != arch:
         raise SystemExit("Refusing an emulated build")
     output = Path(os.environ["RUNNER_TEMP"]) / "native"
+    command = ["docker", "buildx", "bake"]
     if args.rust_smoke:
         builds = [
             {
@@ -98,6 +99,8 @@ def main() -> None:
         ]
     else:
         (output / arch).mkdir(parents=True)
+        # Bake requires explicit permission for OCI exports outside the checkout.
+        command.append(f"--allow=fs.write={output / arch}")
         builds = json.loads(os.environ["RECIPES"])
     spec = bake(
         builds,
@@ -108,7 +111,7 @@ def main() -> None:
         smoke=args.rust_smoke,
     )
     subprocess.run(
-        ["docker", "buildx", "bake", "--file", "-"],
+        [*command, "--file", "-"],
         input=json.dumps(spec),
         text=True,
         check=True,

@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from tools.ci import release_plan as plan
 from tools.ci.native_images import bake, groups
+from tools.ci.native_images import main as build_native
 from tools.ci.python_images import ROOT, matrices
 from tools.lib.release import ROLES, RUST, manifest
 
@@ -104,6 +105,45 @@ class PlanTests(unittest.TestCase):
                     ),
                 ):
                     self.assertEqual(plan.tested(sha), not changes and not job_changes)
+
+    def test_bake_write_access_is_limited_to_native_exports(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            for machine, arch in [("aarch64", "arm64"), ("x86_64", "amd64")]:
+                env = {
+                    "ARCH": arch,
+                    "RUNNER_TEMP": tmp,
+                    "GITHUB_SERVER_URL": "https://github.com",
+                    "GITHUB_REPOSITORY": "Pirimera/babilus",
+                    "GITHUB_SHA": "a" * 40,
+                    "RECIPES": json.dumps(matrices(ROOT / "workers")[1]),
+                    "GATEWAY": "gateway:test",
+                    "CONSUMER": "consumer:test",
+                }
+                for smoke in (True, False):
+                    flags = ["--rust-smoke"] if smoke else []
+                    with (
+                        self.subTest(arch=arch, smoke=smoke),
+                        patch.dict(os.environ, env),
+                        patch("platform.machine", return_value=machine),
+                        patch("sys.argv", ["native_images", *flags]),
+                        patch("subprocess.run") as run,
+                    ):
+                        build_native()
+                        run.assert_called_once()
+                        dest = Path(tmp) / "native" / arch
+                        access = [] if smoke else [f"--allow=fs.write={dest}"]
+                        self.assertEqual(
+                            run.call_args.args[0],
+                            ["docker", "buildx", "bake", *access, "--file", "-"],
+                        )
+                        targets = json.loads(run.call_args.kwargs["input"])["target"]
+                        for role, target in targets.items():
+                            expected = (
+                                "type=docker"
+                                if smoke
+                                else f"type=oci,tar=false,dest={dest}/{role}"
+                            )
+                            self.assertEqual(target["output"], [expected])
 
     def test_native_groups_share_the_rust_builder_and_cover_each_platform(self) -> None:
         self.assertIsNone(groups([]))
