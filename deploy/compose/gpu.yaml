@@ -1,0 +1,45 @@
+# GPU overlay — NVIDIA Container Toolkit required.
+# Usage:
+#   tools/release/production-stack-up.sh check
+#
+# Set NVIDIA_VISIBLE_DEVICES per host (e.g. 0 or 0,1,2,3 for multi-GPU).
+
+x-gpu-deploy: &gpu-deploy
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            count: ${NVIDIA_GPU_COUNT:-1}
+            capabilities: [gpu]
+
+services:
+  ollama:
+    <<: *gpu-deploy
+    profiles: [inference]
+
+  vlm-service:
+    <<: *gpu-deploy
+    profiles: [inference]
+
+  vllm-llm:
+    <<: *gpu-deploy
+    profiles: [vllm]
+
+  vllm-vlm:
+    <<: *gpu-deploy
+    profiles: [vllm]
+
+  image-gen-service:
+    <<: *gpu-deploy
+    profiles: [generation]
+
+  tts-service:
+    <<: *gpu-deploy
+    profiles: [generation]
+
+  face-service:
+    profiles: [core]
+
+  ocr-service:
+    profiles: [core]

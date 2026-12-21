@@ -1,0 +1,230 @@
+name: deploy
+x-worker-security: &worker-security
+  restart: unless-stopped
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  redis:
+    image: brain-redis:local
+    build:
+      context: ../../deploy/images/redis
+    pull_policy: build
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    # Exposed on loopback only, so a host-run gateway can connect in dev.
+    ports:
+      - "127.0.0.1:6379:6379"
+    networks: [internal]
+
+  postgres:
+    image: brain-postgres:local
+    build:
+      context: ../../deploy/images/postgres
+    pull_policy: build
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    environment:
+      POSTGRES_USER: brain
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
+      POSTGRES_DB: brain
+    # Exposed on loopback only, so a host-run gateway can connect in dev.
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ../../database/schema/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks: [internal]
+
+  gateway:
+    image: ${GATEWAY_IMAGE:-brain-gateway:local}
+    build:
+      context: ../../
+      dockerfile: apps/gateway/Dockerfile
+      target: gateway
+    entrypoint: ["/usr/local/bin/brain-gateway"]
+    command: []
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/brain-health", "gateway"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    ports:
+      - "${GATEWAY_BIND_HOST:-127.0.0.1}:3080:3080"
+    env_file:
+      - ../../.env
+      - path: ../../.job-keys.env
+        required: true
+    volumes:
+      # Writable: PUT /v1/admin/routing/catalog persists to config/models/routing.yaml
+      - ../../config:/app/config
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /opt/brain:/host/root/opt/brain:ro
+    environment:
+      BRAIN_RUNTIME: service
+      LLM_MOCK: "false"
+      VLM_MOCK: "false"
+      EMBED_MOCK: "false"
+      DOCKER_LOGS_ENABLED: "false"
+      DEVICE_PROFILE: ${DEVICE_PROFILE:?DEVICE_PROFILE required}
+      BRAIN_BIND_HOST: "0.0.0.0"
+      BRAIN_BIND_PORT: "3080"
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql://brain:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}@postgres:5432/brain
+      BRAIN_CONFIG_DIR: /app/config
+      HOST_PROC_PATH: /host/proc
+      HOST_ROOT_PATH: /host/root
+      HOST_DISK_PATHS: ${HOST_DISK_PATHS:-/host/root/opt/brain,/host/root/opt/brain/data}
+      HOST_GPU_METRICS: ${HOST_GPU_METRICS:-false}
+      DOCKER_COMPOSE_PROJECT: ${DOCKER_COMPOSE_PROJECT:-deploy}
+      OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
+      EMBED_MODEL: ${EMBED_MODEL:-nomic-embed-text}
+      EMBED_DIMENSIONS: ${EMBED_DIMENSIONS:-768}
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    networks: [internal]
+
+  job-consumer:
+    image: ${JOB_CONSUMER_IMAGE:-brain-job-consumer:local}
+    stop_grace_period: 155s
+    build:
+      context: ../../
+      dockerfile: apps/gateway/Dockerfile
+      target: consumer
+    entrypoint: ["/usr/local/bin/brain-consumer"]
+    command: []
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/brain-health", "consumer"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    env_file:
+      - ../../.env
+      - path: ../../.job-keys.env
+        required: true
+    volumes:
+      - ../../config:/app/config:ro
+    environment:
+      BRAIN_RUNTIME: service
+      LLM_MOCK: "false"
+      VLM_MOCK: "false"
+      EMBED_MOCK: "false"
+      DOCKER_LOGS_ENABLED: "false"
+      DEVICE_PROFILE: ${DEVICE_PROFILE:?DEVICE_PROFILE required}
+      JOB_METRICS_PORT: "${JOB_METRICS_PORT:-3081}"
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql://brain:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}@postgres:5432/brain
+      BRAIN_CONFIG_DIR: /app/config
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    networks: [internal]
+
+  ops-console:
+    build:
+      context: ../../
+      dockerfile: apps/ops-console/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${OPS_CONSOLE_BIND_HOST:-127.0.0.1}:3090:3090"
+    env_file:
+      - ../../.env
+    environment:
+      PLATFORM_ADMIN_KEY: ${PLATFORM_ADMIN_KEY:?PLATFORM_ADMIN_KEY required}
+    depends_on:
+      - gateway
+    networks: [internal]
+
+  face-service:
+    <<: *worker-security
+    build:
+      context: ../../
+      dockerfile: workers/Dockerfile
+      args:
+        WORKER: face
+        PORT: "8030"
+        SERVICE_NAME: face-service
+    profiles: [core]
+    env_file:
+      - ../../.env
+    environment:
+      FACE_DATA_DIR: /data/face
+    volumes:
+      - ../../data/face:/data/face:ro
+    networks: [internal]
+
+  ocr-service:
+    <<: *worker-security
+    build:
+      context: ../../
+      dockerfile: workers/Dockerfile
+      args:
+        WORKER: ocr
+        PORT: "8040"
+        SERVICE_NAME: ocr-service
+        APT_PACKAGES: tesseract-ocr tesseract-ocr-tur tesseract-ocr-eng
+    profiles: [core]
+    env_file:
+      - ../../.env
+    networks: [internal]
+
+  transform-service:
+    <<: *worker-security
+    build:
+      context: ../../
+      dockerfile: workers/Dockerfile
+      args:
+        WORKER: transform
+        PORT: "8080"
+        SERVICE_NAME: transform-service
+        APT_PACKAGES: ffmpeg
+    profiles: [core]
+    env_file:
+      - ../../.env
+    networks: [internal]
+
+  video-service:
+    <<: *worker-security
+    build:
+      context: ../../
+      dockerfile: workers/Dockerfile
+      args:
+        WORKER: video
+        PORT: "8070"
+        SERVICE_NAME: video-service
+        APT_PACKAGES: ffmpeg
+    profiles: [core]
+    env_file:
+      - ../../.env
+    networks: [internal]
+
+networks:
+  internal:
+    driver: bridge
+
+volumes:
+  postgres_data:

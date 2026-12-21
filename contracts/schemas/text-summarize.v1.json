@@ -1,0 +1,113 @@
+{
+  "capability": {
+    "capability_id": "text.summarize",
+    "version": "1.0.0",
+    "locales": [
+      "tr",
+      "en"
+    ],
+    "modes": [
+      "sync"
+    ],
+    "requires_sources": true,
+    "required_input": []
+  },
+  "input_schema": {
+    "type": "object",
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "status",
+      "source_refs"
+    ],
+    "properties": {
+      "status": {
+        "enum": [
+          "draft",
+          "insufficient_evidence"
+        ]
+      },
+      "summary": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096,
+        "pattern": "\\S"
+      },
+      "source_refs": {
+        "type": "array",
+        "maxItems": 1,
+        "items": {
+          "type": "string",
+          "maxLength": 96,
+          "pattern": "^[a-zA-Z0-9_.-]+@[1-9][0-9]*$"
+        }
+      }
+    },
+    "if": {
+      "properties": {
+        "status": {
+          "const": "draft"
+        }
+      }
+    },
+    "then": {
+      "required": [
+        "summary"
+      ],
+      "properties": {
+        "source_refs": {
+          "minItems": 1
+        }
+      }
+    },
+    "else": {
+      "properties": {
+        "summary": false,
+        "source_refs": {
+          "maxItems": 0
+        }
+      }
+    }
+  },
+  "source_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "ref",
+      "text"
+    ],
+    "properties": {
+      "ref": {
+        "type": "string",
+        "maxLength": 96,
+        "pattern": "^[a-zA-Z0-9_.-]+@[1-9][0-9]*$"
+      },
+      "text": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096,
+        "pattern": "\\S"
+      }
+    }
+  },
+  "max_sources": 1,
+  "human_review": "required",
+  "limitations": [
+    "Requires an authorized local text model.",
+    "The reference identifies the input version. Check the draft against that source before use."
+  ],
+  "example": {
+    "version": "1.0.0",
+    "locale": "en",
+    "input": {},
+    "sources": [
+      {
+        "ref": "notice@2",
+        "text": "The opening has moved to May 10."
+      }
+    ]
+  }
+}

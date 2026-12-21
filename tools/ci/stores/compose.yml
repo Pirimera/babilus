@@ -1,0 +1,28 @@
+name: brain-ci-stores
+services:
+  redis:
+    build:
+      context: ../../../deploy/images/redis
+    image: brain-ci-redis:test
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+  postgres:
+    build:
+      context: ../../../deploy/images/postgres
+    image: brain-ci-postgres:test
+    environment:
+      POSTGRES_USER: brain
+      POSTGRES_PASSWORD: test
+      POSTGRES_DB: brain_test
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "brain", "-d", "brain_test"]
+      interval: 2s
+      timeout: 5s
+      retries: 20

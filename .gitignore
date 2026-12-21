@@ -1,0 +1,74 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.venv-training/
+venv/
+scripts/.venv-hf/
+tools/.venv-hf/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+dist/
+build/
+
+# Node
+node_modules/
+apps/ops-console/dist/
+/target/
+
+# Environment & secrets
+.env
+.env.*
+!/.env.example
+.job-keys.env*
+/release.env
+/.release-source
+/.runtime.lock
+*.pem
+
+# Cloudflare Tunnel — device-only secrets (never in git)
+# Template lives in deploy/networking/cloudflared/config.yml.example
+/cloudflared/
+
+# Data & logs (local dev)
+/reports/
+/research_notes/
+data/
+logs/
+*.log
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# Personal agent context and local permissions
+AGENTS.override.md
+CLAUDE.local.md
+.claude/settings.local.json
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Docker
+deploy/.env
+
+# Model weights (never in git)
+*.gguf
+*.safetensors
+*.bin
+*.pt
+*.pth
+
+# Keep live tenant settings, local backups and device keys out of source
+/config/tenants/*
+!/config/tenants/.gitkeep
+!/config/tenants/example-tenant.yaml.example
+/docs/archive/
+*.bundle
+*.dump
+*.key
+*.p12

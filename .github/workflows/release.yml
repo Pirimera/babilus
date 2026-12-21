@@ -1,0 +1,342 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      fresh:
+        description: Rebuild every role and rerun the control-plane tests
+        type: boolean
+        default: false
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  source:
+    if: github.repository == 'Pirimera/babilus' && github.event.repository.visibility == 'public'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      reuse: ${{ steps.plan.outputs.reuse }}
+      control: ${{ steps.plan.outputs.control }}
+    steps:
+      - name: Require main or a version tag at the current main commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            test "$GITHUB_REF" = refs/heads/main
+          else
+            [[ "$GITHUB_REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
+          fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Find unchanged images and successful checks on this exact revision
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FRESH: ${{ inputs.fresh }}
+        run: |
+          if [[ "$FRESH" == true ]]; then
+            python3 -m tools.ci.release_plan --fresh
+          else
+            python3 -m tools.ci.release_plan
+          fi
+
+  checks:
+    needs: source
+    uses: ./.github/workflows/ci.yml
+    with:
+      release: true
+      reuse: ${{ needs.source.outputs.reuse }}
+      control_tested: ${{ needs.source.outputs.control == 'true' }}
+
+  rescan:
+    needs: source
+    if: needs.source.outputs.reuse != '{}'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download previous indexes by digest
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+          REUSE: ${{ needs.source.outputs.reuse }}
+        run: |
+          set -euo pipefail
+          umask 077
+          auth="$(mktemp "$RUNNER_TEMP/ghcr.XXXXXXXX")"
+          trap 'rm -f "$auth"' EXIT
+          printf '%s' "$REGISTRY_TOKEN" | jq -Rs --arg user "$GITHUB_ACTOR" \
+            '{auths: {"ghcr.io": {auth: (($user + ":" + .) | @base64)}}}' > "$auth"
+          unset REGISTRY_TOKEN
+          jq -er 'to_entries[] | [.key,.value] | @tsv' <<< "$REUSE" |
+          while read -r role ref; do
+            [[ "$role" =~ ^[a-z-]+$ && "$ref" =~ ^ghcr\.io/pirimera/babilus-[a-z-]+@sha256:[0-9a-f]{64}$ ]]
+            dir="$RUNNER_TEMP/checked/$role"
+            mkdir -p "$dir"
+            skopeo copy --authfile "$auth" --all --preserve-digests --retry-times 3 "docker://$ref" "oci:$dir/layout"
+            echo "${ref##*@sha256:}" > "$dir/index.sha256"
+          done
+      - name: Recheck pinned indexes against the current vulnerability database
+        run: |
+          set -euo pipefail
+          bash tools/ci/scan-images.sh batch "$RUNNER_TEMP/checked"
+          cd "$RUNNER_TEMP/checked"
+          mkdir "$RUNNER_TEMP/verified"
+          cp --parents */index.sha256 "$RUNNER_TEMP/verified/"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: checked-reused
+          # Existing layers stay in GHCR. Publish by the exact rescanned digest.
+          path: ${{ runner.temp }}/verified/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  publish-images:
+    needs: [source, checks, rescan]
+    if: >-
+      github.repository == 'Pirimera/babilus' && github.event.repository.visibility == 'public' &&
+      !cancelled() && needs.source.result == 'success' && needs.checks.result == 'success' &&
+      (needs.rescan.result == 'success' || (needs.source.outputs.reuse == '{}' && needs.rescan.result == 'skipped'))
+    runs-on: ubuntu-24.04
+    env:
+      IMAGE_PREFIX: ghcr.io/pirimera/babilus
+      REUSE: ${{ needs.source.outputs.reuse }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: checked-*
+          merge-multiple: true
+          path: checked
+      - name: Verify the exact role set and scanned indexes before login
+        run: |
+          set -euo pipefail
+          python3 -c 'from tools.lib.release import ROLES; print(*sorted(ROLES), sep="\n")' > roles
+          diff -u roles <(ls -1A checked | LC_ALL=C sort)
+          for dir in checked/*; do
+            previous="$(jq -r --arg role "${dir##*/}" '.[$role] // empty' <<< "$REUSE")"
+            if [[ -n "$previous" ]]; then
+              test ! -e "$dir/layout"
+              digest="${previous##*@sha256:}"
+            else
+              digest="$(skopeo inspect --raw "oci:$dir/layout" | sha256sum | cut -d' ' -f1)"
+            fi
+            test "$digest" = "$(cat "$dir/index.sha256")"
+          done
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish without rebuilding and verify both commit tags
+        run: |
+          set -euo pipefail
+          mkdir digests
+          for dir in checked/*; do
+            role="${dir##*/}"
+            repository="$IMAGE_PREFIX-$role"
+            case "$role" in
+              gateway|job-consumer) repository="$IMAGE_PREFIX-rust-$role" ;;
+            esac
+            source="oci:$dir/layout"
+            if [[ ! -d "$dir/layout" ]]; then
+              source="docker://$repository@sha256:$(cat "$dir/index.sha256")"
+            fi
+            for tag in "sha-$GITHUB_SHA" "$GITHUB_SHA"; do
+              skopeo copy --all --preserve-digests --retry-times 3 --digestfile "digests/$role.digest" \
+                "$source" "docker://$repository:$tag"
+              test "$(cat "digests/$role.digest")" = "sha256:$(cat "$dir/index.sha256")"
+            done
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-digests
+          path: digests/
+          if-no-files-found: error
+
+  release-manifest:
+    needs: publish-images
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-digests
+          path: digests
+      - run: python3 tools/lib/release.py manifest "$GITHUB_SHA" digests > release.env
+      - name: Assemble the portable installer from the same committed files and scanned pins
+        run: python3 -I tools/release/build_bundle.py "$GITHUB_SHA" release.env portable
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: portable-${{ github.sha }}
+          path: portable/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ github.sha }}
+          path: release.env
+          if-no-files-found: error
+
+  native-startup:
+    needs: release-manifest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            machine: x86_64
+          - runner: ubuntu-24.04-arm
+            machine: aarch64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-${{ github.sha }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: portable-${{ github.sha }}
+          path: portable
+      - name: Require anonymous access to every pinned image
+        run: |
+          set -euo pipefail
+          export DOCKER_CONFIG="$(mktemp -d)"
+          echo "DOCKER_CONFIG=$DOCKER_CONFIG" >> "$GITHUB_ENV"
+          while IFS='=' read -r key ref; do
+            if [[ "$key" == *_IMAGE ]]; then
+              docker buildx imagetools inspect "$ref" >/dev/null
+            fi
+          done < release.env
+      - name: Verify the published services on their native architecture
+        env:
+          EXPECTED_MACHINE: ${{ matrix.machine }}
+          COMPOSE_PROJECT: babilus-ci
+        run: |
+          test "$(uname -m)" = "$EXPECTED_MACHINE"
+          python3 -I -c 'import yaml' || python3 tools/dev/sync-python.py tools
+          umask 077
+          printf 'POSTGRES_PASSWORD=%s\nPLATFORM_ADMIN_KEY=%s\nDEVICE_PROFILE=dev-local\n' \
+            "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" > .env
+          python3 deploy/install/init-job-keys.py
+          git rev-parse HEAD > .release-source
+          ./tools/release/production-stack-up.sh native-smoke
+      - name: Install and verify the portable CPU release on a fresh project
+        run: |
+          set -euo pipefail
+          if [[ -x tools/.venv/bin/python ]]; then
+            export PATH="$PWD/tools/.venv/bin:$PATH"
+          fi
+          cd portable
+          sha256sum -c babilus.pyz.sha256
+          site="$RUNNER_TEMP/babilus-cpu"
+          # This disposable signer exercises the verifier and never signs a release for distribution.
+          signer="$RUNNER_TEMP/ci-test-key"
+          ssh-keygen -q -t ed25519 -N '' -f "$signer"
+          printf 'brain-release %s\n' "$(cat "$signer.pub")" > "$signer.allowed"
+          ssh-keygen -Y sign -f "$signer" -n brain-release-v1 babilus.pyz
+          python3 -I ../deploy/install/babilusctl.py --signers "$signer.allowed" --revision "$GITHUB_SHA" install --profile cpu-cloud "$site"
+          test "$(cat "$site/current/.release-source")" = "$GITHUB_SHA"
+          # The native smoke stack still owns 3080 on this ephemeral runner.
+          python3 -I - "$site/deployment.json" <<'PY'
+          import json, pathlib, sys
+          profile = pathlib.Path(sys.argv[1])
+          profile.write_text(json.dumps({**json.loads(profile.read_text()), "gateway_port": 18080}))
+          PY
+          "$site/current/tools/release/production-stack-up.sh" up
+          "$site/current/tools/release/production-stack-up.sh" verify-running
+
+  sign-portable:
+    needs: native-startup
+    if: github.repository == 'Pirimera/babilus' && github.event.repository.visibility == 'public' && vars.BRAIN_SIGN_PORTABLE == 'true'
+    runs-on: ubuntu-24.04
+    environment: portable-signing
+    permissions:
+      actions: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: portable-${{ github.sha }}
+          path: portable
+      - name: Sign only the candidate tested on both architectures
+        env:
+          SIGNING_KEY: ${{ secrets.BRAIN_RELEASE_SIGNING_KEY }}
+          PUBLIC_KEY: ${{ vars.BRAIN_RELEASE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd portable
+          sha256sum -c babilus.pyz.sha256
+          key="$(mktemp "$RUNNER_TEMP/release-key.XXXXXXXX")"
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$key"
+          unset SIGNING_KEY
+          printf 'brain-release %s\n' "$PUBLIC_KEY" > "$RUNNER_TEMP/signers"
+          ssh-keygen -Y sign -f "$key" -n brain-release-v1 babilus.pyz
+          ssh-keygen -Y verify -f "$RUNNER_TEMP/signers" -I brain-release -n brain-release-v1 -s babilus.pyz.sig < babilus.pyz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-portable-${{ github.sha }}
+          path: |
+            portable/babilus.pyz
+            portable/babilus.pyz.sha256
+            portable/babilus.pyz.sig
+          if-no-files-found: error
+
+  publish-download:
+    needs: sign-portable
+    if: github.repository == 'Pirimera/babilus' && github.event.repository.visibility == 'public' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    environment: portable-publishing
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-portable-${{ github.sha }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-${{ github.sha }}
+      - name: Attach the signed installer to the verified version tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum -c babilus.pyz.sha256
+          grep -Fx "SOURCE_COMMIT=$GITHUB_SHA" release.env
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Babilus $GITHUB_REF_NAME" --notes "Source revision $GITHUB_SHA" "${flags[@]}" \
+            babilus.pyz babilus.pyz.sha256 babilus.pyz.sig release.env

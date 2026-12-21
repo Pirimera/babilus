@@ -1,0 +1,351 @@
+# Runbook
+
+On-call operations for Babilus on DGX Spark.
+
+## Access
+
+| Channel | URL / method | Who |
+|---------|--------------|-----|
+| Public API | Cloudflare Tunnel → gateway | Consumers |
+| Ops console | Tailscale → `http://127.0.0.1:3090` | DevOps |
+| SSH | Tailscale | DevOps |
+
+For [signed portable cutovers](../deployment/portable.md#upgrade-a-portable-site), keep the signed pair, original project, volume identities and keyring. A pending `.rollout.json` requires private verification or signed rollback. Keep ingress closed during recovery. The following store checks also apply when image digests change in an otherwise compatible release.
+
+## PostgreSQL and Redis image upgrades
+
+The [release manifest](../deployment/README.md#deploy-flow) selects both store images. The first release with these fields keeps PostgreSQL 16, Redis 7, the existing data paths and the same Compose project. It updates Alpine packages and uses Alpine's `su-exec` to start the PostgreSQL server as `postgres`.
+
+1. Before changing store digests, retain the matching previous bundle, manifest, image digests, Compose project name and volume identities. Check access to the two new packages and review changes to the server versions, UID, locale and persistence settings.
+2. With admission paused and running jobs drained, take a PostgreSQL backup and a consistent Redis snapshot. Protect the existing job keyring separately. Record the migration history, collation, pending job IDs and queue order privately. Preserve the Redis data volume across container recreation.
+3. Rehearse the upgrade and rollback on isolated copies. Verify a fresh schema, restore both backups into empty volumes, and test reopening copies of the existing data. Check server ownership, collation and ordering, job leases, pending jobs and the Redis maintenance flag. Resolve any [schema or protocol migration](#postgresql-schema-and-policy-upgrades) separately.
+4. During the approved maintenance window use the matching release bundle. Verify the active digests, readiness and queue contents before reopening admission. Never remove the original volumes or regenerate keys.
+5. If startup fails, keep admission paused. For compatible data and schema versions restore the complete previous bundle and manifest against the preserved volumes. A single gateway or consumer rollback leaves both stores unchanged. If data formats changed, restore coordinated backups on separate volumes and reconcile subsequent writes before resuming service.
+
+## PostgreSQL schema and policy upgrades
+
+**Upgrading from schema 010.** Read the [014 compatibility rehearsal](../deployment/README.md#schema-014-compatibility-rehearsal).
+Versions 011–014 add run records, per-attempt delivery checks, outcome events and
+retention rules. Use a matching gateway and consumer. Keep `BRAIN_RUN_LEDGER=0`
+until retention is configured. Review existing grants for newly supported
+capabilities and the new export requirements before enabling the timer.
+
+**Before an upgrade that includes 009 or 010**, read the [protocol switch](#job-protocol-versions-009-and-010) before running the commands below. If the upgrade also includes 008, follow [the job key preparation steps](#job-keys-and-version-008). Keep the existing Redis instance available until the migration finishes.
+
+The gateway and job consumer require the migration history included in their image. An empty database starts from [the current schema](../../database/schema/init.sql). An existing database needs the [numbered migrations](../../database/migrations/). Run maintenance utilities from a secure checkout of the exact target revision, with Python 3.11. Supply `DATABASE_URL` through the private operator environment and load the original `JOB_SECRET_KEYS` and `JOB_SECRET_ACTIVE_VERSION`. Supply the original `REDIS_URL` for legacy secret migration and queue rebuild. Keep stores private. The service images contain only Rust binaries.
+
+```bash
+python3 tools/dev/sync-python.py tools --dev
+tools/.venv/bin/python -m tools.database.migrations --check
+```
+
+The check is read-only. Exit code 0 means the ledger matches. A pending list exits 1. A conflict or invalid identity also exits 1 and lists the affected tenant IDs without printing credentials. Confirm ownership and correct the source policy before retrying. Preserve all rows. Never edit a migration already recorded in the ledger.
+
+For a pending upgrade, take a tested backup and stop policy writes from older processes. During the switch to version 006 keep the old gateway and consumer out of service until the new processes own authentication. A legacy process can still use its previous Redis index. Run the approved change explicitly.
+
+```bash
+tools/.venv/bin/python -m tools.database.migrations --apply
+tools/.venv/bin/python -m tools.database.migrations --check
+```
+
+The runner serializes upgrades, repeats the ownership checks under a writer lock and commits SQL plus checksums together. On failure the transaction rolls back. After a successful upgrade use a release that understands the recorded version. The deployment workflow checks the schema before starting the target release. It leaves pending upgrades for an explicit operator action.
+
+The application never executes schema changes on startup.
+
+Version 006 derives a unique credential digest from the policy document. If a key belongs to another tenant the API returns HTTP 409 with `POLICY_KEY_CONFLICT`. A policy update is durable even when Redis is down. The next successful lookup validates the stored revision and restores the cache. Tenant requests still need Redis for rate limiting. Verify `ready=true`, a successful request with a current test credential and HTTP 401 with its revoked predecessor.
+
+Version 007 adds `jobs.queued_at`. Drain active work and stop older gateway and consumer instances before upgrading. Both roles require the new ledger. An older writer can requeue jobs without resetting the timestamp. Existing rows keep an unknown timestamp until they re-enter the queue. They remain claimable. The queue percentiles and wait histograms omit unknown intervals. Check the schema and restart both roles from the same release.
+
+### Job keys and version 008
+
+1. Use the target release bundle and its `deploy/install/init-job-keys.py` in the installation directory. Fresh bootstrap initializes `.job-keys.env`. **Only for an installation still on 007 or earlier that has never used these keys**, run `python3 deploy/install/init-job-keys.py .` once from that directory. On a restore, recover the original file before bootstrap. A new key with the old name cannot recover existing data.
+2. Keep the file private (mode `0600`). Back it up separately from the database. The gateway and consumer read it through Compose. Keep these settings out of the shared `.env`. Avoid printing resolved Compose configuration. The device needs the same keyring for migration, admission and delivery.
+3. Pause submissions, retries and new claims. Let active work finish and stop all old gateway and consumer processes. Back up PostgreSQL and Redis. Keep the original Redis instance running. Confirm `REDIS_URL` selects the same database as the previous consumer. Run the [check, apply and check commands](#postgresql-schema-and-policy-upgrades) above with the new image. Run the numbered SQL through this runner so it also performs the encrypted import.
+4. The read-only check detects processing jobs and pending versions. Apply checks the legacy values under the jobs lock. Processing jobs, conflicting secrets, invalid credentials, a queued callback without its secret or an unavailable legacy store block the upgrade. Restore the missing data or reconcile with the receiver, then retry. A failure rolls back the schema, rows and ledger together. The importer leaves Redis untouched. Let old `job:callback_secret:*` entries expire.
+5. Check the schema again. For releases that include 009 continue with the [protocol switch](#job-protocol-versions-009-and-010) before restarting either role. Confirm a test job's signed delivery. Review failed and unconfirmed jobs with the receiver before retrying. The migration sends no callbacks. An expired failed job needs a replacement secret through `POST /v1/admin/jobs/{job_id}/requeue`. After new writes, use only releases compatible with the installed ledger and job protocol.
+
+**Rotation.** `JOB_SECRET_KEYS` is a JSON object mapping version names to base64-encoded 32-byte keys. Add a fresh key under a new name, distribute the expanded keyring to both roles, then change `JOB_SECRET_ACTIVE_VERSION` and recreate both services. Preserve every version referenced by `jobs.admission_key_version`, `job_callback_secrets.key_version` or `job_deliveries.key_version` and retain the matching backup keys. Production `--check` verifies the configuration and referenced version names on a current schema. It cannot detect different key material stored under an old name.
+
+**Retries.** For a given tenant and idempotency key, preserve the original input URLs including query strings, options, priority, callback URL and signing secret. A matching request returns the current job. HTTP 409 `IDEMPOTENCY_CONFLICT` means the input changed or the original admission cannot be verified, including jobs created before 008. Check the original job by ID before starting any distinct operation. An admin replacement changes delivery for the new attempt only.
+
+Queued and processing jobs retain their encrypted keys. Cancellation and confirmed delivery of a successful job remove the delivery key. Failed jobs and unconfirmed successful deliveries have a retry window of `CALLBACK_SECRET_TTL_SECONDS` (default seven days). The import preserves a shorter remaining Redis lifetime for these jobs. The consumer refuses unsigned delivery.
+
+### Job protocol versions 009 and 010
+
+[009](../../database/migrations/009_job_execution.sql) introduces admission order, execution and lease IDs, usage events and durable callback deliveries. [010](../../database/migrations/010_retry_metering.sql) retains measured cloud tokens across retries. The gateway and consumer must agree on both versions. Historical jobs receive a stable rank in creation and ID order. Historical totals and deliveries are never reconstructed from a result.
+
+1. Close external traffic independently of maintenance mode. Pause submissions, administrative retries and maintenance jobs. Drain the old sender while the old receiver still accepts its messages. Check running work and unresolved callbacks separately on an older release. The new drain counts queued and processing jobs plus pending deliveries in PostgreSQL. A timeout leaves maintenance enabled. Record the original state.
+2. Stop older consumers and gateway processes. Verify no active jobs remain in `processing`. On the new release a normal consumer shutdown stops claiming, waits up to `JOB_SHUTDOWN_SECONDS` (120 by default) for active jobs and lets an active delivery finish. Keep the Compose grace period at least 35 seconds longer. A killed process leaves ownership to expire. Check that detached inference has actually stopped before resuming.
+3. Back up the database and Redis and preserve all key versions separately. Upgrade the receiver first. Verify the signature over the exact bytes before accepting `delivery_id` and `run_id`. A duplicate with an unchanged digest must acknowledge once applied. Conflicting bodies must fail. Verify the [shared examples](../../contracts/test-vectors/callback-vectors.json) and test a lost acknowledgement.
+4. With writers stopped, run the [schema check, explicit apply and second check](#postgresql-schema-and-policy-upgrades). Retain the existing Redis database through any 008 import. A current ledger must report version 14. Review the reconciliation report below and run the [priority queue rebuild](#full-priority-queue-rebuild). Compare queued counts with PostgreSQL.
+5. Keep ingress closed, clear maintenance to permit `ready=true`, start the compatible pair and [verify the release](../deployment/README.md#production-release). With an isolated test tenant check real inference, a signed job, a lost acknowledgement, one usage record per run and a single application at the receiver. Restore the intended maintenance state before reopening ingress. If the host started in maintenance, keep ingress closed.
+6. A failed database transaction leaves the previous ledger intact. To resume that release also restore its receiver, configuration and queue. After a committed upgrade preserve all new rows and deploy only a [compatible pinned release](../deployment/README.md#production-release). Reverting an image alone cannot undo the protocol upgrade.
+
+### Callback recovery
+
+Run the reports from the maintenance checkout with the private database environment. These reports contain identifiers and state. Keep them private. The first command flags missing or expired credentials and unconfirmed historical results. Confirm each with the receiver. The second lists exhausted deliveries. Neither schedules work.
+
+```bash
+tools/.venv/bin/python -m tools.database.deliveries --reconcile
+tools/.venv/bin/python -m tools.database.deliveries
+```
+
+The sender retries after 1, 3 and 10 seconds. A lost process leaves a 60-second claim. The next sender signs the same stored bytes with a fresh timestamp. Pending events keep their own encrypted signing material across a manual rerun. A successful delivery removes its snapshot. An exhausted snapshot becomes eligible for removal after expiry or replacement of its run. Never log payloads, URLs, signatures or credentials.
+
+From the installed release directory, after resolving the receiver error, set `DELIVERY_ID` to a single exhausted event UUID. Only a current run with an unexpired credential and a retained signing snapshot can be scheduled again. Verify the status on the job and at the receiver. This command resets the delivery attempt count and does not call the model. A job requeue creates a separate run.
+
+```bash
+./tools/release/production-stack-up.sh compose run --rm --no-deps job-consumer --retry-delivery "$DELIVERY_ID"
+```
+
+## Collect process metrics
+
+Scrape each running replica directly with `GET /metrics`. Use the platform admin bearer token from protected collector configuration. If `OPS_REQUIRE_TAILSCALE` is enabled, use the existing trusted identity path. Keep both targets private and avoid logging headers. The consumer has no public ingress, API docs or host port mapping.
+
+| Process | Address | Expected label |
+|---|---|---|
+| Gateway | `gateway:3080` on the service network | `component="gateway"` |
+| Consumer | `job-consumer:3081` on the production service network | `component="job_consumer"` |
+
+A standalone consumer or development container listens on its own loopback interface by default. Use a different `JOB_METRICS_PORT` for each process sharing a network namespace. Production Compose binds inside the private container network. The target must be reachable from the collector in that network. With multiple replicas, configure target discovery per instance so successive samples come from the same process.
+
+Verify HTTP 401 without credentials, then HTTP 200 and `brain_process_info` with the expected label. Counters reset when a process restarts. The gateway omits the scrape operation from request timings. See [timing boundaries](../architecture/overview.md#süre-ölçümleri). A successful scrape reports the exporter's availability. Monitor `/ready` on the gateway and queue progress separately.
+
+For either runtime on schema 010, run the [read-only latency report](../../deploy/diagnostics/job-latency.sql) in a read-only database session. Use comparable 24-hour windows and report both sample counts. It measures successful jobs with valid timestamps and completed deliveries including retries. A requeued job retains only its latest timestamps. Check failed jobs separately. A null percentile means no eligible sample. The oldest queued job and pending delivery include earlier windows. Investigate a nonzero count with missing or negative age as a timestamp problem.
+
+The [Rust rehearsal](../../apps/gateway/README.md) exposes the same chat workload counters. Its consumer also exports `brain_delivery_attempt_ms` for individual delivery attempts. Use the SQL report for total delivery time including backoff.
+
+### Diagnose job failures
+
+The Rust services expose `brain_job_failures_total` on their private metrics endpoints. Check the change in each counter over the incident window. For example, this query separates gateway rejections, execution failures and delivery attempts.
+
+```promql
+sum by (component, phase, category) (increase(brain_job_failures_total[15m]))
+```
+
+| Phase | What increments the counter |
+|---|---|
+| `submit` | A rejected `POST /v1/jobs/submit`. Authentication and request parsing are included. An accepted job awaiting queue repair keeps its 202. |
+| `retry` | The consumer committed a failed attempt back to the queue. |
+| `failed` | The consumer committed a terminal execution failure. A stale lease cannot report either committed transition. |
+| `callback` | One failed send attempt, including a missing signing key. An exhausted delivery contributes once for its last attempt. Check `brain_callback_deliveries_total` for exhaustion. |
+
+| Category | First check |
+|---|---|
+| `admission` | Idempotency conflict, maintenance, disabled capability or unavailable store. Check the HTTP code and dependency health. |
+| `authorization` | HTTP 401/403 or a tenant or task permission revoked before execution. Check the current policy. |
+| `input` | Invalid submission, queued options or source media. Validate the input using synthetic data. |
+| `capacity` | HTTP 429, including rate and daily quota limits. Consult GPU and queue metrics separately. |
+| `model` | Inference timeout, unavailable provider or explicit worker failure. Check provider health. |
+| `schema` | A result failed decoding or validation. For a failed vision job any invalid subtask output selects this class. |
+| `delivery` | Check callback reachability and [delivery state](#callback-recovery). Inference may already have succeeded. |
+| `internal` | No known classification. Investigate the service without forwarding raw exceptions or job data. |
+
+These are per-process observations. A single job can have several attempts. Use PostgreSQL for durable counts, interrupted leases and reconciliation. For a specific `Job rejected` response, correlate the server-generated job ID and time with the consumer's private `job_failure` log. It includes the attempt, phase and category. The category stays out of polling and signed callback bodies. Keep job IDs out of metric labels.
+
+### Chat workload
+
+Collect seven uninterrupted days from the Rust gateways. Keep one time series per replica. Check target coverage and process restarts before aggregating. Use these PromQL queries over the same window. Retain only aggregated values. The measurements require no prompts, responses, URLs, credentials, tenant IDs or request IDs.
+
+```promql
+sum by (mode, result) (increase(brain_chat_requests_total[7d]))
+sum by (mode, upper) (increase(brain_chat_concurrency_total[7d]))
+sum by (mode, part, upper) (increase(brain_chat_token_lengths_total[7d]))
+sum by (status) (increase(brain_gateway_duration_ms_count{operation="chatCompletions"}[7d]))
+histogram_quantile(0.95, sum by (le) (increase(brain_gateway_application_ms_bucket{operation="chatCompletions",status="2xx"}[7d])))
+```
+
+The [chat counters](../../packages/brain-runtime/src/operations.rs) start after access checks. The HTTP histogram also includes early rejections. A streamed HTTP 200 can end with an application error. Use the result counter for completion and cancellation rates. Token bands cover reported or estimated counts when available. Each `upper` band is exclusive of the previous band and inclusive of its upper bound. `more` includes larger values. Concurrency is sampled on entry per process across both modes. Do not sum per-process peaks or treat a band as an exact peak. Inspect the busiest periods by instance and validate peak load separately before sizing the [device comparison](../../tests/performance/device.py). Incomplete coverage leaves production sizing and traffic cutover open. The [Rust upgrade](../deployment/README.md#rust-control-plane) allows isolated development to proceed.
+
+#### Offline seven-day report
+
+[workload.py](../../tests/performance/workload.py) reads standard input and needs only Python 3.11. Run it from the checkout on the collector. It opens no network connections and accepts no credentials. Supply the text body of **one successful gateway scrape** to `capture`. It emits a single JSON line containing numeric collection metadata, the declared runtime and fixed chat counters. Discard raw scrapes and keep the output private.
+
+Give each expected gateway a stable ordinal from 1 through `N`. Set `GENERATION` to a positive ordinal that changes whenever the supervisor detects a restart or instance replacement. The exporter has no start time and counter decreases alone cannot detect every restart. If restart history is unavailable, coverage cannot be verified.
+
+Use a shared schedule across replicas. `SLOT` is the scheduled UTC Unix second of the successful poll. Start with `SLOT=START` and repeat at 60-second intervals up to and including `START + 604800`. Keep exactly one line per slot per replica in time order. Skip a failed scrape and start a fresh window. Never forward-fill counters. The first sample establishes the baseline, leaving 10,080 one-minute deltas per replica.
+
+```bash
+umask 077
+# Run for each successful scrape, with the response body on standard input.
+python3 tests/performance/workload.py --runtime rust capture \
+  --replica "$REPLICA" --generation "$GENERATION" --at "$SLOT" \
+  >> "$PRIVATE_DIR/gateway-$REPLICA.jsonl"
+
+# After seven days, concatenate only the files from this window.
+cat "$PRIVATE_DIR"/gateway-*.jsonl |
+  python3 tests/performance/workload.py --runtime rust report \
+    --replicas "$N" --start "$START" --step 60 > "$PRIVATE_DIR/week.json"
+```
+
+Check both exit statuses. Each file belongs to a single replica and window. Use a separate directory and `--runtime rust` for a Rust run. A custom step must evenly divide a day and be at most 300 seconds. The report fails on missing or duplicate samples, mixed runtimes, counter resets, inconsistent distributions or no completed chat traffic.
+
+`daily_admitted` counts requests whose outcome was recorded in each successive 24-hour window. `modes` contains JSON and SSE outcome counts, per-request concurrency bands and token bands. `replicas` reports the highest observed concurrency band separately from the interval with the most outcomes. `http_2xx_p95` gives the histogram range containing p95 for duration and application time. The lower bound is exclusive and the upper bound inclusive. A null end indicates an open bound.
+
+A complete window still needs a check against expected business cycles, replica coverage, unusually quiet days and peak demand. The counters provide marginal distributions. They cannot identify the language mix, reproduce a joint workload or resolve a 5% change within one latency bucket. Keep the [paired performance trials](../../tests/README.md) and the [job latency report](../../deploy/diagnostics/job-latency.sql) separate from this sizing input.
+
+## Result cache upgrade
+
+Deploy the gateway and job consumer together. Stop older replicas from serving
+requests before checking usage. Old result keys expire on their existing TTLs.
+No Redis flush or database migration is needed. Historical job results and
+usage totals are preserved. Expect a cold text cache and additional vision
+inference when the same image URL is submitted repeatedly.
+
+With a dedicated test tenant and a fixed cloud route, submit a unique summary
+twice with the same locale and options. Both successful requests count toward
+the daily quota. Only the first adds provider tokens. The second keeps the
+original source and model and reports `usage.meter=cache` with zero new tokens.
+Changing the locale must cause a new provider request. On a single forced
+request use the boolean `options.no_cache=true` to bypass reads and writes.
+For queued jobs use distinct idempotency keys when exercising distinct runs.
+A repeated job ID retrieves the existing job.
+
+## Health checks
+
+The administrator report separates [GPU activity and dedicated memory](gpu-telemetry.md). If the host exposes only the NVIDIA model name, check the optional sample path and freshness before interpreting an absent reading. A measured zero indicates an idle GPU.
+
+```bash
+curl http://127.0.0.1:3080/health          # liveness
+curl http://127.0.0.1:3080/ready           # readiness + GPU
+curl -H "Authorization: Bearer $ADMIN_KEY" \
+  http://127.0.0.1:3080/v1/admin/health/detail
+```
+
+### Check a sample job
+
+Readiness checks dependencies. To verify the full path, follow one authorized synthetic job with the same tenant credential from HTTP 202 to `GET /v1/jobs/{job_id}`. Confirm `status=completed`, validate its expected output and check `callback_delivery.state=delivered` and the signature at the receiver. Investigate a failed job, an exhausted callback or a timeout separately. Replaying inference can duplicate work.
+
+The [isolated comparison](../../tests/e2e/check_job_diagnostics.py) does this locally with disposable stores, a fixed model response and a loopback receiver. After the [test setup](../../tests/README.md#çalıştırma), run it from the checkout.
+
+```bash
+tools/.venv/bin/python -m tests.e2e.check_job_diagnostics
+```
+
+### Check configuration
+
+Config cross-reference validation (repo or `/opt/brain` after bootstrap):
+
+```bash
+./tools/ci/validate-config.sh
+```
+
+## Common incidents
+
+### Gateway not ready
+
+1. Check containers: `./tools/release/production-stack-up.sh compose ps`
+2. Check gateway logs: `./tools/release/production-stack-up.sh compose logs gateway --tail 100`
+3. Verify Redis/Postgres: `./tools/release/production-stack-up.sh compose logs redis postgres`
+
+### GPU busy / queue backlog
+
+1. Ops console → Queue tab
+2. Check the actual physical device for each group against `gpu_mutex.device_by_group` in [the active profile](../../config/devices/profiles.yaml). Use separate ordinals only after pinning workers accordingly. `single_heavy` serializes all heavy groups.
+3. New heavy work requires Redis and a PostgreSQL session advisory lock. Use session affinity for this connection. A missing Redis key alone cannot release a live session. Check `brain_gpu_mutex_wait_ms` and `brain_gpu_lease_events_total` before restarting anything.
+4. A simultaneous loss of both stores or inference that continues after its caller dies can outlive these locks. Confirm the device and workers are idle before reopening traffic. Never clear a live owner's key manually.
+
+### Stuck queued jobs (DB queued, Redis empty)
+
+Jobs remain `queued` in PostgreSQL while the consumer is idle and clients time out.
+
+1. Check both stores. Startup and periodic [repair](../../packages/brain-runtime/src/consumer.rs) add missing sorted-set members in admission order. Periodic repair defaults to a 60-second interval and a minimum job age of 300 seconds.
+2. To repair a single queued job immediately, call `POST /v1/jobs/{job_id}/ensure-enqueued` with its tenant API key.
+3. Review `./tools/release/production-stack-up.sh compose logs --tail 50 job-consumer` and check for recovered jobs. If inference already finished, follow [callback recovery](#callback-recovery).
+
+### Full priority queue rebuild
+
+Use the maintenance checkout and environment described in [schema upgrades](#postgresql-schema-and-policy-upgrades) after the switch from lists to sorted sets or a loss of Redis state. Keep external submissions and administrative changes paused. Stop all consumers, finish active work and verify that no jobs remain in `processing`. Check the current schema before applying the rebuild.
+
+```bash
+tools/.venv/bin/python -m tools.database.migrations --check
+tools/.venv/bin/python -m tools.database.rebuild_queue --apply
+```
+
+Compare the reported count with the PostgreSQL count of queued jobs before resuming. The command builds private expiring lanes, checks their counts and switches all four priority lanes together. A concurrent writer or active job aborts the rebuild. Older list keys are never read. Startup and periodic repairs fill missing entries without changing admission order. They are safe to repeat.
+
+### Weekly dataset preparation
+
+Schema 014 requires explicit dataset scope. Set `TRAINING_TENANT_ID` for one
+authorized tenant and `TRAINING_TASK` for one task. Without a tenant the timer
+skips export. Require both tenant flags `training.export` and
+`training.export.<task>` through policy sync. An explicit training_feedback or task denial also blocks export. A custodian must separately
+authorize individual feedback rows with a finite `training_until` timestamp.
+Old rows default to no consent. Only rows under 30 days old qualify. Exports
+use a tenant-specific directory. Remove old unscoped datasets from use.
+Disable the timer and quarantine previous files and derivatives on withdrawal.
+Revoke the flag or clear the row timestamp before preparing a fresh dataset.
+Database revocation cannot recall files already copied.
+
+For outcome analysis, use `evaluation_events($1)` with the authorized tenant
+ID on a private operator connection. This requires current task and outcome
+grants, `capability.evaluation` and a separate per-event `evaluation_until`.
+Clear this timestamp for withdrawal. No feedback API can set either timestamp.
+Exclude pending deliveries. Schedule `purge_capability_history($1)` per tenant
+after reviewing holds and backups. It removes runs, attempts and outcomes
+older than 30 days and defers pending deliveries. Job records, delivery bodies,
+legacy feedback, backups and exports require separate retention review.
+Rollback by disabling exports and ledger writes on compatible images.
+Keep the migration ledger and keyring intact.
+
+The weekly timer runs [weekly-train.sh](../../tools/models/weekly-train.sh) with `AUTO_PROMOTE=false` using `apps/training/.venv/bin/python`. [Prepare this environment during upgrades](../deployment/README.md#upgrade-the-weekly-dataset-environment). It leaves maintenance mode unchanged. The task defaults to `text_rewrite`. Review `dataset-manifest.json` for eligible pairs and `feedback-metrics.json` for historical ratings. Neither file authorizes a model release.
+
+Manual promotion returns HTTP 409 for registered models and records `model.promote_rejected`. Keep the current model selection until a trusted training and evaluation path can verify the loaded weights. Do not edit Redis pointers to bypass this protection.
+
+### Capabilities that fail closed
+
+- `image.generate` and `voice.clone` return 503. A running process can still report a missing engine on `/ready`.
+- Speech synthesis requires eSpeak NG and `TTS_MOCK=false`. A profile stores a language preference. The engine cannot reproduce reference audio.
+- Embeddings require `LLM_MOCK=false`, `EMBED_MOCK=false` and a local model with the configured vector size. An invalid vector returns 503. Keep the configured dimension aligned with the consuming index.
+
+### Rollback deploy
+
+See [deployment guide](../deployment/README.md#rollback).
+
+### vLLM migration (GB10 / single GPU)
+
+**Do not** start `vllm-llm` with the normal inference stack — unified memory + FlashInfer JIT will OOM and freeze the device.
+
+Daily operation stays on **Ollama** (`LLM_ENGINE=ollama`). vLLM is a manual, isolated cutover:
+
+```bash
+chmod +x tools/models/vllm-isolated-boot.sh tools/models/vllm-isolated-stop.sh
+./tools/models/vllm-isolated-boot.sh llm
+./tools/models/vllm-isolated-stop.sh   # rollback to Ollama-only
+```
+
+What the boot script does:
+
+1. Stops Ollama, VLM, TTS, SDXL, other vLLM servers
+2. Starts **only** `vllm-llm` with conservative flags (`gpu-memory-utilization=0.50`, `enforce-eager`, `max-model-len=4096`)
+3. Persists compile caches in Docker volumes (`vllm_torch_compile_cache`, `vllm_flashinfer_cache`)
+4. Sets `LLM_ENGINE=auto` on llm-service (vLLM when healthy, Ollama fallback)
+5. Restarts Ollama for fallback — generation profile stays **off** until manually started
+
+After first successful boot, increase steady-state limits in `.env`:
+
+```bash
+VLLM_GPU_MEMORY_UTIL=0.55
+VLLM_MAX_MODEL_LEN=8192
+```
+
+**Symptoms if ignored:** `cicc died signal 9`, SSH lag, containers exit 255.
+
+## Alerts (target)
+
+| Signal | Threshold | Action |
+|--------|-----------|--------|
+| `/ready` false | > 2 min | Restart gateway, check GPU |
+| Queue depth | > 500 | Scale review, check stuck jobs |
+| Inference error rate | > 5% | Check worker logs, cloud fallback |
+
+## Log locations
+
+- Container logs: `./tools/release/production-stack-up.sh compose logs <service>`
+- Device: `/opt/brain/logs/`
+
+## Security
+
+- No inbound firewall rules — tunnel egress only
+- Rotate `PLATFORM_ADMIN_KEY` via tüketici admin + policy sync
+- PII/secrets masked in logs; enable debug only for incident response

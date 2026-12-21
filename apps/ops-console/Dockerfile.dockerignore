@@ -1,0 +1,7 @@
+**
+!LICENSE
+!NOTICE
+!apps/ops-console/nginx.conf
+!apps/ops-console/default.conf.template
+!apps/ops-console/entrypoint.sh
+!apps/ops-console/src/index.html

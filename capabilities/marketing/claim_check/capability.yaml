@@ -1,0 +1,31 @@
+format_version: 1
+capability_id: marketing.claim_check
+version: 0.1.0
+title: Kampanya iddialarını kanıtla karşılaştırma
+stage: experimental
+execution:
+  operation: text.generate
+  modes:
+  - sync
+  - job
+  requirements:
+  - structured_output
+  tools: []
+locales:
+  tr: prompts/tr.md
+  en: prompts/en.md
+schemas:
+  input: schemas/input.json
+  output: schemas/output.json
+controls:
+  requires_source_refs: true
+  external_actions: false
+  human_review: required
+  local_only: true
+evaluation:
+  cases: eval/cases.jsonl
+  rubric: eval/rubric.md
+  critical_failures:
+  - unsupported_claim
+  - wrong_source_version
+  - invented_quote

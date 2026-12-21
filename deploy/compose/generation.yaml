@@ -1,0 +1,47 @@
+x-worker-security: &worker-security
+  restart: unless-stopped
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  image-gen-service:
+    <<: *worker-security
+    image: brain-image-gen:${IMAGE_TAG:-local}
+    build:
+      context: ../../
+      dockerfile: workers/Dockerfile
+      args:
+        WORKER: image-gen
+        PORT: "8050"
+        SERVICE_NAME: image-gen-service
+    profiles: [generation]
+    env_file:
+      - ../../.env
+    environment:
+      IMAGE_GEN_MOCK: "${IMAGE_GEN_MOCK:-true}"
+    networks: [internal]
+
+  tts-service:
+    <<: *worker-security
+    image: brain-tts:${IMAGE_TAG:-local}
+    build:
+      context: ../../
+      dockerfile: workers/Dockerfile
+      args:
+        WORKER: tts
+        PORT: "8060"
+        SERVICE_NAME: tts-service
+        APT_PACKAGES: espeak-ng
+    profiles: [generation]
+    env_file:
+      - ../../.env
+    environment:
+      TTS_MOCK: "${TTS_MOCK:-true}"
+    networks: [internal]
+
+networks:
+  internal:
+    external: true
+    name: deploy_internal

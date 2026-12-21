@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Babilus deployment profile v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "profile", "device_profile", "platform", "access", "offline"],
+  "properties": {
+    "version": {"const": 1},
+    "profile": {"enum": ["cpu-cloud", "cpu-remote", "nvidia-single", "nvidia-multi"]},
+    "device_profile": {"type": "string"},
+    "purpose": {"const": "qualification"},
+    "platform": {"enum": ["linux/amd64", "linux/arm64"]},
+    "access": {"const": "loopback"},
+    "offline": {"type": "boolean"},
+    "weights_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "gateway_port": {"$ref": "#/$defs/port", "default": 3080},
+    "console_port": {
+      "description": "A private console is optional on CPU. The legacy GB10 stack requires it.",
+      "oneOf": [{"type": "null"}, {"$ref": "#/$defs/port"}]
+    }
+  },
+  "$defs": {"port": {"type": "integer", "minimum": 1, "maximum": 65535}},
+  "allOf": [{
+    "if": {"properties": {"profile": {"const": "nvidia-single"}, "offline": {"const": true}}},
+    "then": {"required": ["weights_sha256"]},
+    "else": {"properties": {"weights_sha256": false}}
+  }],
+  "if": {"required": ["purpose"]},
+  "then": {
+    "properties": {"platform": {"const": "linux/amd64"}, "offline": {"const": false}, "gateway_port": false, "console_port": false},
+    "oneOf": [
+      {"properties": {
+        "profile": {"const": "nvidia-single"},
+        "device_profile": {"enum": ["rtx-4090-24gb", "a100-80gb", "h100-80gb", "cloud-gpu-l40s-48gb", "cloud-gpu-a10-24gb"]}
+      }},
+      {"properties": {"profile": {"const": "nvidia-multi"}, "device_profile": {"const": "h100-80gb-x4"}}}
+    ]
+  },
+  "else": {
+    "if": {"properties": {"profile": {"const": "nvidia-single"}}},
+    "then": {
+      "properties": {
+        "device_profile": {"const": "dgx-spark-gb10"},
+        "platform": {"const": "linux/arm64"},
+        "console_port": {"$ref": "#/$defs/port", "default": 3090}
+      }
+    },
+    "else": {"properties": {
+      "profile": {"enum": ["cpu-cloud", "cpu-remote"]},
+      "device_profile": {"const": "vps-cpu"}
+    }}
+  }
+}

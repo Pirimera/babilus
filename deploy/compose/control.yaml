@@ -1,0 +1,126 @@
+name: deploy
+# Shared private stores, gateway and queue consumer. Production adds the worker layers.
+x-healthcheck-defaults: &healthcheck-defaults
+  interval: 15s
+  timeout: 5s
+  retries: 5
+  start_period: 20s
+
+services:
+  redis:
+    image: ${REDIS_IMAGE:?REDIS_IMAGE required}
+    restart: unless-stopped
+    networks: [internal]
+    healthcheck:
+      <<: *healthcheck-defaults
+      test: ["CMD", "redis-cli", "ping"]
+
+  postgres:
+    image: ${POSTGRES_IMAGE:?POSTGRES_IMAGE required}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: brain
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
+      POSTGRES_DB: brain
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ../../database/schema/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks: [internal]
+    healthcheck:
+      <<: *healthcheck-defaults
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+
+  gateway:
+    image: ${GATEWAY_IMAGE:?GATEWAY_IMAGE required}
+    entrypoint: ["/usr/local/bin/brain-gateway"]
+    command: []
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    ports:
+      - "${GATEWAY_BIND_HOST:-127.0.0.1}:${GATEWAY_PORT:-3080}:3080"
+    env_file:
+      - ../../.env
+      - path: ../../.job-keys.env
+        required: true
+    volumes:
+      - ../../config:/app/config
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - ${BRAIN_HOST_MOUNT:-/opt/brain}:/host/root/opt/brain:ro
+    environment:
+      BRAIN_RUNTIME: service
+      DEVICE_PROFILE: ${DEVICE_PROFILE:?DEVICE_PROFILE required}
+      BRAIN_BIND_HOST: "0.0.0.0"
+      BRAIN_BIND_PORT: "3080"
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql://brain:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}@postgres:5432/brain
+      BRAIN_CONFIG_DIR: /app/config
+      BRAIN_DEPLOYMENT_PROFILE: ${BRAIN_DEPLOYMENT_PROFILE:-}
+      PLATFORM_ADMIN_KEY: ${PLATFORM_ADMIN_KEY:?PLATFORM_ADMIN_KEY required}
+      LLM_MOCK: "${LLM_MOCK:-false}"
+      VLM_MOCK: "${VLM_MOCK:-false}"
+      OPS_REQUIRE_TAILSCALE: ${OPS_REQUIRE_TAILSCALE:-false}
+      HOST_PROC_PATH: /host/proc
+      HOST_ROOT_PATH: /host/root
+      HOST_DISK_PATHS: ${HOST_DISK_PATHS:-/host/root/opt/brain,/host/root/opt/brain/data}
+      HOST_GPU_METRICS: ${HOST_GPU_METRICS:-true}
+      DOCKER_LOGS_ENABLED: "false"
+      DOCKER_COMPOSE_PROJECT: ${DOCKER_COMPOSE_PROJECT:-}
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    networks: [internal]
+    healthcheck:
+      <<: *healthcheck-defaults
+      test: ["CMD", "/usr/local/bin/brain-health", "gateway"]
+
+  job-consumer:
+    stop_grace_period: 155s
+    image: ${JOB_CONSUMER_IMAGE:?JOB_CONSUMER_IMAGE required}
+    entrypoint: ["/usr/local/bin/brain-consumer"]
+    command: []
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    env_file:
+      - ../../.env
+      - path: ../../.job-keys.env
+        required: true
+    volumes:
+      - ../../config:/app/config:ro
+    environment:
+      BRAIN_RUNTIME: service
+      DEVICE_PROFILE: ${DEVICE_PROFILE:?DEVICE_PROFILE required}
+      JOB_METRICS_PORT: "${JOB_METRICS_PORT:-3081}"
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql://brain:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}@postgres:5432/brain
+      BRAIN_CONFIG_DIR: /app/config
+      BRAIN_DEPLOYMENT_PROFILE: ${BRAIN_DEPLOYMENT_PROFILE:-}
+      PLATFORM_ADMIN_KEY: ${PLATFORM_ADMIN_KEY:?PLATFORM_ADMIN_KEY required}
+      LLM_MOCK: "${LLM_MOCK:-false}"
+      VLM_MOCK: "${VLM_MOCK:-false}"
+      # Admin-authenticated metrics are reachable only on the private service network.
+      JOB_METRICS_HOST: "0.0.0.0"
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      gateway:
+        condition: service_healthy
+    networks: [internal]
+    healthcheck:
+      <<: *healthcheck-defaults
+      test: ["CMD", "/usr/local/bin/brain-health", "consumer"]
+
+networks:
+  internal:
+    driver: bridge
+
+volumes:
+  postgres_data:

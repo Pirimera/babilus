@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "moderation.v1",
+  "title": "ModerationOutput",
+  "type": "object",
+  "required": ["safe"],
+  "properties": {
+    "safe": { "type": "boolean" },
+    "categories": { "type": "object" }
+  },
+  "additionalProperties": false
+}

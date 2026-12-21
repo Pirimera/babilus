@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "seo_metadata.v1",
+  "title": "SeoMetadataOutput",
+  "type": "object",
+  "required": ["metaTitle", "metaDescription"],
+  "properties": {
+    "metaTitle": { "type": "string", "minLength": 1, "maxLength": 60 },
+    "metaDescription": { "type": "string", "minLength": 1, "maxLength": 160 },
+    "keywords": { "type": "string" },
+    "ogTitle": { "type": "string", "maxLength": 95 },
+    "ogDescription": { "type": "string", "maxLength": 200 }
+  },
+  "additionalProperties": true
+}

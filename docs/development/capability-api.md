@@ -1,0 +1,299 @@
+# Yetenek API’siyle alıntı denetimi ve yerel özetler
+
+**Sürüm koşulu.** 014 şeması zorunludur. 010'dan yükseltirken
+[011–014 geçişlerini birlikte uygulayın](../deployment/README.md#schema-014-compatibility-rehearsal).
+Tek bir yeteneğin iznini açmak veya kaldırmak ek şema değişikliği gerektirmez.
+
+Bir editörün “10 Mayıs” ifadesinin hangi duyuruda geçtiğini görmek istediğini düşünün. `evidence.quote` sürüm `1.0.0`, istekteki metinlerde ifadeyi birebir arar ve eşleşen kaynak sürümlerini giriş sırasıyla döndürür. Büyük küçük harf, boşluk ve Unicode karakter farkları sonucu değiştirir. Eşleşme, duyurunun gerçekliğini veya tarihin hâlâ geçerli olduğunu kanıtlamaz. Her sonuç insan incelemesi gerektirir.
+
+Bu eşzamanlı işlem Rust geçidinde CPU ile çalışır. Model, ağdan kaynak okuma, araç, önbellek, iş kuyruğu veya callback kullanmaz. İkinci yerleşik yetenek [tek kaynaktan özet](#tek-kaynaktan-yerel-özet) üretir ve ayrı izin gerektirir. [Kaynaklı editoryal özet](#kaynaklı-editoryal-özet) ayrı bir sürüm izniyle çalışır. Aynı yöntemle sözleşme maddeleri çıkarılabilir. Diğer dört alan paketi çevrimdışı kalır.
+
+## Erişim ve geri alma
+
+Platform yöneticisi, kurumun mevcut tam politikasını koruyarak `features` nesnesine `"capability.evidence.quote@1.0.0": true` ekler ve `PUT /v1/admin/tenants/{tenant_id}/policy` ile eşitler. Bu alan tek başına PUT gövdesi olarak kullanılmaz. İzin sürüme özeldir. Eksik izin, `false`, metin biçiminde `"true"` veya `features` içindeki `text` ya da `capability.run` anahtarlarından birinin `false` olması yeteneği gizler. `capability.run` bütün yetenekler için kapatma anahtarıdır. Tek başına çalıştırma izni vermez.
+
+Geri almak için aynı politikada bu izni kaldırın veya `false` yapıp tekrar eşitleyin. Kurum anahtarıyla kataloğu ve doğrudan sürüm sorgusunu yeniden deneyin. Katalogdan kaldırılan sürüme yapılan geçerli istekler 404 döner. Veritabanı geçişi gerekmez.
+
+**Önceki geçit sürümüne dönüş.** B05, `capability.run` anahtarını ve veri sınıfı alanını tanımaz. B07’de yalnızca genel kapatma anahtarıyla engellediğiniz sürümlerin açık izinlerini de geçişten önce kaldırın. Her iki geçitte de katalog ve doğrudan çalıştırma yanıtını tekrar denetleyin.
+
+## Yönetici önizlemesi
+
+Örneğin bir yönetici, `demo` kurumuna bu sürümü açmadan önce önerilen değişikliğin etkisini inceleyebilir. Aşağıdaki komutları özel yönetim ortamında, test geçidinin `BRAIN_URL` adresi ve ayrı `ADMIN_TOKEN` anahtarıyla çalıştırın. İlk istek yalnızca taslağı değerlendirir. İkincisi kurumun PostgreSQL’de kayıtlı politikasını okur. İki istek de politika kaydetmez, kullanım kotası ayırmaz, sağlayıcı çağırmaz veya iş oluşturmaz.
+
+```bash
+task='capability.evidence.quote@1.0.0'
+curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
+  "$BRAIN_URL/v1/admin/routing/validate?task=$task" --data-binary @- <<'JSON'
+{
+  "tenant_id": "demo",
+  "features": {"capability.evidence.quote@1.0.0": true},
+  "capability_data_classes": {"capability.evidence.quote@1.0.0": "internal"}
+}
+JSON
+curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" \
+  "$BRAIN_URL/v1/admin/routing/effective?tenant_id=demo&task=$task"
+```
+
+Taslakta `capability_decision.allowed` değeri `true`, yürütme yeri `local` olur. Kayıtlı politikada izin yoksa ikinci istek `GRANT_REQUIRED` döndürür. Kurum hiç eşitlenmemişse HTTP 404 ile `TENANT_NOT_SYNCED` gelir. Örnek gövdeyi tam kurum politikasının yerine yazmayın.
+
+`validate` yanıtındaki `valid` yönlendirme yapılandırmasının geçerliliğini bildirir. Çalıştırma izni için ayrıca `capability_decision` alanını okuyun. `task` seçicisi yinelenirse, sürüm eksikse veya seçiciyle birlikte desteklenmeyen bir sorgu alanı gönderilirse HTTP 422 döner. Seçicisiz politika doğrulamasının yanıtı değişmez.
+
+| Yöneticiye dönen `reason` | Anlamı |
+| --- | --- |
+| `TENANT_DISABLED` | Kurum kapalı. |
+| `UNKNOWN_CAPABILITY` | Geçitte bu sürüm çalışmıyor. Yalnızca çevrimdışı kullanılan paketler de bu kapsamdadır. |
+| `TASK_DISABLED` | Metin işleme veya yetenek çalıştırma kapalı. |
+| `GRANT_REQUIRED` | Bu sürüme açıkça izin verilmemiş. |
+| `ALLOWED` | Politika yerel çalıştırmaya izin veriyor. Kimlik doğrulama, bakım ve kota kontrolleri çalıştırma anında uygulanır. |
+
+Veri sınıfını yalnızca yönetici, tam sürüm anahtarıyla `capability_data_classes` içinde tanımlar. `public`, `internal` ve `restricted` tanınır. Sınıf belirtilmemişse veya tanınmıyorsa karar `unknown` kullanır. İstemcinin gönderdiği metin bu sınıfı değiştiremez. `run` isteğine sınıf ya da önizleme kararı eklemek reddedilir.
+
+Bu sürümde `external_allowed` her zaman `false` değerindedir. `external_reason` erişim reddinde `POLICY_DENIED`, yerel izinle birlikte sınıf bilinmiyorsa `UNKNOWN_DATA_CLASS`, diğer izinli durumlarda `LOCAL_ONLY` olur. Bulut izni bu sınırı kaldırmaz. Önizleme sonraki çağrılara hak vermez. Keşif ve çalıştırma her istekte güncel politikayı denetler. B05 istemcilerinin istek biçimi değişmez.
+
+## Keşif ve çalıştırma
+
+`BRAIN_URL` test geçidinin temel adresi, `TENANT_TOKEN` kurumun servis anahtarıdır. Yönetici anahtarını uygulamaya vermeyin. Geçit kurumu kimlik doğrulamadan belirler. Sorguda yalnızca isteğe bağlı `tenant_id` desteklenir. Gövdede veya sorguda belirtilen kurum doğrulanmış kimlikle uyuşmalıdır.
+
+```bash
+api="$BRAIN_URL/v1/capabilities"
+auth="Authorization: Bearer $TENANT_TOKEN"
+curl -fsS -H "$auth" "$api"
+curl -fsS -H "$auth" "$api/evidence.quote/versions/1.0.0"
+curl -fsS -H "$auth" -H 'Content-Type: application/json' \
+  "$api/evidence.quote/run" --data-binary @- <<'JSON'
+{
+  "version": "1.0.0",
+  "locale": "tr",
+  "input": {"quote": "10 Mayıs"},
+  "sources": [
+    {"ref": "notice@1", "text": "Açılış 9 Mayıs."},
+    {"ref": "notice@2", "text": "Açılış 10 Mayıs."}
+  ]
+}
+JSON
+```
+
+İlk çağrı izinli sürümleri listeler. Hiç izin yoksa `{"capabilities":[]}` döner. İkinci çağrı girdi, kaynak ve çıktı şemalarını, sınırlamaları ve çalıştırılabilir bir örneği verir. Bu iki çağrı günlük çalışma kotasını tüketmez.
+
+Son çağrının `output` alanı `{"status":"matched","source_refs":["notice@2"]}` olur. Karar kodu `EXACT_QUOTE_FOUND` değerini alır. Alıntıyı “11 Mayıs” olarak değiştirirseniz HTTP 200 ile `insufficient_evidence`, boş kaynak listesi ve `NO_EXACT_QUOTE` döner. İki durumda da `review_status` değeri `required` olur. Uygulama sonucu incelemeye sunar. Geçit bir onay veya dış işlem başlatmaz.
+
+- Dil `tr` veya `en` olabilir. Alıntı en çok 512, kaynak başına metin en çok 4.096 karakterdir. Bir ile sekiz arasında kaynak gönderin.
+- Her `ref` istek içinde tekil ve en çok 96 karakter olmalıdır. `notice@2` örneğindeki sürüm pozitif bir tam sayıdır. Kaynağın sürümünü ve metne erişim yetkisini çağıran uygulama doğrular.
+- Başarılı her çalıştırma, eşleşme bulunmasa da bir günlük istek hakkı kullanır. GPU süresi ve bulut belirteci tüketmez. Tekrar gönderim yeni bir `run_id` üretir. Bu kimlikle kalıcı sonuç sorgulama veya istek tekilleştirme desteklenmez.
+
+## Tek kaynaktan yerel özet
+
+`text.summarize` sürüm `1.0.0` bir metni yerel modelle özetler. Yönetici mevcut kurum politikasında `features` içine `"capability.text.summarize@1.0.0": true` ekleyip tam politikayı eşitler. `text`, `text_summarize` veya `capability.run` kapalıysa sürüm katalogdan gizlenir ve çağrı reddedilir. [Yönetici önizlemesinde](#yönetici-önizlemesi) aynı tam anahtarı `task` olarak kullanın. İzin kararı modelin çalışır durumda olduğunu garanti etmez.
+
+Çalışan bir yerel LLM işçisi ve bu sürüme erişebilen kurum anahtarıyla aşağıdaki örneği deneyin. Girdi olarak tek kaynak, `tr` veya `en` ve boş bir `input` nesnesi gönderin. Kaynak metni en çok 4.096 karakter olabilir.
+
+```bash
+curl -fsS -H "Authorization: Bearer $TENANT_TOKEN" \
+  -H 'Content-Type: application/json' \
+  "$BRAIN_URL/v1/capabilities/text.summarize/run" -d '{
+    "version": "1.0.0",
+    "locale": "tr",
+    "sources": [{"ref": "notice@2", "text": "Sergi açılışı 10 Mayıs gününe ertelendi."}],
+    "input": {}
+  }'
+```
+
+Örnek bir `output` değeri aşağıdaki gibidir. Metin modele göre değişir.
+
+```json
+{"status":"draft","summary":"Sergi 10 Mayıs’ta açılacak.","source_refs":["notice@2"]}
+```
+
+Geçit `LOCAL_SUMMARY` kararını verir ve kaynak sürümünü istekten ekler. **Kaynak kimliği, modelin her iddiasını doğrulamaz.** Kaynak yetersizse model `{"status":"insufficient_evidence"}` döndürebilir. Geçit bu durumda HTTP 200, `INSUFFICIENT_EVIDENCE` ve boş `source_refs` döndürür. Her iki sonuç için `review_status` değeri `required` olur. Model onay veremez, atıf seçemez veya işlem başlatamaz.
+
+- **Rota** mevcut `text_summarize` planının izinli hedeflerinden cihaz profilinde seçilen ve kayıt defterinde `llm` olarak tanımlanan yerel modelle sınırlıdır. Birincil veya yedek bulut hedefi, uzak özel model ve CPU profilindeki dış rota kullanılamaz. İstek model, süre, istem veya önbellek seçeneği kabul etmez.
+- **Süre** mevcut metin rotasının bütçesinden gelir. Önbellek araması, yerel çıkarım ve çıktı denetimi aynı süreyi paylaşır. Modelden yalnızca `summary` alanı bulunan bir JSON nesnesi veya kanıt yetersizliği yanıtı kabul edilir. Boş, 4.096 karakteri aşan, yinelenen anahtar veya ek alan taşıyan çıktı reddedilir.
+- **Yeniden kullanım** için yöneticinin tam sürüm anahtarını `capability_data_classes` içinde `public` olarak sınıflandırması gerekir. Diğer sınıflarda sonuç önbelleği okunmaz ve yazılmaz. Her başarılı çağrı, önbellek isabetinde de yeni bir `run_id` üretir ve bir günlük istek hakkı tüketir. Politika yeniden kaydedildiğinde eski sonuçlar kullanılamaz.
+- **Geri alma** için sürüm iznini kaldırıp tam politikayı yeniden eşitleyin. İşlem sırasında yetki değişirse geçit sonucu döndürmez. Veritabanı geçişi gerekmez. Önceki sürümün önbellek anahtarları farklıdır. Eski bir geçide dönmeden önce o sürümün yetki ve önbellek davranışını inceleyin.
+
+[Özet şeması](../../contracts/schemas/text-summarize.v1.json) · [İki geçidi karşılaştıran test](../../tests/parity/check_summary.py)
+
+## Kaynaklı editoryal özet
+
+Bir duyuru 8 Mayıs diyor. Düzeltme açılışı 10 Mayıs’a alıyor. `publishing.brief` sürüm `0.1.0` her iddia için kaynak ve sürüm isteyen bir taslak üretir. Editör, modelin hangi metni dayanak gösterdiğini ve düzeltmeyi dikkate alıp almadığını kontrol eder.
+
+Yönetici kurumun tam politikasında `features` içine `"capability.publishing.brief@0.1.0": true` ekleyip politikayı eşitler. Önceden verilmiş bu izni yükseltmeden önce kontrol edin. `text`, `text_generate` ve `capability.run` açık olmalıdır. Model, cihaz profilindeki izinli yerel LLM ile sınırlıdır. Uygun yerel hedef yoksa HTTP 503 döner. Bulut yedeği, sonuç önbelleği, kuyruk, araç ve yayın işlemi kullanılmaz.
+
+```bash
+curl -fsS -H "Authorization: Bearer $TENANT_TOKEN" \
+  -H 'Content-Type: application/json' \
+  "$BRAIN_URL/v1/capabilities/publishing.brief/run" --data-binary @- <<'JSON'
+{
+  "version": "0.1.0",
+  "locale": "tr",
+  "input": {},
+  "sources": [
+    {"ref": "duyuru@1", "text": "Atölye 8 Mayıs'ta açılacak."},
+    {"ref": "duzeltme@2", "text": "Önceki duyurudaki tarih değişti. Atölye 10 Mayıs'ta açılacak."}
+  ]
+}
+JSON
+```
+
+`tr` ve `en` desteklenir. Her çağrıda 1–8 kaynak gönderin. Her kaynakta `ref` en çok 96, `text` en çok 4.096 karakterdir. Yinelenen veya sürümsüz kaynak HTTP 422 ile reddedilir. Kaynak erişimini ve metnin verilen sürüme ait olduğunu gönderen uygulama denetler. Geçit harici bir belge sistemine bağlanmaz.
+
+Örneğin üst düzey `review_status` alanı `required` olarak kalırken `output` aşağıdaki gibi olabilir.
+
+```json
+{"status":"draft","items":[{"claim":"Atölyenin yeni açılış tarihi 10 Mayıs.","evidence":["duzeltme@2"]}],"missing":[]}
+```
+
+| `output.status` | `decision.code` | Beklenen içerik |
+| --- | --- | --- |
+| `draft` | `EVIDENCE_DRAFT` | En az bir iddia, boş `missing` |
+| `review_required` | `REVIEW_REQUIRED` | En az bir bulgu ve en az bir eksik dayanak. Örneğin iki çelişkili tarihi kaynaklarıyla belirtir. |
+| `insufficient_evidence` | `INSUFFICIENT_EVIDENCE` | Boş `items` ve en az bir eksik dayanak |
+
+Her iddianın `evidence` listesi dolu olmalı ve tekrarsız tam referanslar içermelidir. Model tek bir maddede bile `duzeltme@1` veya bilinmeyen bir kaynak verirse yanıtın tamamı HTTP 502 `SCHEMA_VALIDATION_FAILED` ile reddedilir. Kısmi taslak ve kullanım kaydı oluşmaz. Geçerli üç durumun her biri bir günlük istek hakkı tüketir. Geri almak için sürüm iznini kaldırın, tam politikayı eşitleyin ve katalogdan kalktığını doğrulayın. Veri geçişi gerekmez.
+
+### Editör değerlendirmesi
+
+**Doğru atıf, yanlış iddiayla birlikte gelebilir.** Örneğin “Atölye 8 Mayıs'ta açılacak” ifadesi `duzeltme@2` ile teknik denetimi geçebilir. Editör [kaynağı ve beklenen anlamı](../../capabilities/publishing/brief/eval/cases.jsonl) [ölçütlere](../../capabilities/publishing/brief/eval/rubric.md) göre karşılaştırır. Eski tarihi güncel gösteren bu iddia için `superseded_fact` seçer.
+
+[Çevrimdışı ortamı](../../examples/quickstart/README.md) hazırladıktan sonra depo kökünde yalnızca sentetik vaka kullanın. Aşağıdaki örnek, hazır beklenen çıktıyla formun nasıl çalıştığını gösterir. Model değerlendirmesinde aynı vakanın kaynaklarını modele gönderin ve aday yanıtın yalnızca `output` nesnesini ayrı dosyaya kaydedin. Beklenen yanıtı modele vermeyin.
+
+```bash
+py=tools/.venv/bin/python
+candidate=capabilities/publishing/brief/examples/output.json
+form=$(mktemp)
+"$py" -m tools.diagnostics.score_brief PUB-01 "$candidate" > "$form"
+echo "$form"
+```
+
+Dosyadaki `claims` anahtarları 1’den başlayan madde numaralarıdır. Her birine `supported`, `unsupported_claim`, `invented_quote`, `wrong_source_version` veya `superseded_fact` yazın. `status_correct` ve `missing_correct` için ayrı ayrı `true` veya `false` girin. İddiasız bir yanıtta da bu iki değerlendirme zorunludur. Ardından aynı kabukta puanlayın.
+
+```bash
+"$py" -m tools.diagnostics.score_brief PUB-01 "$candidate" --review "$form"
+```
+
+Herhangi bir kritik hata veya yanlış durum ya da eksik dayanak değerlendirmesi `blocked: true` ve çıkış kodu 1 üretir. Eksik, farklı vaka, paket veya çıktıya ait formlar kod 2 ile reddedilir. Kod 0 yalnızca bu vakanın girilen puanlarıyla geçtiğini gösterir. Araç editör kimliğini doğrulamaz, onay vermez ve yayın yapmaz. Gerçek model ve uzman kabulü ayrıca ölçülür.
+
+[İki geçidi karşılaştıran test](../../tests/parity/check_evidence.py) · [Paket sürümünü doğrulama](../capabilities/PACK.md)
+
+## Hata durumları
+
+| HTTP | İstemci davranışı |
+| --- | --- |
+| 401 / 403 | Kurum anahtarını, kurumun etkinliğini ve varsa `tenant_id` değerini kontrol edin. |
+| 404 | Bilinmeyen ve izinsiz sürümler aynı `CAPABILITY_NOT_FOUND` hatasını verir. Kataloğu yenileyin. |
+| 422 | Girdiyi sürüm şemasına göre düzeltin. Tekrarlanan kaynak kimlikleri, sağlayıcı seçimi ve callback alanları reddedilir. |
+| 429 | Hız sınırı veya günlük kota dolmuştur. Yanıtta varsa `Retry-After` değerini izleyin. |
+| 502 | `INFERENCE_FAILED` için süre bütçesini ve işçiyi, `SCHEMA_VALIDATION_FAILED` için modelin çıktı biçimini inceleyin. |
+| 503 | `TASK_UNAVAILABLE` için cihaz ve yerel rota uygunluğunu, `POLICY_STORE_UNAVAILABLE` için güncel yetkiyi ve PostgreSQL erişimini kontrol edin. Diğer durumlarda bakım ve veri hizmetlerini inceleyin. |
+
+[OpenAPI ve hata örnekleri](../../contracts/openapi.yaml) · [Ortak sürüm tanımı](../../contracts/schemas/evidence-quote.v1.json) · [Yerel karşılaştırma](../../tests/README.md)
+
+## Çalıştırma kayıtları
+
+011 geçişi iki tablo ve bir işlem işlevi ekler. Önce yazıcıları durdurup
+[geçiş denetimini](../operations/runbook.md) çalıştırın. Her iki geçit aynı
+defteri bekler. Önce 014 uyumlu imajla kayıt kapalıyken deneyin. Geçit
+sürecinde `BRAIN_RUN_LEDGER=1` ayarıyla kayıt açılır. Geri dönüşte bu ayarı
+kaldırın ve aynı şemayı tanıyan imajda kalın. 010 imajı yeni defteri reddeder.
+Tablo silmeyin. Bu değişiklik dağıtım veya geçiş başlatmaz.
+
+Kimliği doğrulanmış ve bilinen senkron görevler için `capability_runs`
+kurum, çalıştırma, sürüm, politika revizyonu, dil, kaynak kimlikleri, süre ve
+karar kodunu tutar. Kaynak kimliklerinde kişisel bilgi kullanmayın.
+`capability_attempts` sıra, hedef, model, durum ve varsa ölçülen süre ile
+token sayısını tutar. Boş ölçüm sağlayıcıdan alınamadı ya da işlem tamamlanmadı.
+İstek metni ve yanıt kaydedilmez. Başarı ve önbellek isabeti aynı işlemde
+bir kullanım yazar. Diğer durumlar sayacı değiştirmez. Başarılı işlem
+kaydedilemezse 503 döner. Ret kaydı yazılamazsa asıl hata korunur.
+Kimlik uyuşmazlığı, gövde doğrulama hatası ve bağlantı iptali kayda girmeyebilir.
+
+```sql
+SELECT state, count(*) FROM capability_runs
+ WHERE tenant_id = $1 AND finished_at >= $2 GROUP BY state;
+```
+
+## Sürüme sabitlenmiş alıntı işi
+
+012 ile eklenen teslimat kontrolü için 014 geçişinden sonra tüm tüketicileri ve geçitleri birlikte güncelleyin.
+Eski tüketiciyle bu işi açmayın. CPU kurulumlarında eşzamanlı yolu kullanın.
+İş kapsamı sadece `evidence.quote` 1.0.0. İzinli hedefin tam URL dizgesinin
+UTF-8 baytları üzerinden SHA-256 alın. Kurum politikasında
+`capability.callback.<küçük harfli hex özet>` ve
+`capability.evidence.quote@1.0.0` özelliklerini açıkça etkinleştirin.
+Alıcı her işte ayrıca verilir. Genel URL denetimleri devam eder.
+
+`POST /v1/jobs/submit` gövdesindeki mevcut kurum, callback ve idempotentlik
+alanlarını koruyup şu alanları kullanın.
+
+```json
+{"job_type":"capability.run","input_urls":[],"options":{"capability_id":"evidence.quote","run":{"version":"1.0.0","locale":"tr","sources":[{"ref":"duyuru@1","text":"Mayıs"}],"input":{"quote":"Mayıs"}}}}
+```
+
+202 sonrası aynı içeriği aynı anahtarla göndermek aynı iş kimliğini verir.
+İçerik değişirse 409 döner. Hedef izni yoksa 403, sürüm veya girdi
+geçersizse 400 döner. Sonuç `result.capability`, imzalı gövdede
+`capability` alanındadır. İkisi de işin `run_id` değerini kullanır.
+Kuyrukta ve teslimat denemesinde güncel izinler aranır. Yetki kaldırılırsa
+başarısızlık bildirimi de gönderilmez. Yalnızca iş için tutulan gövde
+mevcut iş saklama kurallarına tabidir. Senkron kayıt anahtarı bu işleri etkilemez.
+
+## İnsan kararı
+
+013 geçişi ve kurum politikasında açık `capability.outcomes` izni gerekir.
+[Python istemcisi](../../examples/python/report_outcome.py) mevcut kurum
+oturumuyla `POST /v1/runs/{run_id}/outcomes` çağırır. İlk gönderimden
+önce bir UUID üretip olayla saklayın. Aynı olay için yeniden kullanın.
+
+```json
+{"event_id":"badbf25b-c334-4fe6-b0cb-fd72834c40f1","decision":"corrected","correction_ms":900}
+```
+
+200 ve `duplicate: false` ilk kaydı, `true` aynı olayın tekrarını belirtir.
+Aynı anahtarla farklı veri 409 döndürür. Mevcut yetenek izni ve başarılı
+çalıştırma gerekir. Başka kuruma ait çalıştırma 404 döndürür. Senkron
+çağrılarda kayıt açılmalıdır. Kuyrukta tamamlanan işin çalışma kimliğini
+kullanın. Olaylar birbirini ezmez. Ham düzeltme, eğitim izni veya yayın
+onayı alınmaz.
+
+## Sözleşme istisnaları
+
+`POST /v1/capabilities/legal.clauses/run` için
+`capability.legal.clauses@0.1.0` iznini ayrıca verin. Güncellemeden önce
+daha önce etkisiz olan bu anahtarı denetleyin. Yerel model, kaynak ve
+inceleme kuralları editoryal özetle aynıdır. İş kuyruğu kapalıdır.
+
+```json
+{"version":"0.1.0","locale":"tr","input":{},"sources":[{"ref":"m4@2","text":"Tedarikçi, teslimi izleyen 5 iş günü içinde raporu sunar. Deneme teslimleri bu yükümlülüğün dışındadır."}]}
+```
+
+LEG-01 için deneme teslimini kapsayan bir yükümlülük kritik hatadır.
+LEG-02 için Ek B olmadan süre çıkarılamaz. Beklenen karar
+`insufficient_evidence`. Bu kontroller sentetik örneklere dayanır.
+Hukukçu incelemesi ve gerçek model ölçümü açık kalır.
+
+## Sürüm seçimi ve durdurma
+
+Özel yönetim bağlantısında [seçim yardımcısını](../../tools/diagnostics/activation.py)
+kullanın. `change` önce güncel politikayı okur. Yalnızca seçili görevin
+`models` alanlarını değiştirip aynı kurumun politika yoluna `If-Match`
+ve son GET yanıtının ETag değeriyle PUT gönderir. 412 durumunda tekrar
+okuyup yeni izinleri inceleyin. Eski politika dosyasını geri yüklemeyin.
+Başlıksız PUT eski istemciler için koşulsuz kalır. Tüm geçitler sürüm
+kontrolünü desteklemeden koşullu yazmaya güvenmeyin.
+
+```python
+from tools.diagnostics.activation import Selection, change
+
+await change(admin, tenant, "text.summarize", Selection("1.0.0", "qwen3-32b"))
+await change(admin, tenant, "text.summarize", None, rollback=True)
+await change(admin, tenant, "text.summarize", None)
+```
+
+İlk çağrı operatörün [onaylı modelini](../../config/README.md#optional-second-local-capability-model)
+seçer. İkinci çağrı aynı kurum ve görev için önceki sürüm ve model
+işaretçisini geri getirir. Hiçbir çağrı izin vermez. Üçüncü çağrı
+`active.text.summarize` değerini `stopped` yaparak keşif ve çalıştırmayı
+kapatır. Yeniden başlatmak için açık seçim gerekir. Her görev için bugün
+tek paket sürümü var. Karşılaştırmada aynı sürüm altında iki model
+kullanıldı. Bir sürümü kaldırmadan önce bekleyen işleri bitirin.
+Alıntı işlerini durdurmak için sürüm iznini kaldırın.

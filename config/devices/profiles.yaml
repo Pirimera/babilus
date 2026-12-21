@@ -1,0 +1,258 @@
+# Hardware / deployment profiles — platform is NOT tied to a single device.
+# Set DEVICE_PROFILE in .env (gateway + deploy). See docs/deployment/README.md.
+#
+# Hardware, model sizing and mutex strategy. Release layers are selected by
+# tools/lib/deployment.py. Legacy compose hints do not authorize deployment.
+
+version: "2026-06-23"
+default_profile: dgx-spark-gb10
+
+profiles:
+  # --- On-prem NVIDIA (reference: first production device) ---
+  dgx-spark-gb10:
+    label: NVIDIA DGX Spark (GB10)
+    deploy_target: on_prem
+    arch: [arm64, aarch64]
+    gpu:
+      vendor: nvidia
+      count: 1
+      memory_gb: 128
+      memory_type: unified
+      bandwidth_gbps: 273
+    serving: ollama
+    port_bind_host: 127.0.0.1
+    compose:
+      base: compose/prod.yaml
+      overlays: [compose/inference.yaml, compose/gpu.yaml]
+    models:
+      llm: qwen3-30b-a3b
+      llm_fast: turkish-gemma-9b-t1
+      vlm: qwen3-vl-8b
+      ocr: paddleocr-vl-0.9b
+      image_gen: sdxl-editorial-v1
+      image_gen_quality: flux2-klein-4b
+      tts: qwen3-tts-1.7b
+      face: auraface-v1-tr-celeb
+    gpu_mutex:
+      mode: single_heavy
+      notes: One heavy group (A/B/C) at a time; vLLM boot via tools/models/vllm-isolated-boot.sh only
+    vllm:
+      default_engine: ollama
+      boot_script: tools/models/vllm-isolated-boot.sh
+      never_auto_start_with_inference: true
+
+  # --- Datacenter NVIDIA ---
+  h100-80gb:
+    label: NVIDIA H100 80GB (single GPU)
+    deploy_target: on_prem
+    arch: [amd64, x86_64]
+    gpu:
+      vendor: nvidia
+      count: 1
+      memory_gb: 80
+      bandwidth_gbps: 3350
+    serving: vllm
+    port_bind_host: 127.0.0.1
+    compose:
+      base: compose/prod.yaml
+      overlays: [compose/gpu.yaml]
+    models:
+      llm: qwen3-32b
+      llm_fast: turkish-gemma-9b-t1
+      vlm: qwen3-vl-8b
+      ocr: paddleocr-vl-0.9b
+      image_gen: flux2-klein-4b
+      image_gen_quality: flux2-klein-4b
+      tts: qwen3-tts-1.7b
+      face: auraface-v1-tr-celeb
+    gpu_mutex:
+      mode: single_heavy
+      notes: High bandwidth — 32B dense OK for sync; optional 70B async
+
+  h100-80gb-x4:
+    label: NVIDIA H100 80GB ×4
+    deploy_target: on_prem
+    arch: [amd64, x86_64]
+    gpu:
+      vendor: nvidia
+      count: 4
+      memory_gb: 80
+      bandwidth_gbps: 3350
+    serving: vllm
+    port_bind_host: 127.0.0.1
+    compose:
+      base: compose/prod.yaml
+      overlays: [compose/gpu.yaml]
+    models:
+      llm: qwen3-30b-a3b
+      llm_fast: turkish-gemma-9b-t1
+      vlm: qwen3-vl-8b
+      ocr: paddleocr-vl-0.9b
+      image_gen: flux2-klein-4b
+      image_gen_quality: flux2-klein-4b
+      tts: qwen3-tts-1.7b
+      face: auraface-v1-tr-celeb
+    gpu_mutex:
+      mode: multi_gpu
+      # The supplied stack shares a single Ollama instance. Split ordinals only
+      # after pinning each group to a separate physical inference device.
+      device_by_group: {A: 0, B: 0, C: 0}
+
+  a100-80gb:
+    label: NVIDIA A100 80GB
+    deploy_target: on_prem
+    arch: [amd64, x86_64]
+    gpu:
+      vendor: nvidia
+      count: 1
+      memory_gb: 80
+      bandwidth_gbps: 2039
+    serving: vllm
+    port_bind_host: 127.0.0.1
+    compose:
+      base: compose/prod.yaml
+      overlays: [compose/gpu.yaml]
+    models:
+      llm: qwen3-32b
+      llm_fast: turkish-gemma-9b-t1
+      vlm: qwen3-vl-8b
+      ocr: paddleocr-vl-0.9b
+      image_gen: sdxl-editorial-v1
+      image_gen_quality: flux2-klein-4b
+      tts: qwen3-tts-1.7b
+      face: auraface-v1-tr-celeb
+    gpu_mutex:
+      mode: single_heavy
+
+  rtx-4090-24gb:
+    label: NVIDIA RTX 4090 24GB (workstation)
+    deploy_target: on_prem
+    arch: [amd64, x86_64]
+    gpu:
+      vendor: nvidia
+      count: 1
+      memory_gb: 24
+      bandwidth_gbps: 1008
+    serving: vllm
+    port_bind_host: 127.0.0.1
+    compose:
+      base: compose/prod.yaml
+      overlays: [compose/gpu.yaml]
+    models:
+      llm: qwen3-30b-a3b
+      llm_fast: turkish-gemma-9b-t1
+      vlm: qwen3-vl-8b
+      ocr: paddleocr-vl-0.9b
+      image_gen: sdxl-editorial-v1
+      image_gen_quality: flux2-klein-4b
+      tts: qwen3-tts-1.7b
+      face: auraface-v1-tr-celeb
+    gpu_mutex:
+      mode: single_heavy
+      notes: Quantize VLM/image-gen (fp8/q4); one heavy job at a time
+
+  # --- Cloud GPU (VPS / bare metal rent) ---
+  cloud-gpu-l40s-48gb:
+    label: Cloud GPU — NVIDIA L40S 48GB
+    deploy_target: cloud
+    arch: [amd64, x86_64]
+    gpu:
+      vendor: nvidia
+      count: 1
+      memory_gb: 48
+    serving: vllm
+    port_bind_host: 127.0.0.1
+    compose:
+      base: compose/prod.yaml
+      overlays: [compose/gpu.yaml, compose/cloud.yaml]
+    models:
+      llm: qwen3-30b-a3b
+      llm_fast: turkish-gemma-9b-t1
+      vlm: qwen3-vl-8b
+      ocr: paddleocr-vl-0.9b
+      image_gen: flux2-klein-4b
+      image_gen_quality: flux2-klein-4b
+      tts: qwen3-tts-1.7b
+      face: auraface-v1-tr-celeb
+    gpu_mutex:
+      mode: single_heavy
+    network:
+      public_api: reverse_proxy_or_lb
+      notes: Use cloud LB + TLS; do not expose ops-console publicly
+
+  cloud-gpu-a10-24gb:
+    label: Cloud GPU — NVIDIA A10 24GB
+    deploy_target: cloud
+    arch: [amd64, x86_64]
+    gpu:
+      vendor: nvidia
+      count: 1
+      memory_gb: 24
+    serving: vllm
+    port_bind_host: 127.0.0.1
+    compose:
+      base: compose/prod.yaml
+      overlays: [compose/gpu.yaml, compose/cloud.yaml]
+    models:
+      llm: qwen3-30b-a3b
+      llm_fast: turkish-gemma-9b-t1
+      vlm: qwen3-vl-8b
+      ocr: paddleocr-vl-0.9b
+      image_gen: sdxl-editorial-v1
+      image_gen_quality: flux2-klein-4b
+      tts: qwen3-tts-1.7b
+      face: auraface-v1-tr-celeb
+    gpu_mutex:
+      mode: single_heavy
+
+  # --- CPU-only / dev (no local inference) ---
+  vps-cpu:
+    label: VPS CPU-only (gateway + queue; cloud fallback for AI)
+    deploy_target: cloud
+    arch: [amd64, x86_64, arm64, aarch64]
+    gpu:
+      vendor: none
+      count: 0
+    serving: none
+    port_bind_host: 127.0.0.1
+    compose:
+      base: compose/control.yaml
+      overlays: []
+    models:
+      llm: null
+      vlm: null
+      ocr: null
+      image_gen: null
+      tts: null
+      face: null
+    text_routing:
+      primary:
+        tier: cloud
+        provider: anthropic
+        model: claude-sonnet-4-6
+      fallback:
+        tier: cloud
+        provider: openai
+        model: gpt-4.1
+    worker_mocks: true
+    gpu_mutex:
+      mode: none
+
+  dev-local:
+    label: Local developer (mock workers, no GPU)
+    deploy_target: dev
+    arch: [amd64, x86_64, arm64, aarch64]
+    gpu:
+      vendor: none
+      count: 0
+    serving: ollama
+    port_bind_host: 127.0.0.1
+    compose:
+      base: compose/base.yaml
+      overlays: []
+    models:
+      llm: qwen3-30b-a3b
+      vlm: qwen3-vl-8b
+    worker_mocks: true
+    gpu_mutex:
+      mode: none

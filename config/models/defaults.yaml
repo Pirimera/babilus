@@ -1,0 +1,21 @@
+models:
+  llm:
+    production: qwen3-30b-a3b
+    fast: turkish-gemma-9b-t1
+    staging: null
+  vlm:
+    production: qwen3-vl-8b
+    staging: null
+  ocr:
+    production: paddleocr-vl-0.9b
+    staging: null
+  image_gen:
+    production: sdxl-editorial-v1
+    quality: flux2-klein-4b
+    staging: null
+  tts:
+    production: qwen3-tts-1.7b
+    staging: null
+  face:
+    production: auraface-v1-tr-celeb
+    staging: null

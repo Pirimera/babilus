@@ -1,0 +1,118 @@
+# vLLM overlay — profile `vllm` ONLY. Do not combine with generation profile on single GPU.
+#
+# Isolated boot (recommended on GB10):
+#   ./tools/models/vllm-isolated-boot.sh llm
+#
+# Manual:
+#   docker compose -f deploy/compose/inference.yaml \
+#     -f deploy/compose/gpu.yaml -f deploy/compose/vllm.yaml \
+#     --profile vllm up -d vllm-llm
+
+x-vllm-boot-env: &vllm-boot-env
+  BRAIN_DATA: /data/models
+  TRITON_PTXAS_PATH: /usr/local/cuda/bin/ptxas
+  TORCH_CUDA_ARCH_LIST: 12.1+PTX
+  MAX_JOBS: "1"
+  NINJAFLAGS: "-j1"
+
+x-vllm-llm-cmd: &vllm-llm-cmd
+  - /data/models/llm/qwen3-30b-a3b
+  - --served-model-name
+  - qwen3-30b-a3b
+  - --host
+  - "0.0.0.0"
+  - --port
+  - "8000"
+  - --dtype
+  - auto
+  - --max-model-len
+  - "${VLLM_MAX_MODEL_LEN:-4096}"
+  - --gpu-memory-utilization
+  - "${VLLM_GPU_MEMORY_UTIL:-0.50}"
+  - --moe-backend
+  - triton
+  - --trust-remote-code
+  - --enforce-eager
+  - --enable-prefix-caching
+  - --reasoning-parser
+  - qwen3
+  - --default-chat-template-kwargs
+  - '{"enable_thinking": false}'
+
+x-vllm-vlm-cmd: &vllm-vlm-cmd
+  - /data/models/vlm/qwen3-vl-8b
+  - --served-model-name
+  - qwen3-vl-8b
+  - --host
+  - "0.0.0.0"
+  - --port
+  - "8001"
+  - --dtype
+  - auto
+  - --max-model-len
+  - "${VLLM_MAX_MODEL_LEN:-4096}"
+  - --gpu-memory-utilization
+  - "${VLLM_GPU_MEMORY_UTIL:-0.50}"
+  - --moe-backend
+  - triton
+  - --trust-remote-code
+  - --limit-mm-per-prompt
+  - image=1
+  - --enforce-eager
+
+services:
+  vllm-llm:
+    image: brain-vllm-server:${IMAGE_TAG:-local}
+    build:
+      context: ../../
+      dockerfile: deploy/vllm/Dockerfile.server
+    profiles: [vllm]
+    ipc: host
+    restart: "no"
+    command: *vllm-llm-cmd
+    volumes:
+      - ../../data/models:/data/models:ro
+      - vllm_torch_compile_cache:/root/.cache/vllm
+      - vllm_flashinfer_cache:/root/.cache/flashinfer
+    environment: *vllm-boot-env
+    networks: [internal]
+    deploy:
+      resources:
+        limits:
+          memory: 110G
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  vllm-vlm:
+    image: brain-vllm-server:${IMAGE_TAG:-local}
+    profiles: [vllm]
+    ipc: host
+    restart: "no"
+    command: *vllm-vlm-cmd
+    volumes:
+      - ../../data/models:/data/models:ro
+      - vllm_torch_compile_cache:/root/.cache/vllm
+      - vllm_flashinfer_cache:/root/.cache/flashinfer
+    environment: *vllm-boot-env
+    networks: [internal]
+    deploy:
+      resources:
+        limits:
+          memory: 110G
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+networks:
+  internal:
+    external: true
+    name: deploy_internal
+
+volumes:
+  vllm_torch_compile_cache:
+  vllm_flashinfer_cache:

@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "profile": "nvidia-single",
+  "device_profile": "dgx-spark-gb10",
+  "platform": "linux/arm64",
+  "access": "loopback",
+  "offline": false
+}

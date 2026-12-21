@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "profile": "nvidia-multi",
+  "device_profile": "h100-80gb-x4",
+  "platform": "linux/amd64",
+  "access": "loopback",
+  "offline": false,
+  "purpose": "qualification"
+}

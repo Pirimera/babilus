@@ -1,0 +1,155 @@
+"""Probe every contracted HTTP operation and verify actual routing via metric labels."""
+
+import asyncio
+import re
+import time
+
+from openapi_spec_validator import validate
+
+from tests.contract.client import OPERATIONS, SPEC, ContractClient
+from tests.fixtures.fixture import fixed_worker
+from tests.parity.environment import gateways
+
+
+def operations():
+    validate(SPEC)
+    assert len(OPERATIONS) == sum(len(item) for item in SPEC["paths"].values()) == 57
+    return {
+        name: (method.upper(), path) for name, (method, path, _) in OPERATIONS.items()
+    }
+
+
+async def probe(client, keys, ops, role):
+    failures = []
+    for name, (method, path) in ops.items():
+        target = re.sub(r"\{[^}]+\}", "synthetic", path)
+        security = OPERATIONS[name][2].get("security")
+        public = path in ("/health", "/ready")
+        admin = path.startswith("/v1/admin/") or path == "/metrics"
+        assert security == (
+            None if public else [{"adminAuth" if admin else "bearerAuth": []}]
+        )
+        if not public:
+            wrong = keys["normal" if admin else "admin"]
+            rejected = await client.request(
+                method, target, headers={"Authorization": f"Bearer {wrong}"}
+            )
+            assert rejected.status_code == 401 and wrong not in rejected.text, (
+                role,
+                name,
+            )
+            assert rejected.json()["detail"]["error"]["code"] == "UNAUTHORIZED"
+        response = await client.request(method, target)
+        expected = 200 if path in ("/health", "/ready") else 401
+        if response.status_code != expected:
+            failures.append((name, expected, response.status_code))
+        elif expected == 401:
+            assert response.json()["detail"]["error"]["code"] == "UNAUTHORIZED", name
+    response = await client.get(
+        "/metrics", headers={"Authorization": "Bearer " + keys["admin"]}
+    )
+    assert response.status_code == 200
+    actual = set(
+        re.findall(
+            r'brain_gateway_duration_ms_count\{component="gateway",operation="([^"]+)"',
+            response.text,
+        )
+    )
+    expected = set(ops) - {"getMetrics"}
+    assert not failures and actual == expected, (
+        failures,
+        sorted(expected - actual),
+        sorted(actual - expected),
+    )
+
+    assert (await client.get("/unknown")).status_code == 404
+    assert (await client.put("/health")).status_code == 405
+
+
+async def authorization(client, keys, redis):
+    admin = {"Authorization": "Bearer " + keys["admin"]}
+    for name in ("Tailscale-User-Login", "X-Tailscale-User-Login"):
+        identity = {name: "test@synthetic.invalid"}
+        for headers, status in ((admin, 401), (identity, 401), (identity | admin, 200)):
+            assert (await client.get("/metrics", headers=headers)).status_code == status
+    # Create an exhausted bucket on either side of a minute boundary.
+    now = int(time.time()) // 60
+    for bucket in (now, now + 1):
+        await redis.set(f"ratelimit:tenant:normal:{bucket}", 2, ex=70)
+    jobs = "/v1/jobs"
+    for tenant, status in (("limited", 200), ("normal", 429), ("disabled", 403)):
+        res = await client.get(
+            jobs,
+            params={"tenant_id": tenant},
+            headers={"Authorization": "bEaReR " + keys[tenant]},
+        )
+        assert res.status_code == status
+        if status == 429:
+            assert 1 <= int(res.headers["retry-after"]) <= 60
+            assert res.json()["detail"]["error"] == {
+                "code": "RATE_LIMIT_EXCEEDED",
+                "message": "Too many requests",
+            }
+
+
+async def main():
+    ops = operations()
+    async with fixed_worker() as (worker, port):
+        for identity in (False, True):
+            async with gateways(
+                port, identity=identity, rate_limit=2 if identity else 500
+            ) as (
+                roles,
+                keys,
+                _,
+            ):
+                for name, (_, url, db, redis) in roles.items():
+                    async with ContractClient(base_url=url, trust_env=False) as client:
+                        if identity:
+                            await authorization(client, keys, redis)
+                        else:
+                            await probe(client, keys, ops, name)
+                            for method, path in ops.values():
+                                if (
+                                    path.startswith(
+                                        ("/v1/text/", "/v1/admin/playground/")
+                                    )
+                                    or path == "/v1/chat/completions"
+                                ):
+                                    key = keys[
+                                        "admin"
+                                        if path.startswith("/v1/admin/")
+                                        else "normal"
+                                    ]
+                                    result = await client.request(
+                                        method,
+                                        path,
+                                        headers={"Authorization": f"Bearer {key}"},
+                                        json={},
+                                    )
+                                    assert result.status_code == 422, (
+                                        path,
+                                        result.status_code,
+                                    )
+                            result = await client.get(
+                                "/v1/capabilities?unknown=1",
+                                headers={"Authorization": "Bearer " + keys["normal"]},
+                            )
+                            assert result.status_code == 422
+                            for table in (
+                                "jobs",
+                                "audit_log",
+                                "usage_daily",
+                                "job_deliveries",
+                                "feedback",
+                            ):
+                                assert not await db.fetchval(
+                                    f"SELECT EXISTS(SELECT FROM {table})"
+                                ), table
+                            assert not await redis.keys("queue:jobs:*")
+        assert not worker.calls
+    print("57 HTTP operations, route labels, identity and per-tenant rate limits OK")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

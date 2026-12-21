@@ -1,0 +1,32 @@
+gpu_mutex_groups:
+  A:
+  - llm-service
+  - vllm-llm
+  B:
+  - image-gen-service
+  - tts-service
+  C:
+  - vlm-service
+  - vllm-vlm
+  light:
+  - face-service
+  - ocr-service
+  - transform-service
+  - video-service
+vllm:
+  default_llm_engine: ollama
+  promote_engine: auto
+  boot:
+    gpu_memory_utilization: 0.5
+    max_model_len: 4096
+    enforce_eager: true
+    stop_services:
+    - ollama
+    - vlm-service
+    - tts-service
+    - image-gen-service
+    - vllm-vlm
+  steady:
+    gpu_memory_utilization: 0.55
+    max_model_len: 8192
+    enforce_eager: false

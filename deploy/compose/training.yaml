@@ -1,0 +1,15 @@
+services:
+  fine-tune-runner:
+    build:
+      context: ../../
+      dockerfile: apps/training/Dockerfile
+    profiles: [training]
+    environment:
+      TRAINING_MODE: maintenance
+      TRAINING_DRY_RUN: "true"
+    networks: [internal]
+
+networks:
+  internal:
+    external: true
+    name: deploy_internal

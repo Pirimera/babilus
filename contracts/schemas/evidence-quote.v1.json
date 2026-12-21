@@ -1,0 +1,120 @@
+{
+  "capability": {
+    "capability_id": "evidence.quote",
+    "version": "1.0.0",
+    "locales": [
+      "tr",
+      "en"
+    ],
+    "modes": [
+      "sync"
+    ],
+    "requires_sources": true,
+    "required_input": [
+      "quote"
+    ]
+  },
+  "input_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "quote"
+    ],
+    "properties": {
+      "quote": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 512,
+        "pattern": "\\S"
+      }
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "status",
+      "source_refs"
+    ],
+    "properties": {
+      "status": {
+        "enum": [
+          "matched",
+          "insufficient_evidence"
+        ]
+      },
+      "source_refs": {
+        "type": "array",
+        "maxItems": 8,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "maxLength": 96,
+          "pattern": "^[a-zA-Z0-9_.-]+@[1-9][0-9]*$"
+        }
+      }
+    },
+    "if": {
+      "properties": {
+        "status": {
+          "const": "matched"
+        }
+      }
+    },
+    "then": {
+      "properties": {
+        "source_refs": {
+          "minItems": 1
+        }
+      }
+    },
+    "else": {
+      "properties": {
+        "source_refs": {
+          "maxItems": 0
+        }
+      }
+    }
+  },
+  "source_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "ref",
+      "text"
+    ],
+    "properties": {
+      "ref": {
+        "type": "string",
+        "maxLength": 96,
+        "pattern": "^[a-zA-Z0-9_.-]+@[1-9][0-9]*$"
+      },
+      "text": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096,
+        "pattern": "\\S"
+      }
+    }
+  },
+  "max_sources": 8,
+  "human_review": "required",
+  "limitations": [
+    "literal_case_sensitive",
+    "caller_supplied_text_only",
+    "no_truth_verification"
+  ],
+  "example": {
+    "version": "1.0.0",
+    "locale": "tr",
+    "input": {
+      "quote": "10 Mayıs"
+    },
+    "sources": [
+      {
+        "ref": "notice@2",
+        "text": "Açılış 10 Mayıs."
+      }
+    ]
+  }
+}

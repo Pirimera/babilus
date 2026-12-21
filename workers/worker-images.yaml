@@ -1,0 +1,38 @@
+# Build arguments for local image tests and CI releases. Keep aligned with Compose.
+# Test one worker with apps/training/.venv/bin/python tools/ci/python_images.py llm
+
+llm:
+  port: 8010
+  service_name: llm-service
+
+vlm:
+  port: 8020
+  service_name: vlm-service
+
+face:
+  port: 8030
+  service_name: face-service
+
+ocr:
+  port: 8040
+  service_name: ocr-service
+  apt_packages: tesseract-ocr tesseract-ocr-tur tesseract-ocr-eng
+
+image-gen:
+  port: 8050
+  service_name: image-gen-service
+
+tts:
+  port: 8060
+  service_name: tts-service
+  apt_packages: espeak-ng
+
+video:
+  port: 8070
+  service_name: video-service
+  apt_packages: ffmpeg
+
+transform:
+  port: 8080
+  service_name: transform-service
+  apt_packages: ffmpeg

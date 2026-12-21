@@ -1,0 +1,20 @@
+[project]
+license = "Apache-2.0"
+name = "brain-training"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["brain-shared[config]==0.1.0", "asyncpg>=0.30.0", "pyyaml>=6.0.2"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.3.0"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+# The project directory itself is the training package.
+[tool.hatch.build.targets.wheel]
+include = ["/__init__.py", "/config.py", "/dataset", "/eval", "/feedback", "/fine_tune", "/promote"]
+
+[tool.hatch.build.targets.wheel.sources]
+"" = "training"

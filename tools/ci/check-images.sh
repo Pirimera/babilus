@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# Exercise native service images without publishing ports or sharing any live configuration.
+set -euo pipefail
+
+if [[ $# != 2 ]]; then
+    echo "Usage: bash tools/ci/check-images.sh GATEWAY_IMAGE CONSUMER_IMAGE" >&2
+    exit 2
+fi
+cd "$(dirname "$0")/../.."
+gateway_image="$1"
+consumer_image="$2"
+case "$(uname -m)" in
+    x86_64) arch=amd64 ;;
+    aarch64|arm64) arch=arm64 ;;
+    *) echo 'Unsupported native architecture' >&2; exit 1 ;;
+esac
+for image in "$gateway_image" "$consumer_image"; do
+    test "$(docker image inspect --format '{{.Architecture}}' "$image")" = "$arch"
+    test "$(docker image inspect --format '{{.Config.User}}' "$image")" = '1000:1000'
+done
+
+umask 077
+tmp="$(mktemp -d)"
+network=""
+stores=()
+services=()
+cleanup() {
+    if (( ${#services[@]} )); then
+        docker container stop --time 10 "${services[@]}" >/dev/null || true
+        docker container rm --volumes "${services[@]}" >/dev/null || true
+    fi
+    if (( ${#stores[@]} )); then
+        docker container stop --time 5 "${stores[@]}" >/dev/null || true
+        docker container rm --volumes "${stores[@]}" >/dev/null || true
+    fi
+    if [[ -n "$network" ]]; then
+        docker network rm "$network" >/dev/null || true
+    fi
+    rm -rf -- "$tmp"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+fixtures="$tmp/fixtures"
+bash tools/ci/stage-image-fixtures.sh "$fixtures"
+network="$(docker network create --internal "brain-check-$(openssl rand -hex 8)")"
+password="$(openssl rand -hex 24)"
+printf 'POSTGRES_USER=runner\nPOSTGRES_DB=runner\nPOSTGRES_PASSWORD=%s\n' "$password" > "$tmp/db.env"
+{
+    printf 'DATABASE_URL=postgresql://runner:%s@postgres:5432/runner\n' "$password"
+    printf 'PLATFORM_ADMIN_KEY=%s\n' "$(openssl rand -hex 32)"
+    printf 'JOB_SECRET_KEYS={"v1":"%s"}\n' "$(openssl rand -base64 32)"
+    printf '%s\n' 'REDIS_URL=redis://redis:6379/0' 'DEVICE_PROFILE=dev-local' \
+        'REQUIRE_SECURE_CONFIG=true' 'LLM_MOCK=false' 'VLM_MOCK=false'
+} > "$tmp/runtime.env"
+
+wait_healthy() {
+    local container="$1" role="$2" state i
+    for ((i=0; i<60; i++)); do
+        state="$(docker inspect --format '{{if .State.Running}}{{.State.Health.Status}}{{else}}stopped{{end}}' "$container")" || break
+        if [[ "$state" == healthy ]]; then
+            return 0
+        fi
+        [[ "$state" != stopped ]] || break
+        sleep 1
+    done
+    echo "$role did not become healthy" >&2
+    docker logs --tail 12 "$container" >&2 || true
+    exit 1
+}
+
+# Build the release recipes into disposable test images without pulling local tags.
+docker compose -f tools/ci/stores/compose.yml build --no-cache
+run=(docker run --detach --network "$network" --health-interval 1s --health-timeout 4s)
+db="$("${run[@]}" --network-alias postgres --env-file "$tmp/db.env" \
+    --mount "type=bind,src=$fixtures/init.sql,dst=/docker-entrypoint-initdb.d/init.sql,readonly" \
+    --health-cmd 'pg_isready -h 127.0.0.1 -U runner -d runner' \
+    --pull never brain-ci-postgres:test)"
+stores+=("$db")
+cache="$("${run[@]}" --network-alias redis --health-cmd 'redis-cli ping' \
+    --pull never brain-ci-redis:test)"
+stores+=("$cache")
+wait_healthy "$db" postgres
+wait_healthy "$cache" redis
+
+runtime=("${run[@]}" --env-file "$tmp/runtime.env" --cap-drop ALL \
+    --security-opt no-new-privileges --read-only \
+    --mount "type=bind,src=$fixtures/config,dst=/app/config,readonly")
+gateway="$("${runtime[@]}" --network-alias gateway "$gateway_image")"
+services+=("$gateway")
+consumer="$("${runtime[@]}" --network-alias job-consumer "$consumer_image")"
+services+=("$consumer")
+probe=/usr/local/bin/brain-health
+wait_healthy "$gateway" gateway
+wait_healthy "$consumer" consumer
+docker exec "$gateway" "$probe" gateway --ready
+docker exec "$consumer" "$probe" consumer --ready
+docker exec "$gateway" /usr/local/bin/brain-gateway --check
+docker exec "$consumer" /usr/local/bin/brain-consumer --check
+
+# The gateway stays alive during maintenance but cannot receive work.
+docker exec "$cache" redis-cli SET platform:maintenance_mode true >/dev/null
+if docker exec "$gateway" "$probe" gateway --ready; then
+    echo 'Maintenance did not disable readiness' >&2
+    exit 1
+fi
+docker exec "$gateway" "$probe" gateway
+docker exec "$cache" redis-cli SET platform:maintenance_mode false >/dev/null
+docker exec "$gateway" "$probe" gateway --ready
+printf 'Native %s gateway and consumer passed liveness, readiness and maintenance checks\n' "$arch"

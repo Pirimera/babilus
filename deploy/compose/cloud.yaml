@@ -1,0 +1,3 @@
+# Compatibility layer. Control and console own the only host bindings.
+# Public ingress requires a separately managed proxy or load balancer.
+services: {}

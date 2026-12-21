@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "profile": "demo",
+  "device_profile": "dev-local",
+  "platform": "native",
+  "access": "loopback",
+  "offline": true
+}

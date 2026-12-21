@@ -1,0 +1,75 @@
+# Never include the request target, referrer, credentials or user agent.
+log_format ops_http 'status=$status upstream_status=$upstream_status duration=$request_time';
+
+server {
+    listen 3090;
+    access_log /dev/stdout ops_http;
+    # Standard proxy error messages include the raw URI and request headers.
+    # Operational failures remain visible via the HTTP and upstream statuses.
+    error_log stderr crit;
+    server_name _;
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # Tailscale CGNAT + localhost only (ops console must not be open to the public internet).
+    allow 127.0.0.1;
+    allow 100.64.0.0/10;
+    deny all;
+
+    # Re-resolve Docker service names when upstream containers are recreated.
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    set $gateway_upstream gateway:3080;
+
+    # Public health endpoints — no admin credentials.
+    location ~ ^/api/(health|ready)$ {
+        rewrite ^/api/(.*)$ /$1 break;
+        proxy_pass http://$gateway_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_connect_timeout 10s;
+        proxy_read_timeout 60s;
+    }
+
+    # Admin log stream — disable buffering for SSE.
+    location ~ ^/api/v1/admin/logs/[^/]+/stream$ {
+        rewrite ^/api/(.*)$ /$1 break;
+        proxy_pass http://$gateway_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Ops-Client-Addr $remote_addr;
+        proxy_set_header Authorization "Bearer ${PLATFORM_ADMIN_KEY}";
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 3600s;
+        chunked_transfer_encoding on;
+    }
+
+    # Admin API — inject platform key server-side (never exposed to browser).
+    location ~ ^/api/v1/admin {
+        rewrite ^/api/(.*)$ /$1 break;
+        proxy_pass http://$gateway_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Ops-Client-Addr $remote_addr;
+        proxy_set_header Tailscale-User-Login $http_tailscale_user_login;
+        proxy_set_header Tailscale-User-Name $http_tailscale_user_name;
+        proxy_set_header Authorization "Bearer ${PLATFORM_ADMIN_KEY}";
+        proxy_connect_timeout 10s;
+        proxy_read_timeout 60s;
+    }
+
+    # Deny proxying any other gateway routes through the ops console.
+    location /api/ {
+        default_type application/json;
+        return 403 '{"error":{"code":"FORBIDDEN","message":"Route not exposed via ops console"}}';
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

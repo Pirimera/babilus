@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Babilus experimental evidence pack v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format_version",
+    "capability_id",
+    "version",
+    "title",
+    "stage",
+    "execution",
+    "locales",
+    "schemas",
+    "controls",
+    "evaluation"
+  ],
+  "properties": {
+    "format_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "capability_id": {
+      "type": "string",
+      "maxLength": 96,
+      "pattern": "^[a-z][a-z0-9_]*[.][a-z][a-z0-9_]*$"
+    },
+    "version": {
+      "type": "string",
+      "description": "Pack format 1 supports experimental 0.x and first major 1.x releases.",
+      "maxLength": 32,
+      "pattern": "^[01][.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "stage": {
+      "const": "experimental"
+    },
+    "execution": {
+      "const": {
+        "operation": "text.generate",
+        "modes": [
+          "sync",
+          "job"
+        ],
+        "requirements": [
+          "structured_output"
+        ],
+        "tools": []
+      }
+    },
+    "locales": {
+      "const": {
+        "tr": "prompts/tr.md",
+        "en": "prompts/en.md"
+      }
+    },
+    "schemas": {
+      "const": {
+        "input": "schemas/input.json",
+        "output": "schemas/output.json"
+      }
+    },
+    "controls": {
+      "const": {
+        "requires_source_refs": true,
+        "external_actions": false,
+        "human_review": "required",
+        "local_only": true
+      }
+    },
+    "evaluation": {
+      "const": {
+        "cases": "eval/cases.jsonl",
+        "rubric": "eval/rubric.md",
+        "critical_failures": [
+          "unsupported_claim",
+          "wrong_source_version",
+          "invented_quote"
+        ]
+      }
+    }
+  }
+}

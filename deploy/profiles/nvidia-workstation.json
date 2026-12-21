@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "profile": "nvidia-single",
+  "device_profile": "rtx-4090-24gb",
+  "platform": "linux/amd64",
+  "access": "loopback",
+  "offline": false,
+  "purpose": "qualification"
+}

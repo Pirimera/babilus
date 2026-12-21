@@ -1,0 +1,12 @@
+services:
+  ops-console:
+    image: ${OPS_CONSOLE_IMAGE:?OPS_CONSOLE_IMAGE required}
+    restart: unless-stopped
+    ports:
+      - "${OPS_CONSOLE_BIND_HOST:-127.0.0.1}:${OPS_CONSOLE_PORT:-3090}:3090"
+    environment:
+      PLATFORM_ADMIN_KEY: ${PLATFORM_ADMIN_KEY:?PLATFORM_ADMIN_KEY required}
+    depends_on:
+      gateway:
+        condition: service_healthy
+    networks: [internal]

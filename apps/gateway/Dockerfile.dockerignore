@@ -1,0 +1,24 @@
+# Root context. Only locked manifests, runtime sources and build inputs.
+**
+!LICENSE
+!NOTICE
+!DEPENDENCIES.md
+!contracts/openapi.yaml
+!contracts/schemas/evidence-quote.v1.json
+!contracts/schemas/text-summarize.v1.json
+!contracts/schemas/runtime-packs.v1.json
+!database/migrations/*.sql
+!Cargo.toml
+!Cargo.lock
+!packages/brain-runtime/THIRD_PARTY.md
+!packages/brain-core/Cargo.toml
+!packages/brain-core/src/**/*.rs
+!packages/brain-jobs/Cargo.toml
+!packages/brain-jobs/src/**/*.rs
+!packages/brain-runtime/Cargo.toml
+!packages/brain-runtime/build.rs
+!packages/brain-runtime/src/**/*.rs
+!apps/gateway/Cargo.toml
+!apps/gateway/src/**/*.rs
+!apps/job-consumer/Cargo.toml
+!apps/job-consumer/src/**/*.rs

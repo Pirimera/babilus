@@ -1,0 +1,6 @@
+# Reviewed Trivy allowlist for Babilus container images.
+# Policy: add an entry only for a deliberately accepted CRITICAL/HIGH finding.
+# Each entry must include a one-line justification and review date.
+#
+# Example:
+# CVE-2024-12345  # base image glibc; no fix on slim-bookworm yet (reviewed 2026-07-09)

@@ -1,0 +1,95 @@
+name: deploy
+# Inference overlay — Ollama default (stable). vLLM is a separate manual profile.
+# Normal stack:  --profile inference  (Ollama path, LLM_ENGINE=ollama|auto)
+# vLLM cutover:  tools/models/vllm-isolated-boot.sh  (never auto-start vllm with inference)
+
+x-worker-security: &worker-security
+  restart: unless-stopped
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  ollama:
+    image: ollama/ollama@sha256:f9a92abdf334d4b28a0f4549ba42b155382ed8cfb154e9a88411daa61fad8c60
+    profiles: [inference]
+    restart: unless-stopped
+    volumes:
+      - ollama_data:/root/.ollama
+    networks: [internal]
+
+  llm-service:
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    <<: *worker-security
+    image: ${LLM_IMAGE:-brain-llm:${IMAGE_TAG:-local}}
+    build:
+      context: ../../
+      dockerfile: workers/Dockerfile
+      args:
+        WORKER: llm
+        PORT: "8010"
+        SERVICE_NAME: llm-service
+    profiles: [inference]
+    environment:
+      LOG_LEVEL: "${LOG_LEVEL:-info}"
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODEL: "${OLLAMA_MODEL:-qwen3:30b-a3b}"
+      LLM_ENGINE: "${LLM_ENGINE:-ollama}"
+      LLM_MOCK: "${LLM_MOCK:-false}"
+      OLLAMA_TIMEOUT: "${OLLAMA_TIMEOUT:-180}"
+      VLLM_TIMEOUT: "${VLLM_TIMEOUT:-120}"
+      VLLM_LLM_URL: "${VLLM_LLM_URL:-http://vllm-llm:8000/v1}"
+    depends_on:
+      - ollama
+    networks: [internal]
+
+  vlm-service:
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8020/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    <<: *worker-security
+    image: ${VLM_IMAGE:-brain-vlm:${IMAGE_TAG:-local}}
+    build:
+      context: ../../
+      dockerfile: workers/Dockerfile
+      args:
+        WORKER: vlm
+        PORT: "8020"
+        SERVICE_NAME: vlm-service
+    profiles: [inference]
+    environment:
+      LOG_LEVEL: "${LOG_LEVEL:-info}"
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_VLM_MODEL: "${OLLAMA_VLM_MODEL:-qwen3-vl:8b-instruct}"
+      VLM_ENGINE: "${VLM_ENGINE:-ollama}"
+      VLM_MOCK: "${VLM_MOCK:-false}"
+      VLM_MIN_LABEL_CONFIDENCE: "${VLM_MIN_LABEL_CONFIDENCE:-0.35}"
+      VLM_MAX_LABELS: "${VLM_MAX_LABELS:-15}"
+      OLLAMA_TIMEOUT: "${OLLAMA_TIMEOUT:-120}"
+      VLLM_TIMEOUT: "${VLLM_TIMEOUT:-120}"
+      VLLM_VLM_URL: "${VLLM_VLM_URL:-http://vllm-vlm:8001/v1}"
+      BRAIN_CONFIG_DIR: /app/config
+      MAX_DOWNLOAD_BYTES: "${MAX_DOWNLOAD_BYTES:-268435456}"
+      MAX_IMAGE_BYTES: "${MAX_IMAGE_BYTES:-16777216}"
+      MAX_IMAGE_PIXELS: "${MAX_IMAGE_PIXELS:-25000000}"
+      IMAGE_INFERENCE_CONCURRENCY: "${IMAGE_INFERENCE_CONCURRENCY:-2}"
+      IMAGE_INFERENCE_TIMEOUT_SECONDS: "${IMAGE_INFERENCE_TIMEOUT_SECONDS:-120}"
+      SSRF_ALLOWED_HOSTS: "${SSRF_ALLOWED_HOSTS:-}"
+    volumes:
+      - ../../config:/app/config:ro
+    depends_on:
+      - ollama
+    networks: [internal]
+
+networks:
+  internal: {}
+
+volumes:
+  ollama_data:

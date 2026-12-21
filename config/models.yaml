@@ -1,0 +1,11 @@
+# DEPRECATED — platform models config moved to config/models/*.yaml (split layout).
+# Gateway loads via packages/brain-shared/src/brain_shared/models_bundle.py (merged at runtime).
+# Keep this stub so older tooling that expects models.yaml finds a pointer.
+#
+# Canonical files:
+#   models/manifest.yaml   — version
+#   models/defaults.yaml   — production model picks (models.*)
+#   models/registry.yaml   — HuggingFace / serving metadata
+#   models/routing.yaml    — task_routing (admin API writes here)
+#   models/gpu.yaml        — gpu_mutex_groups + vllm tuning
+#   models/training.yaml   — fine-tune targets

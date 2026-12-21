@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "status",
+    "items",
+    "missing"
+  ],
+  "properties": {
+    "status": {
+      "enum": [
+        "draft",
+        "review_required",
+        "insufficient_evidence"
+      ]
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "claim",
+          "evidence"
+        ],
+        "properties": {
+          "claim": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9_.-]+@[1-9][0-9]*$"
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          }
+        }
+      }
+    },
+    "missing": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      },
+      "uniqueItems": true
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "status": {
+          "const": "draft"
+        },
+        "items": {
+          "minItems": 1
+        },
+        "missing": {
+          "maxItems": 0
+        }
+      }
+    },
+    {
+      "properties": {
+        "status": {
+          "const": "review_required"
+        },
+        "items": {
+          "minItems": 1
+        },
+        "missing": {
+          "minItems": 1
+        }
+      }
+    },
+    {
+      "properties": {
+        "status": {
+          "const": "insufficient_evidence"
+        },
+        "items": {
+          "maxItems": 0
+        },
+        "missing": {
+          "minItems": 1
+        }
+      }
+    }
+  ]
+}

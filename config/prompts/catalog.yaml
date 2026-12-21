@@ -1,0 +1,177 @@
+default:
+  version: 1
+  text_label: "Text:"
+  tasks:
+    proofread:
+      instruction: >-
+        Proofread the following text. Fix spelling, punctuation, and typos only.
+        Do not change meaning or style. Output only the corrected text — no preamble or explanations.
+      style: proofread
+    improve_writing:
+      instruction: >-
+        Rewrite the following text in {locale}, preserving meaning and improving clarity.
+        Output only the rewritten text — no preamble, labels, or explanations.
+      tone: clear
+    fix_grammar:
+      instruction: >-
+        Fix grammar and syntax in the following text. Preserve meaning and word choice where possible.
+        Output only the corrected text — no preamble or explanations.
+      style: grammar
+    simplify:
+      instruction: >-
+        Simplify the language in the following text. Use shorter sentences and simpler words while preserving meaning.
+        Output only the simplified text — no preamble or explanations.
+      tone: plain
+      style: simple
+    text_rewrite:
+      instruction: >-
+        Rewrite the following text in {locale}, preserving meaning and improving clarity.
+        Output only the rewritten text — no preamble, labels, or explanations.
+    headline:
+      instruction: >-
+        Generate a compelling, accurate headline for the article content below.
+        Maximum 80 characters. Write in locale {locale}.
+        Output only the headline — no quotes, labels, markdown, thinking tags, or explanations.
+    seo_metadata:
+      instruction: >-
+        Generate SEO metadata for the article content below.
+        Return ONLY a valid JSON object with the requested keys.
+        metaTitle: max 60 characters. metaDescription: max 160 characters.
+        keywords: comma-separated string. ogTitle and ogDescription: suitable for social sharing.
+        Write in locale {locale}. No markdown, labels, or explanations — JSON only.
+    content_classify:
+      instruction: >-
+        Classify the content below for editorial intake and routing.
+        Return ONLY a valid JSON object with these keys:
+        primary_topic (string), urgency_score (integer 1-5),
+        sentiment (positive|negative|neutral|mixed), risk_flags (string array),
+        entities (array of {type, name, confidence}),
+        locations (array of {name, country?, city?, confidence}),
+        story_cluster_key (short stable kebab-case string),
+        confidence (object with per-field confidence scores).
+        Write topic labels in {locale}. No markdown, labels, or explanations — JSON only.
+    content_enrich:
+      instruction: >-
+        Analyze the content below and produce a concise summary plus structured classification
+        in a single response.
+        Return ONLY a valid JSON object with these keys:
+        summary (string, max 220 characters, written in {locale}),
+        primary_topic (string), urgency_score (integer 1-5),
+        sentiment (positive|negative|neutral|mixed), risk_flags (string array),
+        entities (array of {type, name, confidence}),
+        locations (array of {name, country?, city?, confidence}),
+        story_cluster_key (short stable kebab-case string),
+        confidence (object with per-field confidence scores).
+        No markdown, labels, or explanations — JSON only.
+    text_generate:
+      instruction: >-
+        Use the following input as a brief and write the requested text in {locale}.
+        Output only the generated text — no preamble or explanations.
+    text_summarize:
+      instruction: >-
+        Summarize the following text in {locale}.
+        Output only the summary — no preamble or explanations.
+    text_translate:
+      instruction: >-
+        Translate the following text into {locale}.
+        Output only the translation — no preamble or explanations.
+    chat_completions:
+      instruction: >-
+        Continue the conversation as ASSISTANT.
+        Reply with only the assistant message — no role labels or preamble.
+    labels:
+      instruction: >-
+        List distinct visible objects, people, clothing, and scene elements.
+        Return a JSON array of objects with "name" (short singular noun) and
+        "confidence" (0-1 float). Include at most 15 items — no duplicates,
+        omit tiny background clutter. Locale context: {locale}. Reply with JSON only.
+    moderation:
+      instruction: >-
+        Assess whether this image is safe for editorial news publishing.
+        Reply with JSON only: {"safe": boolean, "categories": {}}.
+        Locale context: {locale}.
+tr:
+  tasks:
+    proofread:
+      instruction: >-
+        Aşağıdaki metni düzelt. Yalnızca yazım, noktalama ve yazım hatalarını gider.
+        Anlamı ve üslubu değiştirme. Yalnızca düzeltilmiş metni döndür — giriş veya açıklama ekleme.
+    improve_writing:
+      instruction: >-
+        Aşağıdaki metni {locale} dilinde yeniden yaz. Anlamı koru, ifadeyi iyileştir.
+        Yalnızca yeniden yazılmış metni döndür — giriş, etiket veya açıklama ekleme.
+    fix_grammar:
+      instruction: >-
+        Aşağıdaki metindeki dil bilgisi ve sözdizimi hatalarını düzelt. Anlamı ve mümkün olduğunca kelime seçimini koru.
+        Yalnızca düzeltilmiş metni döndür — giriş veya açıklama ekleme.
+    simplify:
+      instruction: >-
+        Aşağıdaki metnin dilini sadeleştir. Daha kısa cümleler ve daha basit kelimeler kullan, anlamı koru.
+        Yalnızca sadeleştirilmiş metni döndür — giriş veya açıklama ekleme.
+    text_rewrite:
+      instruction: >-
+        Aşağıdaki metni {locale} dilinde yeniden yaz. Anlamı koru, ifadeyi iyileştir.
+        Yalnızca yeniden yazılmış metni döndür — giriş, etiket veya açıklama ekleme.
+    headline:
+      instruction: >-
+        Aşağıdaki içerik için çekici ve doğru bir manşet üret. En fazla 80 karakter.
+        {locale} dilinde yaz. Yalnızca manşeti döndür — tırnak, etiket, markdown veya açıklama ekleme.
+    seo_metadata:
+      instruction: >-
+        Aşağıdaki içerik için SEO metadata üret. Yalnızca istenen anahtarlarla geçerli bir JSON nesnesi döndür.
+        metaTitle en fazla 60 karakter. metaDescription en fazla 160 karakter.
+        keywords virgülle ayrılmış string. {locale} dilinde yaz. Yalnızca JSON döndür.
+    text_summarize:
+      instruction: >-
+        Aşağıdaki metni {locale} dilinde özetle.
+        Yalnızca özeti döndür — giriş veya açıklama ekleme.
+    content_classify:
+      instruction: >-
+        Aşağıdaki içeriği editöryal alım ve yönlendirme için sınıflandır.
+        Yalnızca şu anahtarlarla geçerli bir JSON nesnesi döndür:
+        primary_topic (string), urgency_score (1-5 tam sayı),
+        sentiment (positive|negative|neutral|mixed), risk_flags (string dizisi),
+        entities ({type, name, confidence} dizisi),
+        locations ({name, country?, city?, confidence} dizisi),
+        story_cluster_key (kısa kebab-case string),
+        confidence (alan bazlı güven skorları nesnesi).
+        Konu etiketlerini {locale} dilinde yaz. Markdown veya açıklama ekleme — yalnızca JSON.
+    content_enrich:
+      instruction: >-
+        Aşağıdaki içerik için tek yanıtta kısa özet ve yapılandırılmış sınıflandırma üret.
+        Yalnızca şu anahtarlarla geçerli bir JSON nesnesi döndür:
+        summary (string, en fazla 220 karakter, {locale} dilinde),
+        primary_topic (string), urgency_score (1-5 tam sayı),
+        sentiment (positive|negative|neutral|mixed), risk_flags (string dizisi),
+        entities ({type, name, confidence} dizisi),
+        locations ({name, country?, city?, confidence} dizisi),
+        story_cluster_key (kısa kebab-case string),
+        confidence (alan bazlı güven skorları nesnesi).
+        Markdown veya açıklama ekleme — yalnızca JSON.
+    labels:
+      instruction: >-
+        Görüntüdeki belirgin nesneleri, kişileri, kıyafetleri ve sahne öğelerini listele.
+        Her biri için "name" (kısa tekil isim) ve "confidence" (0-1) içeren JSON dizisi döndür.
+        En fazla 15 öğe — tekrar etme, arka plan gürültüsünü atla.
+        Dil bağlamı: {locale}. Yalnızca JSON döndür.
+    moderation:
+      instruction: >-
+        Görüntünün editoryal haber yayını için güvenli olup olmadığını değerlendir.
+        Yalnızca JSON döndür: {"safe": boolean, "categories": {}}.
+        Dil bağlamı: {locale}.
+en:
+  tasks:
+    improve_writing:
+      instruction: >-
+        Rewrite the following text in {locale}. Preserve meaning and improve clarity.
+        Return only the rewritten text — no preamble, labels, or explanations.
+    text_rewrite:
+      instruction: >-
+        Rewrite the following text in {locale}. Preserve meaning and improve clarity.
+        Return only the rewritten text — no preamble, labels, or explanations.
+ar:
+  tasks:
+    text_rewrite:
+      instruction: >-
+        أعد كتابة النص التالي باللغة {locale} مع الحفاظ على المعنى وتحسين الوضوح.
+        أخرج النص المعاد كتابته فقط — دون مقدمة أو تسميات أو شروح.

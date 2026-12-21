@@ -1,0 +1,16 @@
+{
+  "status": "review_required",
+  "items": [
+    {
+      "claim": "Fatura satırı, sipariş satırından 50,00 TRY yüksek.",
+      "evidence": [
+        "s1@1",
+        "f1@1",
+        "hesap@1"
+      ]
+    }
+  ],
+  "missing": [
+    "Farkın onaylı gerekçesi"
+  ]
+}

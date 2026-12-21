@@ -1,0 +1,4124 @@
+openapi: 3.1.0
+info:
+  title: Babilus API
+  version: 0.4.0
+  license:
+    name: Apache License 2.0
+    identifier: Apache-2.0
+  description: |
+    Multi-tenant AI inference **control plane**. Consumer-agnostic — uses `tenant_id` only.
+
+    All inference (local GPU workers and cloud APIs) is routed through a unified
+    **provider chain** configured in `config/providers/registry.yaml` and tenant policy.
+
+    - **Sync:** text, vision (short), TTS — direct JSON gateway response
+    - **Async:** jobs API — Redis priority queue, worker pipeline, callback to consumer URL
+    - **Streaming:** chat completions returns `text/event-stream` when `stream=true`
+
+    Auth: Bearer tenant API key. Admin routes use platform admin key.
+
+    On the vps-cpu device, inference is limited to rewrite, summarize, generate,
+    translate, chat and queued content.enrich. Each requires tenant permission
+    and a configured external text provider. On cpu-cloud, local route slots
+    are skipped. A disabled tenant feature remains forbidden. An authorized task
+    with no usable deployment route returns 503 TASK_UNAVAILABLE before cache
+    access, streaming, URL resolution or new work. A provider failure after
+    admission follows the usual inference error and retry rules.
+
+    The cpu-remote deployment uses a single operator-registered, TLS-authenticated
+    text model. It requires enabled and allow_text under cloud_fallback plus a
+    matching remote grant for the endpoint, model and task. Explicit primary
+    or fallback slot overrides exclude the task from this deployment.
+    No local or public provider fallback or result cache is used. Responses
+    retain source=cloud and cloud token accounting for off-device processing.
+    The provider identifier is remote. Clients cannot supply a destination.
+
+servers:
+  - url: http://127.0.0.1:3080
+    description: Local gateway
+
+tags:
+  - name: health
+  - name: capabilities
+  - name: text
+  - name: vision
+  - name: audio
+  - name: voice
+  - name: jobs
+  - name: training
+  - name: admin
+
+paths:
+  /health:
+    get:
+      tags: [health]
+      summary: Liveness probe
+      operationId: getHealth
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+
+  /ready:
+    get:
+      tags: [health]
+      summary: Readiness probe
+      description: |
+        Readiness requires PostgreSQL, Redis and maintenance mode off. It does
+        not call model providers. A ready CPU gateway reports zero GPUs.
+      operationId: getReady
+      responses:
+        "200":
+          description: Ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadyResponse"
+
+  /metrics:
+    get:
+      tags: [health]
+      summary: Prometheus metrics
+      operationId: getMetrics
+      security:
+        - adminAuth: []
+      responses:
+        "200":
+          description: Gateway process metrics in Prometheus text exposition format, labeled with component=gateway. Job consumers expose separate internal targets.
+          content:
+            text/plain:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/runs/{run_id}/outcomes:
+    post:
+      operationId: recordRunOutcome
+      summary: Record a human decision on a successful tenant capability run
+      description: |
+        Requires features["capability.outcomes"] = true and current run permission.
+        Accepts successful synchronous runs recorded with the run ledger enabled
+        and completed capability jobs. No raw text, training consent or external action.
+        Event IDs are unique within a tenant. Exact retries return duplicate true.
+        A different decision, duration or run under an existing ID returns 409.
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: run_id, in: path, required: true, schema: {type: string, format: uuid}}
+        - $ref: "#/components/parameters/CapabilityTenant"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [event_id, decision]
+              properties:
+                tenant_id: {type: [string, "null"]}
+                event_id: {type: string, format: uuid}
+                decision: {enum: [accepted, corrected, rejected, abstained]}
+                correction_ms: {type: [integer, "null"], minimum: 0, maximum: 86400000}
+            example: {event_id: "badbf25b-c334-4fe6-b0cb-fd72834c40f1", decision: corrected, correction_ms: 900}
+      responses:
+        "200":
+          description: Recorded or already present.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [duplicate]
+                properties:
+                  duplicate: {type: boolean}
+              example: {duplicate: false}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: Tenant mismatch or missing feedback permission.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+              example: {detail: {error: {code: FEATURE_DISABLED, message: Outcome recording denied}}}
+        "404":
+          description: Unknown, inaccessible or unsuccessful run.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+              example: {detail: {error: {code: RUN_NOT_FOUND, message: Run not found}}}
+        "409":
+          description: Event already used for different data.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+              example: {detail: {error: {code: EVENT_CONFLICT, message: Event conflict}}}
+        "422": {$ref: "#/components/responses/InvalidRequest"}
+        "503":
+          description: Outcome storage unavailable.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+
+  /v1/capabilities:
+    get:
+      tags: [capabilities]
+      operationId: listCapabilities
+      summary: List capabilities granted to the authenticated tenant
+      description: |
+        The service account sees only explicitly granted versions. A missing grant
+        yields an empty list. Discovery does not check remaining daily quota, run
+        inference or reserve capacity. Only explicitly bundled versions can run.
+        Capability routes accept only tenant_id in the query string.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CapabilityTenant"
+      responses:
+        "200":
+          description: Visible versions without administrator settings or provider credentials.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [capabilities]
+                properties:
+                  capabilities:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CapabilitySummary"
+              examples:
+                no_grants:
+                  value: {capabilities: []}
+                granted:
+                  value:
+                    capabilities:
+                      - capability_id: evidence.quote
+                        version: "1.0.0"
+                        locales: [tr, en]
+                        modes: [sync]
+                        requires_sources: true
+                        required_input: [quote]
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InferenceForbidden"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+
+  /v1/capabilities/{capability_id}/versions/{version}:
+    get:
+      tags: [capabilities]
+      operationId: getCapabilityVersion
+      summary: Inspect one exact authorized version without executing it
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CapabilityId"
+        - name: version
+          in: path
+          required: true
+          schema: {type: string, minLength: 1, maxLength: 32}
+        - $ref: "#/components/parameters/CapabilityTenant"
+      responses:
+        "200":
+          description: Local JSON Schemas, limits, review requirements and a synthetic example.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InferenceForbidden"
+        "404":
+          $ref: "#/components/responses/CapabilityNotFound"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+
+  /v1/capabilities/{capability_id}/run:
+    post:
+      tags: [capabilities]
+      operationId: runCapability
+      summary: Run one explicitly granted capability version synchronously
+      description: |
+        All versions require their exact boolean capability.<id>@<version>
+        grant and no text or capability.run denial. The input must match the path.
+        Discovery and execution use the current policy, never a preview result.
+        The client cannot set the data class or override external access.
+        References identify caller-supplied source versions, never a fetch target.
+        Callers must have access to the text they send. No retrieval, tools,
+        callbacks, streaming or external inference.
+
+        evidence.quote uses a literal case-sensitive match in source order
+        without inference or caching. An exact match cannot verify truth.
+        text.summarize requires text_summarize access, one source and empty
+        input ({}). It uses the authorized local text_summarize route and
+        deadline. A missing eligible local model returns TASK_UNAVAILABLE.
+        Only public data is eligible for reuse under the same policy revision,
+        source version, content, locale, capability definition and model plan.
+        The gateway attaches the input reference to a draft for human review.
+
+        publishing.brief and legal.clauses 0.1.0 require text_generate access and empty input ({}).
+        Supply one to eight sources. Only the pinned local text generation path
+        is eligible. No result caching. Every item must cite one or more distinct
+        exact input references including versions. An invalid citation rejects
+        the whole output with SCHEMA_VALIDATION_FAILED. A matching reference is
+        not proof that the source supports the claim. An editor must review it.
+
+        Each success including a cache hit or insufficient_evidence is a new run and counts as
+        one daily request. Retries are independent. No job is created.
+        Optional run telemetry stores identifiers and decisions without input or output text.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CapabilityId"
+        - $ref: "#/components/parameters/CapabilityTenant"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CapabilityRunRequest"
+            example:
+              version: "1.0.0"
+              locale: tr
+              input: {quote: "10 Mayıs"}
+              sources: [{ref: "notice@2", text: "Açılış 10 Mayıs."}]
+      responses:
+        "200":
+          description: A result for human review, including an ordinary no-match outcome.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityRunResult"
+              example:
+                run_id: "710bf7f2-137d-4f8f-800c-403c99ab4d2c"
+                capability_id: evidence.quote
+                version: "1.0.0"
+                locale: tr
+                output: {status: matched, source_refs: ["notice@2"]}
+                review_status: required
+                decision: {code: EXACT_QUOTE_FOUND, execution: local, external_actions: false}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The authenticated tenant is disabled or a supplied tenant ID differs.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+              example:
+                detail:
+                  error: {code: TENANT_MISMATCH, message: tenant_id does not match the authenticated tenant}
+        "404":
+          $ref: "#/components/responses/CapabilityNotFound"
+        "422":
+          description: Invalid request, including duplicate references, wrong input or source count.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+              example:
+                detail:
+                  error: {code: INVALID_REQUEST, message: Invalid request}
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "502":
+          description: Invalid local model output, provider failure or exhausted deadline.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+              example:
+                detail:
+                  error: {code: SCHEMA_VALIDATION_FAILED, message: Invalid capability output}
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+
+  /v1/text/rewrite:
+    post:
+      tags: [text]
+      summary: Rewrite text
+      operationId: textRewrite
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TextRequest"
+      responses:
+        "200":
+          description: Completed JSON response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TextResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InferenceForbidden"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "502":
+          $ref: "#/components/responses/InferenceFailed"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+
+  /v1/text/summarize:
+    post:
+      tags: [text]
+      summary: Summarize text
+      operationId: textSummarize
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TextRequest"
+      responses:
+        "200":
+          description: Completed JSON response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TextResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InferenceForbidden"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "502":
+          $ref: "#/components/responses/InferenceFailed"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+
+  /v1/text/generate:
+    post:
+      tags: [text]
+      summary: Generate text
+      operationId: textGenerate
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TextRequest"
+      responses:
+        "200":
+          description: Completed JSON response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TextResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InferenceForbidden"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "502":
+          $ref: "#/components/responses/InferenceFailed"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+
+  /v1/text/translate:
+    post:
+      tags: [text]
+      summary: Translate text
+      operationId: textTranslate
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TextRequest"
+      responses:
+        "200":
+          description: Completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TextResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InferenceForbidden"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "502":
+          $ref: "#/components/responses/InferenceFailed"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+
+  /v1/text/embed:
+    post:
+      tags: [text]
+      summary: Embed text for semantic search
+      description: |
+        Only a validated local vector is returned. EMBED_MOCK or LLM_MOCK disables
+        embedding and yields 503 MODEL_UNAVAILABLE without contacting a provider.
+      operationId: textEmbed
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmbedRequest"
+      responses:
+        "200":
+          description: Embedding vector
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmbedResponse"
+        "400":
+          description: Empty text (INVALID_INPUT).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InferenceForbidden"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+
+  /v1/chat/completions:
+    post:
+      tags: [text]
+      summary: OpenAI-compatible chat completions
+      description: |
+        OpenAI-style chat API for third-party tool integration.
+        The Bearer token determines the tenant. An optional tenant_id in the body must match.
+      operationId: chatCompletions
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatCompletionRequest"
+      responses:
+        "200":
+          description: Chat completion (JSON when stream=false, SSE when stream=true)
+          headers:
+            Cache-Control:
+              description: Sent for event streams.
+              schema: {type: string, const: no-cache}
+            X-Accel-Buffering:
+              description: Sent for event streams.
+              schema: {type: string, const: "no"}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatCompletionResponse"
+            text/event-stream:
+              schema:
+                type: string
+                description: |
+                  The gateway commits HTTP 200 with the first visible text.
+                  Each data event carries a chat.completion.chunk with the selected model,
+                  a stable id and one choice. The first delta sets role=assistant.
+                  Content deltas preserve whitespace. The final chunk has an empty delta,
+                  finish_reason=stop or length, and usage with prompt_tokens,
+                  completion_tokens and total_tokens. Missing provider usage is estimated.
+                  A successful stream ends with data: [DONE].
+                  Before visible content a permitted fallback can run within the same
+                  time budget. Exhaustion returns HTTP 502 and INFERENCE_FAILED.
+                  After visible content a failure ends the stream with an error object
+                  containing code=INFERENCE_FAILED and a safe message, without [DONE].
+                  Treat an interrupted transport without [DONE] as incomplete.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InferenceForbidden"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "502":
+          $ref: "#/components/responses/InferenceFailed"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+
+  /v1/vision/analyze:
+    post:
+      tags: [vision]
+      summary: Analyze image
+      operationId: visionAnalyze
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VisionAnalyzeRequest"
+      responses:
+        "200":
+          description: Analysis outcome. Inspect status and per-task errors even on HTTP 200.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VisionAnalyzeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InferenceForbidden"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+        "400":
+          description: Invalid image URL (INVALID_URL).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+
+  /v1/audio/tts:
+    post:
+      tags: [audio]
+      summary: Text-to-speech
+      operationId: audioTts
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TtsRequest"
+      responses:
+        "200":
+          description: Validated non-silent PCM WAV as a data URL.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TtsResponse"
+        "404":
+          description: Profile outside the authenticated tenant or missing (VOICE_PROFILE_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "502":
+          description: Speech worker failed or produced unusable audio (TTS_FAILED).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InferenceForbidden"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+
+  /v1/voice/profiles:
+    get:
+      tags: [voice]
+      summary: List profiles for the authenticated tenant
+      operationId: listVoiceProfiles
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Profile list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  profiles:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/VoiceProfile"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InferenceForbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+    post:
+      tags: [voice]
+      summary: Store voice profile metadata for the authenticated tenant
+      description: Saves a locale preference. This endpoint does not clone a voice.
+      operationId: createVoiceProfile
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateVoiceProfileRequest"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoiceProfile"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InferenceForbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+
+  /v1/voice/profiles/{profile_id}:
+    delete:
+      tags: [voice]
+      summary: Delete voice profile
+      operationId: deleteVoiceProfile
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: profile_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Profile not found (PROFILE_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InferenceForbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+
+  /v1/jobs/submit:
+    post:
+      tags: [jobs]
+      summary: Submit async job
+      description: |
+        Persists a new job and its encrypted callback signing key in one transaction
+        before enqueueing the job in Redis. The signing key stays outside the job payload.
+        Repeating a tenant's idempotency key with the same request returns the existing
+        job and its current status without enqueueing it again or replacing its signing key.
+        Comparison uses the trimmed job type, priority, input URLs, processing metadata
+        and options after applying defaults. JSON object member order is ignored.
+        Array order, string values, URL query parameters and every byte of the
+        callback signing key matter. Use a new key for a distinct request.
+        On consumer startup, orphaned queued jobs are automatically recovered.
+        image.generate and voice.clone are unavailable. Authorized requests for
+        these capabilities return 503 before queue admission. Already queued jobs
+        fail without usage or generated content.
+        On vps-cpu only content.enrich with an eligible external route can be
+        submitted. Rejected submissions create no job, signing key or queue
+        entry. Consumers check eligibility again on every attempt.
+        capability.run supports only evidence.quote 1.0.0 on non-CPU profiles.
+        Requires an explicit version grant and features["capability.callback." +
+        lowercase SHA-256 hex of the exact UTF-8 callback_url] = true. Both are
+        checked at admission, execution and each delivery. Invalid options return
+        400 INVALID_OPTIONS, missing grants return 403 FEATURE_DISABLED. A revoked
+        receiver gets no bytes, including failure messages. Retries retain the body.
+      operationId: submitJob
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JobSubmitRequest"
+      callbacks:
+        jobResult:
+          '{$request.body#/callback_url}':
+            post:
+              description: |
+                Each run produces one immutable delivery_id. A retry preserves the exact
+                body bytes. After verifying the signature, receivers must deduplicate
+                by delivery_id before applying effects. Manual job reruns have new run_id
+                and delivery_id values. The sender retries failed deliveries from durable
+                storage after 1, 3 and 10 seconds.
+                Each delivery signs the Unix timestamp, one ASCII dot and the exact UTF-8
+                request body bytes with HMAC-SHA256 using the submitted callback_secret
+                or a replacement authorized when an administrator requeues a failed job.
+                Verify the signature before parsing JSON and reject clock skew over 300
+                seconds. The signing key is never sent back. Accept only a direct request.
+              parameters:
+                - in: header
+                  name: X-Brain-Timestamp
+                  required: true
+                  schema:
+                    type: string
+                    pattern: '^[1-9][0-9]{0,15}$'
+                - in: header
+                  name: X-Brain-Signature
+                  required: true
+                  schema:
+                    type: string
+                    pattern: '^[0-9a-f]{64}$'
+              requestBody:
+                required: true
+                content:
+                  application/json:
+                    schema:
+                      type: object
+                      required: [delivery_id, run_id, job_id, tenant_id, status]
+                      properties:
+                        delivery_id:
+                          type: string
+                          format: uuid
+                        run_id:
+                          type: string
+                          format: uuid
+                        job_id:
+                          type: string
+                        tenant_id:
+                          type: string
+                          pattern: '\S'
+                        status:
+                          type: string
+                          enum: [completed, failed]
+                        job_type:
+                          type: string
+                        error:
+                          type: [string, "null"]
+                        vision:
+                          $ref: "#/components/schemas/VisionAnalyzeResponse"
+                        capability: {$ref: "#/components/schemas/CapabilityRunResult"}
+                        enrichment:
+                          $ref: "#/components/schemas/EnrichmentResult"
+                          properties:
+                            usage:
+                              required: [meter]
+                      description: |
+                        For vision.analyze the nested vision object matches the synchronous
+                        result. Partial analysis completes the job. Total task failure
+                        yields a failed job with error VISION_ANALYSIS_FAILED. Failures
+                        before analysis may have no vision object.
+                      allOf:
+                        - if:
+                            required: [vision]
+                          then:
+                            required: [job_type]
+                            properties:
+                              job_type: {const: vision.analyze}
+                            if:
+                              properties:
+                                vision:
+                                  properties:
+                                    status: {const: failed}
+                            then:
+                              required: [error]
+                              properties:
+                                status: {const: failed}
+                                error: {const: VISION_ANALYSIS_FAILED}
+                            else:
+                              properties:
+                                status: {const: completed}
+                                error: {type: "null"}
+                        - if:
+                            required: [job_type]
+                            properties:
+                              job_type: {const: vision.analyze}
+                            anyOf:
+                              - properties:
+                                  status: {const: completed}
+                              - required: [error]
+                                properties:
+                                  error: {const: VISION_ANALYSIS_FAILED}
+                          then:
+                            required: [vision]
+                      additionalProperties: true
+              responses:
+                "2XX":
+                  description: Accepted by the receiver.
+                "3XX":
+                  description: Delivery failed. The sender never follows a redirect.
+                "401":
+                  description: Missing, expired or invalid signature.
+      responses:
+        "202":
+          description: New job accepted or identical request replayed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobSubmitResponse"
+        "400":
+          description: Invalid job parameters. Invalid vision task selections return INVALID_OPTIONS.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InferenceForbidden"
+        "409":
+          description: >-
+            IDEMPOTENCY_CONFLICT. The tenant already used this key for a different
+            request, callback URL or signing key, or the original request cannot be
+            verified. The existing job and its callback settings remain unchanged.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+
+  /v1/jobs:
+    get:
+      tags: [jobs]
+      summary: List jobs
+      operationId: listJobs
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TenantIdQuery"
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [queued, processing, completed, failed, cancelled]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 50
+            maximum: 100
+      responses:
+        "200":
+          description: Job list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  jobs:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/JobStatus"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InferenceForbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+
+  /v1/jobs/{job_id}:
+    get:
+      tags: [jobs]
+      summary: Get job status
+      description: |
+        Returns current job status from PostgreSQL. When status is `queued`,
+        consumers may repair the Redis index via `POST /v1/jobs/{job_id}/ensure-enqueued`.
+      operationId: getJob
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: Job status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobStatus"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InferenceForbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+    delete:
+      tags: [jobs]
+      summary: Cancel queued job
+      operationId: cancelJob
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "204":
+          description: Cancelled
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Job is not cancellable (not queued)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InferenceForbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+
+  /v1/jobs/{job_id}/ensure-enqueued:
+    post:
+      tags: [jobs]
+      summary: Restore a missing queue entry
+      description: |
+        Recovery endpoint when a job is `queued` in PostgreSQL but missing from
+        the Redis index. Repeated calls preserve the original priority and admission order.
+        Only the call that adds a missing entry returns `enqueued: true`. An entry
+        already present or a job no longer queued returns `enqueued: false`.
+        On vps-cpu a queued job must still have an eligible route before index repair.
+      operationId: ensureJobEnqueued
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: Enqueue status
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job_id, status, enqueued]
+                properties:
+                  job_id:
+                    type: string
+                  status:
+                    type: string
+                  enqueued:
+                    type: boolean
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InferenceForbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/training/feedback:
+    post:
+      tags: [training]
+      summary: Submit human feedback
+      operationId: submitFeedback
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FeedbackRequest"
+      responses:
+        "201":
+          description: Stored
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InferenceForbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+    get:
+      tags: [training]
+      summary: List feedback
+      operationId: listFeedback
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TenantIdQuery"
+        - name: task
+          in: query
+          schema:
+            type: string
+            pattern: '\S'
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 50
+            maximum: 200
+      responses:
+        "200":
+          description: Feedback list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/FeedbackRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InferenceForbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+
+  /v1/admin/voice/catalog:
+    get:
+      tags: [admin]
+      summary: Platform default voice profile catalog
+      operationId: getAdminVoiceCatalog
+      security:
+        - adminAuth: []
+      responses:
+        "200":
+          description: Voice catalog
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoiceCatalog"
+        "503":
+          $ref: "#/components/responses/ConfigUnavailable"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    put:
+      tags: [admin]
+      summary: Update platform default voice profile catalog
+      operationId: putAdminVoiceCatalog
+      security:
+        - adminAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VoiceCatalog"
+      responses:
+        "200":
+          description: Updated catalog
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoiceCatalog"
+        "409":
+          $ref: "#/components/responses/ConfigRevisionConflict"
+        "503":
+          $ref: "#/components/responses/ConfigUnavailable"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "400":
+          description: Invalid voice catalog.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+
+  /v1/admin/tenants:
+    get:
+      tags: [admin]
+      summary: List synced tenant policies
+      operationId: listTenants
+      security:
+        - adminAuth: []
+      responses:
+        "200":
+          description: Tenants in the durable policy store
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tenants:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/TenantSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/PolicyUnavailable"
+
+  /v1/admin/tenants/{tenant_id}/policy:
+    get:
+      tags: [admin]
+      summary: Get tenant policy
+      operationId: getTenantPolicy
+      security:
+        - adminAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TenantIdPath"
+      responses:
+        "200":
+          description: Policy
+          headers:
+            ETag:
+              description: Quoted numeric policy revision when synced.
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - allOf:
+                      - $ref: "#/components/schemas/TenantPolicy"
+                      - required: [enabled]
+                  - type: object
+                    required: [tenant_id, status]
+                    properties:
+                      tenant_id: {type: string}
+                      status: {const: not_synced}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/PolicyUnavailable"
+    put:
+      tags: [admin]
+      summary: Sync tenant policy
+      operationId: putTenantPolicy
+      security:
+        - adminAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TenantIdPath"
+        - name: If-Match
+          in: header
+          required: false
+          description: Require the exact ETag from the latest GET. Omit for unconditional sync.
+          schema: {type: string}
+          example: '"12"'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TenantPolicy"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantPolicy"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: POLICY_KEY_CONFLICT. The credential already belongs to another tenant.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "412":
+          description: Missing policy or stale revision. No write took place.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+              example: {detail: {error: {code: POLICY_REVISION_CONFLICT, message: Policy revision changed}}}
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "503":
+          $ref: "#/components/responses/PolicyUnavailable"
+
+  /v1/admin/usage:
+    get:
+      tags: [admin]
+      summary: Tenant usage stats
+      operationId: getUsage
+      security:
+        - adminAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TenantIdQuery"
+      responses:
+        "200":
+          description: Usage
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UsageResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+
+  /v1/admin/routing/catalog:
+    get:
+      tags: [admin]
+      summary: Platform routing defaults and task catalog
+      operationId: getRoutingCatalog
+      security:
+        - adminAuth: []
+      responses:
+        "200":
+          description: Routing catalog
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoutingCatalogResponse"
+        "503":
+          $ref: "#/components/responses/ConfigUnavailable"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    put:
+      tags: [admin]
+      summary: Update platform task routing defaults
+      operationId: updateRoutingCatalog
+      security:
+        - adminAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoutingCatalogUpdateRequest"
+      responses:
+        "200":
+          description: Updated routing catalog
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoutingCatalogResponse"
+        "400":
+          description: Invalid routing payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "409":
+          $ref: "#/components/responses/ConfigRevisionConflict"
+        "503":
+          $ref: "#/components/responses/ConfigUnavailable"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+
+  /v1/admin/routing/effective:
+    get:
+      tags: [admin]
+      summary: Effective routing for task (platform or tenant)
+      operationId: getEffectiveRouting
+      description: |
+        For capability access use the exact feature key as task, for example
+        capability.evidence.quote@1.0.0. This requires one tenant_id and one task,
+        with no other query fields. A malformed selector returns 422. A missing
+        policy returns 404. Denied or unregistered versions return a decision
+        only to an administrator. Capability previews show entitlement only.
+        They do not resolve live model availability, reserve quota, process
+        sources or run inference.
+      security:
+        - adminAuth: []
+      parameters:
+        - name: tenant_id
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+        - name: task
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        "200":
+          description: Effective routing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EffectiveRoutingResponse"
+              examples:
+                capability_denied:
+                  value:
+                    task: capability.evidence.quote@1.0.0
+                    primary: null
+                    fallback: null
+                    stream: false
+                    provider_chain: []
+                    blocked_reasons: [GRANT_REQUIRED]
+                    capability_decision:
+                      allowed: false
+                      reason: GRANT_REQUIRED
+                      execution: null
+                      data_class: unknown
+                      external_allowed: false
+                      external_reason: POLICY_DENIED
+        "404":
+          description: Tenant not synced
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "503":
+          $ref: "#/components/responses/PolicyUnavailable"
+
+  /v1/admin/routing/validate:
+    post:
+      tags: [admin]
+      summary: Validate tenant routing policy (dry-run)
+      operationId: validateRoutingPolicy
+      description: |
+        Optionally preview a capability under the proposed policy without saving it.
+        With a selector, task must be the only query field and occur exactly once.
+        valid reports routing configuration validity, not a grant. Inspect
+        capability_decision.allowed separately. The result does not authorize a run.
+      security:
+        - adminAuth: []
+      parameters:
+        - name: task
+          in: query
+          description: Exact capability feature key, including the pinned version.
+          schema: {type: string, pattern: '^capability[.][a-zA-Z0-9_.-]{1,96}@[a-zA-Z0-9_.-]{1,32}$'}
+          example: capability.evidence.quote@1.0.0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TenantPolicy"
+            example:
+              tenant_id: demo
+              features: {capability.evidence.quote@1.0.0: true}
+              capability_data_classes: {capability.evidence.quote@1.0.0: internal}
+      responses:
+        "200":
+          description: Validation result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoutingValidationResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+
+  /v1/admin/prompts/catalog:
+    get:
+      tags: [admin]
+      summary: Platform prompt templates by task and locale
+      operationId: getPromptsCatalog
+      security:
+        - adminAuth: []
+      responses:
+        "200":
+          description: Prompt catalog
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PromptCatalogResponse"
+        "503":
+          $ref: "#/components/responses/ConfigUnavailable"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    put:
+      tags: [admin]
+      summary: Update platform prompt templates
+      operationId: updatePromptsCatalog
+      security:
+        - adminAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PromptCatalogUpdateRequest"
+      responses:
+        "200":
+          description: Updated prompt catalog
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PromptCatalogResponse"
+        "409":
+          $ref: "#/components/responses/ConfigRevisionConflict"
+        "503":
+          $ref: "#/components/responses/ConfigUnavailable"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "400":
+          description: Invalid prompt catalog.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+
+  /v1/admin/prompts/effective:
+    get:
+      tags: [admin]
+      summary: Effective prompt for task and locale (optional tenant overrides)
+      operationId: getEffectivePrompt
+      security:
+        - adminAuth: []
+      parameters:
+        - name: tenant_id
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+          description: When omitted, preview uses platform templates only
+        - name: task
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: locale
+          in: query
+          schema:
+            type: string
+            minLength: 2
+            default: en
+        - name: sample_text
+          in: query
+          schema:
+            type: string
+            maxLength: 2000
+            default: Sample input text.
+      responses:
+        "200":
+          description: Effective prompt preview
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EffectivePromptResponse"
+        "404":
+          description: Tenant not synced
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "503":
+          $ref: "#/components/responses/PolicyUnavailable"
+
+  /v1/admin/providers:
+    get:
+      tags: [admin]
+      summary: Cloud provider registry with key status (no secrets)
+      operationId: listProviders
+      security:
+        - adminAuth: []
+      responses:
+        "200":
+          description: Providers
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  providers:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ProviderStatus"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/admin/models:
+    get:
+      tags: [admin]
+      summary: List registered models
+      operationId: listModels
+      security:
+        - adminAuth: []
+      responses:
+        "200":
+          description: Models
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  models:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ModelInfo"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/admin/models/{model_id}/promote:
+    post:
+      tags: [admin]
+      summary: Check model promotion availability
+      description: |
+        Publication is blocked until trained weights, an independent evaluation
+        and worker activation can be verified. Caller-supplied paths are ignored.
+      operationId: promoteModel
+      security:
+        - adminAuth: []
+      parameters:
+        - name: model_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Unregistered model (MODEL_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "409":
+          description: Publication blocked (MODEL_PROMOTION_UNAVAILABLE).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+
+  /v1/admin/maintenance/drain:
+    post:
+      tags: [admin]
+      summary: Drain job queue
+      operationId: drainQueue
+      security:
+        - adminAuth: []
+      parameters:
+        - name: leave_maintenance_on
+          in: query
+          schema: {type: boolean, default: false}
+      responses:
+        "200":
+          description: Draining
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, queue_depth, maintenance_mode]
+                properties:
+                  status: {type: string, enum: [drained, draining]}
+                  queue_depth: {type: integer}
+                  maintenance_mode: {type: boolean}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+
+  /v1/admin/maintenance/enable:
+    post:
+      tags: [admin]
+      summary: Enable or disable maintenance mode
+      operationId: setMaintenanceMode
+      security:
+        - adminAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled:
+                  type: boolean
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled]
+                properties:
+                  enabled: {type: boolean}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+
+  /v1/admin/job-consumer:
+    get:
+      tags: [admin]
+      summary: Get job-consumer runtime settings
+      operationId: getJobConsumerSettings
+      security:
+        - adminAuth: []
+      responses:
+        "200":
+          description: Current concurrency and bounds
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobConsumerSettings"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    put:
+      tags: [admin]
+      summary: Update job-consumer concurrency
+      description: |
+        Persists concurrency to Redis. Job-consumer reloads within a few seconds
+        without restart. Bounds are 1–16.
+      operationId: updateJobConsumerSettings
+      security:
+        - adminAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [concurrency]
+              properties:
+                concurrency:
+                  type: integer
+                  minimum: 1
+                  maximum: 16
+      responses:
+        "200":
+          description: Updated settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobConsumerSettings"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+
+  /v1/admin/jobs/{job_id}/requeue:
+    post:
+      tags: [admin]
+      summary: Requeue a failed job
+      description: On vps-cpu an eligible route is required before resetting the job or its callback key.
+      operationId: requeueJob
+      security:
+        - adminAuth: []
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JobRequeueRequest"
+      responses:
+        "200":
+          description: Job requeued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobStatus"
+        "400":
+          description: Invalid callback_secret (INVALID_CALLBACK_SECRET)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "404":
+          description: Job not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "409":
+          description: >-
+            Job is not in failed state, or the job's callback secret has
+            expired and no replacement callback_secret was supplied
+            (CALLBACK_SECRET_EXPIRED)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+
+  /v1/admin/audit:
+    get:
+      tags: [admin]
+      summary: List platform audit log entries
+      operationId: listAuditLog
+      security:
+        - adminAuth: []
+      parameters:
+        - name: tenant_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: action
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: actor
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: since
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 50
+            maximum: 500
+      responses:
+        "200":
+          description: Audit entries
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AuditLogEntry"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "400":
+          description: Invalid since timestamp.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+
+  /v1/admin/audit/export:
+    get:
+      tags: [admin]
+      summary: Export audit log as CSV
+      operationId: exportAuditLog
+      security:
+        - adminAuth: []
+      parameters:
+        - name: tenant_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: action
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: actor
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: since
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 500
+            maximum: 500
+      responses:
+        "200":
+          description: CSV export
+          headers:
+            Content-Disposition:
+              schema: {type: string, pattern: "^attachment"}
+          content:
+            text/csv:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "400":
+          description: Invalid since timestamp.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+
+  /v1/admin/logs/services:
+    get:
+      tags: [admin]
+      summary: List whitelisted compose services for log tailing
+      operationId: listLogServices
+      security:
+        - adminAuth: []
+      responses:
+        "200":
+          description: Service list with container state
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  services:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/LogServiceEntry"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/admin/logs/{service}:
+    get:
+      tags: [admin]
+      summary: Tail recent logs for a whitelisted service
+      operationId: getServiceLogs
+      security:
+        - adminAuth: []
+      parameters:
+        - name: service
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: tail
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 100
+            maximum: 500
+      responses:
+        "200":
+          description: Log lines
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceLogsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "404":
+          description: Service not allowed or container not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "502":
+          description: Docker API error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "503":
+          description: Docker logs unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+
+  /v1/admin/logs/{service}/stream:
+    get:
+      tags: [admin]
+      summary: Stream service logs (SSE)
+      operationId: streamServiceLogs
+      security:
+        - adminAuth: []
+      parameters:
+        - name: service
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: tail
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 100
+            maximum: 500
+      responses:
+        "200":
+          description: Server-sent events log stream
+          headers:
+            Cache-Control:
+              description: Sent for event streams.
+              schema: {type: string, const: no-cache}
+            X-Accel-Buffering:
+              description: Sent for event streams.
+              schema: {type: string, const: "no"}
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "404":
+          description: Service not allowed or container not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "502":
+          description: Docker API error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "503":
+          description: Docker logs unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+
+  /v1/admin/health/detail:
+    get:
+      tags: [admin]
+      summary: Detailed health (GPU, queue, workers)
+      operationId: getHealthDetail
+      security:
+        - adminAuth: []
+      responses:
+        "200":
+          description: Detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthDetailResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/admin/playground/text/rewrite:
+    post:
+      tags: [admin]
+      summary: Platform playground — text rewrite (platform defaults)
+      operationId: adminPlaygroundTextRewrite
+      security:
+        - adminAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlaygroundTextRequest"
+      responses:
+        "200":
+          description: Rewrite result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TextResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InferenceForbidden"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "502":
+          $ref: "#/components/responses/InferenceFailed"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+
+  /v1/admin/playground/text/summarize:
+    post:
+      tags: [admin]
+      summary: Platform playground — text summarize (platform defaults)
+      operationId: adminPlaygroundTextSummarize
+      security:
+        - adminAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlaygroundTextRequest"
+      responses:
+        "200":
+          description: Summarize result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TextResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InferenceForbidden"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "502":
+          $ref: "#/components/responses/InferenceFailed"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+
+  /v1/admin/playground/text/generate:
+    post:
+      tags: [admin]
+      summary: Platform playground — text generate (platform defaults)
+      operationId: adminPlaygroundTextGenerate
+      security:
+        - adminAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlaygroundTextRequest"
+      responses:
+        "200":
+          description: Generate result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TextResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InferenceForbidden"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "502":
+          $ref: "#/components/responses/InferenceFailed"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+
+  /v1/admin/playground/text/translate:
+    post:
+      tags: [admin]
+      summary: Platform playground — text translate (platform defaults)
+      operationId: adminPlaygroundTextTranslate
+      security:
+        - adminAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlaygroundTextRequest"
+      responses:
+        "200":
+          description: Translate result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TextResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InferenceForbidden"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "502":
+          $ref: "#/components/responses/InferenceFailed"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+
+  /v1/admin/playground/vision/analyze:
+    post:
+      tags: [admin]
+      summary: Platform playground — vision analyze (platform defaults)
+      operationId: adminPlaygroundVisionAnalyze
+      security:
+        - adminAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlaygroundVisionAnalyzeRequest"
+      responses:
+        "200":
+          description: Analysis outcome. Inspect status and per-task errors even on HTTP 200.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VisionAnalyzeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/InferenceForbidden"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+        "400":
+          description: Invalid image URL (INVALID_URL).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Tenant API key
+    adminAuth:
+      type: http
+      scheme: bearer
+      description: |
+        Platform admin key. When OPS_REQUIRE_TAILSCALE is enabled, the gateway
+        also requires a Tailscale-User-Login or X-Tailscale-User-Login header.
+
+  parameters:
+    CapabilityId:
+      name: capability_id
+      in: path
+      required: true
+      schema: {type: string, minLength: 1, maxLength: 96}
+    CapabilityTenant:
+      name: tenant_id
+      in: query
+      description: Only supported query parameter. Every supplied ID must match the bearer tenant.
+      schema: {type: string}
+    TenantIdQuery:
+      name: tenant_id
+      in: query
+      required: true
+      schema:
+        type: string
+        minLength: 1
+    TenantIdPath:
+      name: tenant_id
+      in: path
+      required: true
+      schema:
+        type: string
+    JobId:
+      name: job_id
+      in: path
+      required: true
+      schema:
+        type: string
+
+  responses:
+    ConfigRevisionConflict:
+      description: The catalog changed since the draft was loaded. Reload and reconcile edits.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/HTTPErrorResponse"
+    ConfigUnavailable:
+      description: The catalog could not be read or written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/HTTPErrorResponse"
+    PolicyUnavailable:
+      description: POLICY_STORE_UNAVAILABLE. The current policy cannot be verified or stored.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/HTTPErrorResponse"
+    BadRequest:
+      description: Invalid request parameters
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/HTTPErrorResponse"
+    CapabilityNotFound:
+      description: Unknown and unauthorized ID/version pairs are indistinguishable.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/HTTPErrorResponse"
+          example:
+            detail:
+              error: {code: CAPABILITY_NOT_FOUND, message: Capability not found}
+    InferenceForbidden:
+      description: The tenant is disabled, the tenant ID differs, or a required feature is disabled.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/HTTPErrorResponse"
+    Unauthorized:
+      description: Authentication required or invalid credentials.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/HTTPErrorResponse"
+    InvalidRequest:
+      description: Request validation failed. Input values and raw validation details are omitted.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/HTTPErrorResponse"
+    TooManyRequests:
+      description: RATE_LIMIT_EXCEEDED for the current minute or QUOTA_EXCEEDED for the day.
+      headers:
+        Retry-After:
+          description: Seconds until the next minute. Only present for RATE_LIMIT_EXCEEDED.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 60
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/HTTPErrorResponse"
+    InferenceFailed:
+      description: Inference failed or the output did not match the selected schema.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/HTTPErrorResponse"
+    InferenceUnavailable:
+      description: |
+        Maintenance is active or a required backend, counter or provider is unavailable.
+        TASK_UNAVAILABLE means the deployment has no eligible route for this task.
+        On vps-cpu this includes local-only tasks and a missing authorized external route.
+        Disabled capabilities return IMAGE_GENERATION_UNAVAILABLE or VOICE_CLONE_UNAVAILABLE.
+        Unsupported voice profiles return VOICE_PROFILE_UNAVAILABLE. Profile storage
+        failures return STORE_UNAVAILABLE. Job submission and requeue return
+        CALLBACK_KEY_UNAVAILABLE when a required encryption key is unavailable
+        or the stored callback signing key fails integrity verification.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/HTTPErrorResponse"
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/HTTPErrorResponse"
+
+  schemas:
+    CapabilitySummary:
+      type: object
+      additionalProperties: false
+      required: [capability_id, version, locales, modes, requires_sources, required_input]
+      properties:
+        capability_id: {type: string, minLength: 1, maxLength: 96}
+        version: {type: string, minLength: 1, maxLength: 32}
+        locales: {type: array, minItems: 1, items: {type: string}}
+        modes: {type: array, minItems: 1, items: {const: sync}}
+        requires_sources: {type: boolean}
+        required_input: {type: array, items: {type: string}}
+    CapabilityDetail:
+      type: object
+      additionalProperties: false
+      required: [capability, input_schema, output_schema, source_schema, max_sources, human_review, limitations, example]
+      properties:
+        capability:
+          $ref: "#/components/schemas/CapabilitySummary"
+        input_schema: {type: object}
+        output_schema: {type: object}
+        source_schema: {type: object}
+        max_sources: {type: integer, minimum: 1}
+        human_review: {const: required}
+        limitations: {type: array, minItems: 1, items: {type: string}}
+        example:
+          $ref: "#/components/schemas/CapabilityRunRequest"
+    QuoteSource:
+      type: object
+      additionalProperties: false
+      required: [ref, text]
+      properties:
+        ref: {type: string, maxLength: 96, pattern: '^[a-zA-Z0-9_.-]+@[1-9][0-9]*$'}
+        text: {type: string, minLength: 1, maxLength: 4096, pattern: '\S'}
+    QuoteInput:
+      type: object
+      additionalProperties: false
+      required: [quote]
+      properties:
+        quote: {type: string, minLength: 1, maxLength: 512, pattern: '\S'}
+    QuoteOutput:
+      type: object
+      additionalProperties: false
+      required: [status, source_refs]
+      properties:
+        status: {enum: [matched, insufficient_evidence]}
+        source_refs:
+          type: array
+          maxItems: 8
+          uniqueItems: true
+          items: {type: string, maxLength: 96, pattern: '^[a-zA-Z0-9_.-]+@[1-9][0-9]*$'}
+      if: {properties: {status: {const: matched}}}
+      then: {properties: {source_refs: {minItems: 1}}}
+      else: {properties: {source_refs: {maxItems: 0}}}
+    SummaryInput:
+      type: object
+      additionalProperties: false
+    SummaryOutput:
+      type: object
+      additionalProperties: false
+      required: [status, source_refs]
+      properties:
+        status: {enum: [draft, insufficient_evidence]}
+        summary: {type: string, minLength: 1, maxLength: 4096, pattern: '\S'}
+        source_refs:
+          type: array
+          maxItems: 1
+          items: {type: string, maxLength: 96, pattern: '^[a-zA-Z0-9_.-]+@[1-9][0-9]*$'}
+      if: {properties: {status: {const: draft}}}
+      then:
+        required: [summary]
+        properties: {source_refs: {minItems: 1}}
+      else:
+        properties: {summary: false, source_refs: {maxItems: 0}}
+    EvidenceDraft:
+      type: object
+      additionalProperties: false
+      required: [status, items, missing]
+      properties:
+        status: {enum: [draft, review_required, insufficient_evidence]}
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [claim, evidence]
+            properties:
+              claim: {type: string, minLength: 1, pattern: '\S'}
+              evidence:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items: {type: string, pattern: '^[a-zA-Z0-9_.-]+@[1-9][0-9]*$'}
+        missing:
+          type: array
+          uniqueItems: true
+          items: {type: string, minLength: 1, pattern: '\S'}
+      oneOf:
+        - properties:
+            status: {const: draft}
+            items: {minItems: 1}
+            missing: {maxItems: 0}
+        - properties:
+            status: {const: review_required}
+            items: {minItems: 1}
+            missing: {minItems: 1}
+        - properties:
+            status: {const: insufficient_evidence}
+            items: {maxItems: 0}
+            missing: {minItems: 1}
+    CapabilityRunRequest:
+      x-pack-examples:
+        legal.clauses:
+          version: "0.1.0"
+          locale: tr
+          input: {}
+          sources:
+            - {ref: "m4@2", text: "Tedarikçi, teslimi izleyen 5 iş günü içinde raporu sunar. Deneme teslimleri bu yükümlülüğün dışındadır."}
+      type: object
+      additionalProperties: false
+      required: [version, locale, sources, input]
+      properties:
+        tenant_id:
+          type: [string, "null"]
+          description: Optional consistency check against the authenticated tenant.
+        version: {type: string, minLength: 1, maxLength: 32}
+        locale: {enum: [tr, en]}
+        sources:
+          type: array
+          description: Each versioned ref must occur only once in this request.
+          minItems: 1
+          maxItems: 8
+          items:
+            $ref: "#/components/schemas/QuoteSource"
+        input:
+          oneOf:
+            - $ref: "#/components/schemas/QuoteInput"
+            - $ref: "#/components/schemas/SummaryInput"
+      if: {properties: {version: {const: "0.1.0"}}}
+      then: {properties: {input: {maxProperties: 0}}}
+      else:
+        if: {properties: {input: {maxProperties: 0}}}
+        then: {properties: {sources: {maxItems: 1}}}
+      examples:
+        - version: "1.0.0"
+          locale: en
+          input: {}
+          sources: [{ref: "notice@2", text: "The opening has moved to May 10."}]
+        - version: "0.1.0"
+          locale: tr
+          input: {}
+          sources:
+            - {ref: "duyuru@1", text: "Atölye 8 Mayıs'ta açılacak."}
+            - {ref: "duzeltme@2", text: "Önceki duyurudaki tarih değişti. Atölye 10 Mayıs'ta açılacak."}
+    CapabilityRunResult:
+      type: object
+      additionalProperties: false
+      required: [run_id, capability_id, version, locale, output, review_status, decision]
+      properties:
+        run_id: {type: string, format: uuid}
+        capability_id: {enum: [evidence.quote, text.summarize, publishing.brief, legal.clauses]}
+        version: {type: string}
+        locale: {enum: [tr, en]}
+        output: {type: object}
+        review_status: {const: required}
+        decision:
+          type: object
+          additionalProperties: false
+          required: [code, execution, external_actions]
+          properties:
+            code: {type: string}
+            execution: {const: local}
+            external_actions: {const: false}
+      oneOf:
+        - properties:
+            capability_id: {const: evidence.quote}
+            version: {const: "1.0.0"}
+            output: {$ref: "#/components/schemas/QuoteOutput"}
+            decision: {properties: {code: {enum: [EXACT_QUOTE_FOUND, NO_EXACT_QUOTE]}}}
+        - properties:
+            capability_id: {const: text.summarize}
+            version: {const: "1.0.0"}
+            output: {$ref: "#/components/schemas/SummaryOutput"}
+            decision: {properties: {code: {enum: [LOCAL_SUMMARY, INSUFFICIENT_EVIDENCE]}}}
+        - properties:
+            capability_id: {enum: [publishing.brief, legal.clauses]}
+            version: {const: "0.1.0"}
+            output: {$ref: "#/components/schemas/EvidenceDraft"}
+            decision: {properties: {code: {enum: [EVIDENCE_DRAFT, REVIEW_REQUIRED, INSUFFICIENT_EVIDENCE]}}}
+      examples:
+        - run_id: "710bf7f2-137d-4f8f-800c-403c99ab4d2c"
+          capability_id: text.summarize
+          version: "1.0.0"
+          locale: en
+          output: {status: draft, summary: "Opening on May 10.", source_refs: ["notice@2"]}
+          review_status: required
+          decision: {code: LOCAL_SUMMARY, execution: local, external_actions: false}
+        - run_id: "160c5986-2335-4d77-8871-1431138e8bbd"
+          capability_id: publishing.brief
+          version: "0.1.0"
+          locale: tr
+          output:
+            status: draft
+            items: [{claim: "Atölyenin yeni açılış tarihi 10 Mayıs.", evidence: ["duzeltme@2"]}]
+            missing: []
+          review_status: required
+          decision: {code: EVIDENCE_DRAFT, execution: local, external_actions: false}
+
+    HealthResponse:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          example: ok
+
+    ReadyResponse:
+      type: object
+      required: [ready, device_profile, deploy_target, maintenance_mode, dependencies, gpu]
+      properties:
+        ready: {type: boolean}
+        device_profile: {type: string}
+        deploy_target: {type: [string, "null"]}
+        maintenance_mode: {type: boolean}
+        dependencies:
+          type: object
+          required: [redis, postgres]
+          additionalProperties: {enum: [ok, down]}
+        gpu:
+          type: object
+          required: [available, count, mock]
+          properties:
+            available: {type: boolean}
+            count: {type: integer}
+            mock: {type: boolean}
+
+    ResultCacheOptions:
+      type: object
+      description: Either no_cache=true or cache=false bypasses both reading and writing for this request.
+      properties:
+        no_cache: {type: boolean, default: false}
+        cache: {type: boolean, default: true}
+
+    TextOptions:
+      type: object
+      allOf:
+        - $ref: "#/components/schemas/ResultCacheOptions"
+      properties:
+        tone:
+          type: string
+          pattern: '\S'
+        style: {type: string}
+        max_tokens: {type: integer}
+        stream: {type: boolean}
+      additionalProperties: true
+
+    TextRequest:
+      type: object
+      additionalProperties: false
+      required: [tenant_id, input]
+      properties:
+        tenant_id:
+          type: string
+        locale:
+          type: string
+          pattern: '\S'
+          default: tr
+        input:
+          type: string
+          pattern: '\S'
+        options:
+          $ref: "#/components/schemas/TextOptions"
+
+    PlaygroundTextRequest:
+      type: object
+      additionalProperties: false
+      required: [input]
+      properties:
+        tenant_id:
+          type: string
+          const: __platform_playground__
+          default: __platform_playground__
+        locale:
+          type: string
+          pattern: '\S'
+          default: tr
+        input:
+          type: string
+          pattern: '\S'
+        options:
+          $ref: "#/components/schemas/TextOptions"
+
+    PlaygroundVisionAnalyzeRequest:
+      type: object
+      required: [image_url, tasks]
+      properties:
+        tenant_id:
+          type: string
+          const: __platform_playground__
+          default: __platform_playground__
+        image_url:
+          type: string
+          format: uri
+        tasks:
+          $ref: "#/components/schemas/VisionTasks"
+        locale:
+          type: string
+          default: tr
+
+    TokenUsage:
+      type: [object, "null"]
+      description: |
+        Tokens consumed for this request. A gateway result cache hit retains
+        the original model and source, reports meter=cache and consumes zero
+        tokens. Provider prompt-cache counters only apply to new inference.
+        Historical job records can omit the meter.
+      required: [input_tokens, output_tokens, total_tokens]
+      properties:
+        input_tokens: {type: integer, minimum: 0}
+        output_tokens: {type: integer, minimum: 0}
+        total_tokens: {type: integer, minimum: 0}
+        cache_read_input_tokens: {type: [integer, "null"], minimum: 0}
+        cache_creation_input_tokens: {type: [integer, "null"], minimum: 0}
+        meter: {type: string, enum: [provider, cache, estimate]}
+      if:
+        type: object
+        required: [meter]
+        properties:
+          meter: {const: cache}
+      then:
+        properties:
+          input_tokens: {const: 0}
+          output_tokens: {const: 0}
+          total_tokens: {const: 0}
+          cache_read_input_tokens: {type: "null"}
+          cache_creation_input_tokens: {type: "null"}
+
+    TextResponse:
+      type: object
+      required: [output, source, routing, usage]
+      properties:
+        output:
+          type: string
+        source:
+          type: string
+          enum: [local, cloud]
+          description: Origin of the output, including on a result cache hit.
+        routing:
+          type: [object, "null"]
+          description: Inference path with the originating model and source.
+        usage:
+          $ref: "#/components/schemas/TokenUsage"
+          required: [meter]
+
+    EnrichmentResult:
+      type: object
+      description: Result of content.enrich shared by polling and callback delivery.
+      properties:
+        output: {type: string}
+        source: {type: string, enum: [local, cloud]}
+        model: {type: [string, "null"]}
+        routing: {type: [object, "null"]}
+        content_hash: {type: [string, "null"]}
+        usage:
+          $ref: "#/components/schemas/TokenUsage"
+
+    EmbedRequest:
+      type: object
+      required: [tenant_id, input]
+      properties:
+        tenant_id:
+          type: string
+        input:
+          type: string
+          pattern: '\S'
+          description: Text to embed (caller should truncate long documents)
+        locale:
+          type: string
+          default: tr
+        options:
+          type: object
+          additionalProperties: true
+
+    EmbedResponse:
+      type: object
+      additionalProperties: false
+      description: The vector must have exactly dimensions finite components and a nonzero norm.
+      required: [embedding, dimensions, model, source]
+      properties:
+        embedding:
+          type: array
+          minItems: 1
+          contains:
+            type: number
+            not: {const: 0}
+          items:
+            type: number
+            format: float
+        dimensions:
+          type: integer
+          minimum: 1
+        model:
+          type: string
+          pattern: '\S'
+          not:
+            pattern: '^\s*[Mm][Oo][Cc][Kk](:|\s*$)'
+        source:
+          type: string
+          const: local
+
+    ChatCompletionMessage:
+      type: object
+      required: [role, content]
+      properties:
+        role:
+          type: string
+          enum: [system, user, assistant]
+        content:
+          type: string
+
+    ChatCompletionRequest:
+      type: object
+      required: [messages]
+      properties:
+        tenant_id:
+          type: [string, "null"]
+          description: If provided, must match the authenticated tenant.
+        model:
+          type: [string, "null"]
+          description: Registry model id; defaults to tenant policy or production LLM
+        messages:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/ChatCompletionMessage"
+        max_tokens:
+          type: [integer, "null"]
+          minimum: 1
+        temperature:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 2
+        stream:
+          type: boolean
+          default: false
+
+    ChatCompletionChoice:
+      type: object
+      required: [index, message, finish_reason]
+      properties:
+        index:
+          type: integer
+        message:
+          $ref: "#/components/schemas/ChatCompletionMessage"
+        finish_reason:
+          type: string
+
+    ChatCompletionUsage:
+      type: object
+      required: [prompt_tokens, completion_tokens, total_tokens]
+      properties:
+        prompt_tokens:
+          type: integer
+        completion_tokens:
+          type: integer
+        total_tokens:
+          type: integer
+
+    ChatCompletionResponse:
+      type: object
+      required: [id, object, created, model, choices, usage, source, cloud_tokens]
+      properties:
+        id:
+          type: string
+        object:
+          type: string
+          enum: [chat.completion]
+        created:
+          type: integer
+        model:
+          type: string
+        choices:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChatCompletionChoice"
+        usage:
+          $ref: "#/components/schemas/ChatCompletionUsage"
+        cloud_tokens: {type: integer, minimum: 0}
+        source:
+          type: string
+          enum: [local, cloud]
+          description: Babilus extension — inference backend used
+
+    VisionTasks:
+      type: array
+      minItems: 1
+      maxItems: 4
+      uniqueItems: true
+      items:
+        type: string
+        enum: [labels, faces, text, moderation]
+
+    VisionAnalyzeRequest:
+      type: object
+      required: [tenant_id, image_url, tasks]
+      properties:
+        tenant_id:
+          type: string
+        image_url:
+          type: string
+          format: uri
+        tasks:
+          $ref: "#/components/schemas/VisionTasks"
+        locale:
+          type: string
+
+    VisionAnalyzeResponse:
+      description: |
+        The synchronous API returns this object directly, including for failed analysis.
+        The gateway stages one size-checked input per request and shares its bytes
+        across selected tasks. PDFs are supported only by the text task.
+        An invalid or oversized source fails the affected tasks with WORKER_FAILED.
+        Each requested task yields a result or an error. An empty list is a success.
+        Null moderation means no decision. Consult errors.moderation to distinguish
+        failure from an unrequested task. Only completed and partial results count as usage.
+      type: object
+      required: [status, errors, moderation]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [completed, partial, failed]
+        errors:
+          type: object
+          propertyNames:
+            enum: [labels, faces, text, moderation]
+          additionalProperties:
+            type: string
+            enum: [INVALID_RESPONSE, PROVIDER_UNAVAILABLE, WORKER_FAILED]
+        moderation:
+          type: [object, "null"]
+          required: [safe, categories]
+          additionalProperties: false
+          properties:
+            safe:
+              type: boolean
+            categories:
+              type: object
+        labels:
+          type: array
+          maxItems: 15
+          items:
+            type: object
+            required: [name]
+            additionalProperties: false
+            properties:
+              name:
+                type: string
+                pattern: '\S'
+              confidence:
+                type: number
+                minimum: 0
+                maximum: 1
+        text:
+          type: array
+          items:
+            type: object
+            required: [detected_text]
+            additionalProperties: false
+            properties:
+              detected_text:
+                type: string
+                pattern: '\S'
+              confidence:
+                type: number
+                minimum: 0
+                maximum: 1
+              page:
+                type: integer
+                minimum: 1
+        faces:
+          type: array
+          items:
+            type: object
+            required: [bounding_box]
+            additionalProperties: false
+            properties:
+              bounding_box:
+                type: object
+                required: [x, y, width, height]
+                additionalProperties: false
+                properties:
+                  x: {type: integer, minimum: 0}
+                  y: {type: integer, minimum: 0}
+                  width: {type: integer, minimum: 1}
+                  height: {type: integer, minimum: 1}
+              celebrity:
+                type: [object, "null"]
+                required: [id, name, confidence]
+                additionalProperties: false
+                properties:
+                  id: {type: string, pattern: '\S'}
+                  name: {type: string, pattern: '\S'}
+                  confidence: {type: number, minimum: 0, maximum: 100}
+      allOf:
+        - if:
+            properties:
+              errors: {maxProperties: 0}
+          then:
+            properties:
+              status: {const: completed}
+          else:
+            properties:
+              status: {enum: [partial, failed]}
+        - if:
+            anyOf:
+              - required: [labels]
+              - required: [text]
+              - required: [faces]
+              - properties:
+                  moderation: {type: object}
+          then:
+            properties:
+              status: {enum: [completed, partial]}
+          else:
+            properties:
+              status: {const: failed}
+        - not:
+            required: [labels]
+            properties:
+              errors: {required: [labels]}
+        - not:
+            required: [text]
+            properties:
+              errors: {required: [text]}
+        - not:
+            required: [faces]
+            properties:
+              errors: {required: [faces]}
+        - not:
+            properties:
+              moderation: {type: object}
+              errors: {required: [moderation]}
+
+    TtsRequest:
+      type: object
+      required: [tenant_id, text]
+      properties:
+        tenant_id: {type: string}
+        text:
+          type: string
+          pattern: '\S'
+          maxLength: 16384
+          description: Speech input is limited to 16384 UTF-8 bytes.
+        voice_profile_id:
+          type: [string, "null"]
+          pattern: '\S'
+          description: A stored profile selects its locale. Reference audio synthesis is unavailable.
+        locale: {type: string, pattern: '\S', default: tr}
+        format: {type: string, const: wav, default: wav}
+
+    TtsResponse:
+      type: object
+      required: [audio_url, duration_seconds, engine, mock]
+      additionalProperties: false
+      properties:
+        audio_url:
+          type: string
+          pattern: '^data:audio/wav;base64,[A-Za-z0-9+/]+={0,2}$'
+        duration_seconds: {type: number, exclusiveMinimum: 0}
+        engine: {type: string, const: espeak-ng}
+        mock: {type: boolean, const: false}
+
+    VoiceProfile:
+      type: object
+      required: [id, tenant_id, name, locale, reference_audio_path, metadata, created_at]
+      properties:
+        id: {type: string}
+        tenant_id: {type: string}
+        name: {type: string}
+        locale: {type: string}
+        reference_audio_path: {type: [string, "null"]}
+        metadata: {type: object}
+        created_at: {type: [string, "null"], format: date-time}
+
+    CreateVoiceProfileRequest:
+      type: object
+      required: [tenant_id, name]
+      additionalProperties: false
+      properties:
+        tenant_id: {type: string}
+        name: {type: string, pattern: '\S'}
+        locale: {type: string, pattern: '\S', default: tr}
+        reference_audio_path: {type: [string, "null"], pattern: '\S'}
+        metadata: {type: object, default: {}}
+
+    JobSubmitRequest:
+      type: object
+      required: [tenant_id, job_type, input_urls, callback_url, callback_secret]
+      allOf:
+        - if:
+            properties:
+              job_type: {const: content.enrich}
+          then:
+            required: [options]
+            properties:
+              options:
+                $ref: "#/components/schemas/ResultCacheOptions"
+                required: [input]
+                properties:
+                  input: {type: string, pattern: '\S'}
+          else:
+            if: {properties: {job_type: {const: capability.run}}}
+            then:
+              required: [options]
+              properties:
+                input_urls: {maxItems: 0}
+                processing: {maxProperties: 0}
+                options:
+                  type: object
+                  additionalProperties: false
+                  required: [capability_id, run]
+                  properties:
+                    capability_id: {const: evidence.quote}
+                    run:
+                      $ref: "#/components/schemas/CapabilityRunRequest"
+                      properties:
+                        tenant_id: {type: "null"}
+                        version: {const: "1.0.0"}
+                        input: {$ref: "#/components/schemas/QuoteInput"}
+                  examples:
+                    - capability_id: evidence.quote
+                      run: {version: "1.0.0", locale: en, input: {quote: May}, sources: [{ref: "notice@2", text: "In May"}]}
+            else:
+              properties:
+                input_urls: {minItems: 1}
+      if:
+        properties:
+          job_type: {const: vision.analyze}
+      then:
+        properties:
+          options:
+            type: object
+            properties:
+              tasks:
+                $ref: "#/components/schemas/VisionTasks"
+                default: [labels, moderation]
+      properties:
+        tenant_id:
+          type: string
+        job_type:
+          type: string
+          enum:
+            - content.enrich
+            - capability.run
+            - recognize
+            - transform
+            - recognize_and_transform
+            - vision.analyze
+            - video.keyframe
+        processing:
+          type: object
+          default: {}
+        input_urls:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required: [url]
+            additionalProperties: {type: string}
+            properties:
+              url:
+                type: string
+                format: uri
+              role:
+                type: string
+              content_type:
+                type: string
+        options:
+          type: object
+          default: {}
+        callback_url:
+          type: string
+          format: uri
+          description: Direct receiver URL without embedded credentials. Use HTTPS in production.
+        callback_secret:
+          type: string
+          minLength: 8
+          maxLength: 256
+          writeOnly: true
+          description: Shared HMAC signing key. The receiver must already know this key.
+        priority:
+          type: string
+          enum: [critical, high, normal, low]
+          default: normal
+        idempotency_key:
+          type: [string, "null"]
+          pattern: '\S'
+          maxLength: 128
+          description: >-
+            Tenant-scoped request key. Omit or set to null to create a new job
+            on every submission. Reuse only with an identical request.
+
+    JobSubmitResponse:
+      type: object
+      required: [job_id, status, estimated_wait_seconds]
+      properties:
+        job_id:
+          type: string
+        status:
+          type: string
+        estimated_wait_seconds:
+          type: integer
+
+    JobStatus:
+      type: object
+      additionalProperties: false
+      required: [job_id, tenant_id, job_type, status, result, error]
+      properties:
+        job_id:
+          type: string
+        tenant_id:
+          type: string
+        job_type:
+          type: string
+        status:
+          type: string
+        callback_delivery:
+          type: object
+          properties:
+            callback_delivered: {type: [boolean, "null"]}
+            callback_attempts: {type: [integer, "null"]}
+            delivery_id: {type: string, format: uuid}
+            state: {type: string, enum: [pending, delivered, exhausted]}
+        result:
+          type: [object, "null"]
+          properties:
+            vision:
+              $ref: "#/components/schemas/VisionAnalyzeResponse"
+            capability: {$ref: "#/components/schemas/CapabilityRunResult"}
+            enrichment:
+              $ref: "#/components/schemas/EnrichmentResult"
+        error:
+          type: [string, "null"]
+
+    FeedbackRequest:
+      type: object
+      additionalProperties: false
+      required: [tenant_id, task]
+      properties:
+        tenant_id: {type: string}
+        task: {type: string, pattern: '\S'}
+        locale: {type: [string, "null"], pattern: '\S'}
+        input: {type: [string, "null"]}
+        model_output: {type: [string, "null"]}
+        human_correction: {type: [string, "null"]}
+        rating: {type: [integer, "null"], minimum: 1, maximum: 5}
+
+    ConfigRevision:
+      type: string
+      pattern: '^[0-9a-f]{64}$'
+      description: SHA-256 of the loaded catalog. Send the unchanged draft revision on PUT.
+    VoiceCatalog:
+      type: object
+      required: [revision, profiles]
+      properties:
+        revision:
+          $ref: "#/components/schemas/ConfigRevision"
+        version: {type: integer}
+        supported_locales:
+          type: array
+          items: {type: string}
+        profiles:
+          type: array
+          items:
+            type: object
+            required: [name]
+            properties:
+              id: {type: [string, "null"]}
+              name: {type: string, pattern: '\S'}
+              locale: {type: string, default: tr}
+              description: {type: [string, "null"]}
+
+    JobRequeueRequest:
+      type: object
+      properties:
+        callback_secret:
+          type: string
+          minLength: 8
+          maxLength: 256
+          writeOnly: true
+          description: >-
+            Replacement callback signing key. Required if the original secret expired.
+            An accepted requeue replaces the signing key for delivery.
+            The original submission still determines idempotency.
+
+    JobConsumerSettings:
+      type: object
+      required: [concurrency, default_concurrency, min_concurrency, max_concurrency, source]
+      properties:
+        concurrency:
+          type: integer
+          minimum: 1
+          maximum: 16
+        default_concurrency:
+          type: integer
+        min_concurrency:
+          type: integer
+        max_concurrency:
+          type: integer
+        source:
+          type: string
+          enum: [env, redis]
+
+    TenantPolicy:
+      type: object
+      required: [tenant_id]
+      properties:
+        tenant_id:
+          type: string
+          pattern: '\S'
+        enabled:
+          type: boolean
+        display_name:
+          type: [string, "null"]
+        auth:
+          type: object
+          properties:
+            api_key_hash:
+              type: [string, "null"]
+              pattern: '^sha256:[0-9a-f]{64}$'
+              description: Unique credential digest. Omit or set to null to revoke the key.
+        quota:
+          type: object
+          properties:
+            daily_requests:
+              type: integer
+              description: |
+                Approximate limit on successful requests per day. Concurrent requests and
+                queued jobs can exceed this limit. Omit or set to zero or less for unlimited use.
+        latency_policy:
+          type: object
+        models:
+          type: object
+          description: |
+            For model-backed capabilities, active.<capability_id> limits access
+            to the named version. The value stopped disables all versions.
+            It never replaces a version grant. Without a pointer every explicitly
+            allowed version remains available.
+            An exact versioned capability key can pin one registered local model
+            already in its underlying task route. A nondefault model additionally
+            requires operator approval on this device for structured output and
+            the exact task. A missing or incompatible target fails with 503.
+            No client-specified model, cloud fallback or tool grant is accepted.
+          additionalProperties: {type: string}
+        task_overrides:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/TaskOverride"
+        prompt_overrides:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/PromptOverride"
+        cloud_fallback:
+          type: object
+          description: |
+            Both enabled and the matching data permission must be true.
+            Applies to primary and fallback routes. Missing grants allow local inference only.
+          properties:
+            enabled:
+              type: boolean
+              default: false
+            allow_text:
+              type: boolean
+              default: false
+            remote:
+              type: object
+              description: Explicit permission for an operator-managed text model on cpu-remote. An absent or nonmatching grant authorizes no remote requests.
+              required: [endpoint, model, tasks]
+              properties:
+                endpoint: {type: string, description: "Operator-assigned ID, never a URL."}
+                model: {type: string}
+                tasks:
+                  type: array
+                  items:
+                    type: string
+                    enum: [text_rewrite, text_summarize, text_generate, text_translate, chat_completions, content_enrich]
+            allow_vision:
+              type: boolean
+              default: false
+        voice_clone:
+          type: object
+        capability_data_classes:
+          type: object
+          description: |
+            Administrator classification by exact capability feature key. public,
+            internal and restricted are recognized. Missing and unrecognized labels
+            are treated as unknown and cannot authorize external processing.
+            A classification never grants access or enables a provider.
+          additionalProperties: {type: string}
+        features:
+          type: object
+          description: |
+            An explicit false disables the capability, including queued work.
+            Unspecified legacy flags retain existing local access. Cloud grants are separate.
+            Version-specific capability grants require explicit true. For example,
+            enable evidence.quote with {"features":{"capability.evidence.quote@1.0.0":true}}.
+            A text or capability.run denial also hides and disables this capability.
+            Text includes chat, embeddings and content enrichment. Vision includes recognition.
+            A composite job requires every selected task. The text subtask of vision is OCR.
+          properties:
+            text: {type: boolean}
+            vision: {type: boolean}
+            ocr: {type: boolean}
+            faces: {type: boolean}
+            image_gen: {type: boolean}
+            training_feedback: {type: boolean}
+            tts: {type: boolean}
+            transform: {type: boolean}
+            video_keyframe: {type: boolean}
+            capability.run: {type: boolean, description: "Global capability switch. Still requires an explicit version grant."}
+            capability.evidence.quote@1.0.0: {type: boolean, default: false}
+            capability.text.summarize@1.0.0: {type: boolean, default: false}
+            capability.legal.clauses@0.1.0: {type: boolean, default: false}
+            capability.outcomes: {type: boolean, default: false}
+            capability.publishing.brief@0.1.0: {type: boolean, default: false}
+
+    TaskOverride:
+      type: object
+      additionalProperties: false
+      properties:
+        primary:
+          $ref: "#/components/schemas/RouteSlot"
+        fallback:
+          $ref: "#/components/schemas/OptionalRouteSlot"
+        max_ms:
+          type: integer
+          minimum: 1
+
+    OptionalRouteSlot:
+      description: Omit to inherit or preserve the current slot. Explicit null disables fallback.
+      oneOf:
+        - $ref: "#/components/schemas/RouteSlot"
+        - type: "null"
+
+    RouteSlot:
+      type: object
+      required: [tier, model]
+      properties:
+        tier:
+          type: string
+          enum: [local, cloud]
+        provider:
+          type: string
+          description: Required when tier is cloud (e.g. anthropic, openai, google, deepseek, zai, meta, moonshot)
+        model:
+          type: string
+
+    PromptOverride:
+      type: object
+      properties:
+        instruction:
+          type: string
+          description: Task-level instruction override (all locales unless locale entry exists)
+        locales:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              instruction:
+                type: string
+
+    PromptCatalogUpdateRequest:
+      type: object
+      required: [revision]
+      properties:
+        revision:
+          $ref: "#/components/schemas/ConfigRevision"
+        text_label:
+          type: [string, "null"]
+        tasks:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              instruction:
+                type: [string, "null"]
+              tone:
+                type: [string, "null"]
+              style:
+                type: [string, "null"]
+              locale_overrides:
+                type: object
+                additionalProperties:
+                  type: [string, "null"]
+
+    PromptCatalogResponse:
+      type: object
+      required: [revision]
+      properties:
+        revision:
+          $ref: "#/components/schemas/ConfigRevision"
+        version:
+          type: integer
+        text_label:
+          type: string
+        supported_locales:
+          type: array
+          items:
+            type: string
+        catalog_keys:
+          type: array
+          items: {type: string}
+        tasks:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              instruction:
+                type: [string, "null"]
+              tone: {type: [string, "null"]}
+              style: {type: [string, "null"]}
+              locale_overrides:
+                type: object
+                additionalProperties:
+                  type: [string, "null"]
+
+    EffectivePromptResponse:
+      type: object
+      properties:
+        api_task: {type: string}
+        messages_preview:
+          description: Empty for chat previews without a rendered message pair.
+          type: array
+          items: {type: object}
+        task:
+          type: string
+        locale:
+          type: string
+        instruction:
+          type: string
+        formatted_instruction:
+          type: string
+        prompt_preview:
+          type: string
+        text_label:
+          type: string
+        layers:
+          type: array
+          items:
+            type: object
+            properties:
+              layer:
+                type: string
+              instruction:
+                type: string
+
+    RoutingCatalogResponse:
+      type: object
+      required: [revision]
+      properties:
+        revision:
+          $ref: "#/components/schemas/ConfigRevision"
+        device_profile:
+          type: string
+        device_models:
+          type: object
+        device_text_routing:
+          type: [object, "null"]
+        async_tasks:
+          type: object
+        sync_tasks:
+          type: object
+          additionalProperties:
+            type: object
+            required: [stream]
+            properties:
+              stream:
+                type: boolean
+                description: Read-only SSE capability of the synchronous endpoint.
+        model_defaults:
+          type: object
+        cloud_providers:
+          type: array
+          items:
+            type: string
+        providers:
+          type: array
+          items:
+            type: string
+
+    RoutingCatalogUpdateRequest:
+      type: object
+      required: [revision]
+      additionalProperties: false
+      properties:
+        revision:
+          $ref: "#/components/schemas/ConfigRevision"
+        sync_tasks:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties: false
+            properties:
+              primary:
+                $ref: "#/components/schemas/RouteSlot"
+              fallback:
+                $ref: "#/components/schemas/OptionalRouteSlot"
+              default_max_ms:
+                type: [integer, "null"]
+                minimum: 1
+              pipeline:
+                type: object
+                additionalProperties:
+                  type: [string, "null"]
+        async_tasks:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties: false
+            properties:
+              primary:
+                $ref: "#/components/schemas/RouteSlot"
+              fallback:
+                $ref: "#/components/schemas/OptionalRouteSlot"
+              model:
+                type: [string, "null"]
+              quality_override:
+                type: [string, "null"]
+              default_max_ms:
+                type: [integer, "null"]
+                minimum: 1
+              pipeline:
+                type: object
+                additionalProperties:
+                  type: [string, "null"]
+
+    CapabilityPolicyDecision:
+      type: object
+      description: |
+        Administrator-only entitlement, independent of authentication, maintenance
+        and remaining quota. Execution is local only. Model availability
+        for text.summarize, publishing.brief and legal.clauses is checked at execution.
+        Inline text, prompts and caller labels cannot relax the policy.
+      additionalProperties: false
+      required: [allowed, reason, execution, data_class, external_allowed, external_reason]
+      properties:
+        allowed: {type: boolean}
+        reason: {enum: [ALLOWED, TENANT_DISABLED, UNKNOWN_CAPABILITY, TASK_DISABLED, GRANT_REQUIRED, VERSION_INACTIVE]}
+        execution: {enum: [local, null]}
+        data_class: {enum: [unknown, public, internal, restricted]}
+        external_allowed: {const: false}
+        external_reason: {enum: [POLICY_DENIED, UNKNOWN_DATA_CLASS, LOCAL_ONLY]}
+      example:
+        allowed: true
+        reason: ALLOWED
+        execution: local
+        data_class: internal
+        external_allowed: false
+        external_reason: LOCAL_ONLY
+
+    EffectiveRoutingResponse:
+      type: object
+      properties:
+        capability_decision:
+          $ref: "#/components/schemas/CapabilityPolicyDecision"
+        task:
+          type: string
+        primary:
+          oneOf:
+            - $ref: "#/components/schemas/ResolvedRouteSlot"
+            - type: "null"
+        fallback:
+          oneOf:
+            - $ref: "#/components/schemas/ResolvedRouteSlot"
+            - type: "null"
+        timeout_ms:
+          type: integer
+          description: Inference shares one deadline across GPU waits and attempts.
+        stream:
+          type: boolean
+          description: Whether this route can send incremental chat content over SSE.
+        provider_chain:
+          type: array
+          description: Ordered, permission-filtered steps. Vision steps run in order per subtask.
+          items:
+            type: object
+            required: [slot, tier, provider_id, model, key_status]
+            properties:
+              slot: {type: string, enum: [primary, fallback]}
+              tier: {type: string, enum: [local, cloud]}
+              provider_id: {type: string}
+              model: {type: string}
+              key_status: {type: string}
+              subtask: {type: string, enum: [labels, moderation, faces, text]}
+        blocked_reasons:
+          type: array
+          items:
+            type: string
+
+    ResolvedRouteSlot:
+      type: object
+      properties:
+        tier:
+          type: string
+          enum: [local, cloud]
+        provider:
+          type: string
+        model:
+          type: string
+        key_status:
+          type: string
+        source:
+          type: string
+
+    RoutingValidationResponse:
+      type: object
+      properties:
+        capability_decision:
+          $ref: "#/components/schemas/CapabilityPolicyDecision"
+        valid:
+          type: boolean
+        errors:
+          type: array
+          items:
+            type: string
+        warnings:
+          type: array
+          items:
+            type: string
+
+    ProviderStatus:
+      type: object
+      required: [id, tier, model_ids, capabilities, model_tasks]
+      properties:
+        id:
+          type: string
+        display_name:
+          type: string
+        base_url:
+          type: string
+        default_model:
+          type: string
+        key_status:
+          type: string
+          enum: [configured, missing, n/a]
+        tier:
+          type: string
+          enum: [local, cloud]
+        capabilities:
+          type: array
+          items: {type: string}
+        model_tasks:
+          type: object
+          description: Cloud tasks supported by each model ID.
+          additionalProperties:
+            type: array
+            items: {type: string}
+        model_ids:
+          type: array
+          items:
+            type: string
+          description: Cloud model catalog from providers.yaml (routing-eligible IDs)
+
+    UsageResponse:
+      type: object
+      properties:
+        tenant_id:
+          type: string
+        date:
+          type: string
+          format: date
+        request_count:
+          type: integer
+          description: Successful requests and completed jobs today, including cache hits.
+        gpu_seconds:
+          type: number
+        cloud_tokens:
+          type: integer
+          description: New cloud token usage today. Result cache hits add zero.
+
+    ModelInfo:
+      type: object
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+        version:
+          type: string
+        status:
+          type: string
+
+    AuditLogEntry:
+      type: object
+      properties:
+        id:
+          type: string
+        tenant_id:
+          type: [string, "null"]
+        action:
+          type: string
+        actor:
+          type: [string, "null"]
+          description: Tailscale login, client IP, tenant id, or platform-admin
+        details:
+          description: Empty object for events with no recorded details.
+          type: object
+          additionalProperties: true
+        created_at:
+          type: string
+          format: date-time
+
+    HealthDetailResponse:
+      type: object
+      properties:
+        gateway:
+          type: object
+        redis:
+          type: object
+        postgres:
+          type: object
+        workers:
+          type: object
+          description: Empty on vps-cpu. No local worker probes are issued on this profile.
+          additionalProperties:
+            type: string
+        job_consumer:
+          $ref: "#/components/schemas/JobConsumerSettings"
+        queue_depth:
+          type: integer
+          description: Redis priority queue depth (pending dispatch)
+        job_counts:
+          type: object
+          additionalProperties:
+            type: integer
+          description: PostgreSQL jobs table counts by status
+        recent_jobs:
+          type: array
+          items:
+            type: object
+            properties:
+              job_id:
+                type: string
+              tenant_id:
+                type: string
+              job_type:
+                type: string
+              status:
+                type: string
+              priority:
+                type: string
+        failed_jobs:
+          type: array
+          items:
+            type: object
+            properties:
+              job_id:
+                type: string
+              tenant_id:
+                type: string
+              job_type:
+                type: string
+              error:
+                type: [string, "null"]
+              completed_at:
+                type: [string, "null"]
+                format: date-time
+        queue_latency:
+          $ref: "#/components/schemas/QueueLatencyStats"
+        maintenance_mode:
+          type: boolean
+        deploy_target:
+          type: [string, "null"]
+        device_profile:
+          type: string
+        device:
+          type: object
+          description: Hardware profile summary from device-profiles.yaml
+          properties:
+            id:
+              type: string
+            label:
+              type: string
+            deploy_target:
+              type: string
+            arch:
+              type: array
+              items:
+                type: string
+            serving:
+              type: string
+            gpu_mutex_mode:
+              type: string
+            gpu:
+              type: [object, "null"]
+              properties:
+                vendor:
+                  type: string
+                count:
+                  type: integer
+                memory_gb:
+                  type: number
+                memory_type:
+                  type: string
+                bandwidth_gbps:
+                  type: number
+        gpu_mutex:
+          type: object
+          additionalProperties:
+            type: string
+        host:
+          $ref: "#/components/schemas/HostStatsResponse"
+        tunnel:
+          $ref: "#/components/schemas/TunnelHealthResponse"
+
+    QueueLatencyStats:
+      type: object
+      properties:
+        sample_count:
+          type: integer
+        p50_seconds:
+          type: [number, "null"]
+        p95_seconds:
+          type: [number, "null"]
+        queued_avg_seconds:
+          type: [number, "null"]
+        window_hours:
+          type: integer
+
+    TunnelHealthResponse:
+      type: object
+      properties:
+        available:
+          type: boolean
+        source:
+          type: string
+        process_running:
+          type: boolean
+        config_present:
+          type: boolean
+        credentials_present:
+          type: boolean
+        status:
+          type: string
+        config_path:
+          type: string
+
+    HostStatsResponse:
+      type: object
+      properties:
+        source:
+          type: string
+          enum: [host, container]
+        uptime_seconds:
+          type: number
+        memory:
+          type: object
+          properties:
+            total_bytes:
+              type: integer
+            used_bytes:
+              type: integer
+            available_bytes:
+              type: integer
+            percent:
+              type: number
+        disks:
+          type: array
+          items:
+            type: object
+            properties:
+              path:
+                type: string
+              label:
+                type: string
+              total_bytes:
+                type: integer
+              used_bytes:
+                type: integer
+              free_bytes:
+                type: integer
+              percent:
+                type: number
+        gpu_vram:
+          type: [object, "null"]
+          description: Dedicated memory counters only. Unified memory is never estimated here.
+        gpu_activity:
+          type: object
+          description: Optional NVIDIA activity. A model inventory without a recent sample has null utilization.
+          required: [source, devices]
+          additionalProperties: false
+          properties:
+            source:
+              type: string
+              enum: [nvidia-smi, nvidia-proc]
+            devices:
+              type: array
+              minItems: 1
+              maxItems: 32
+              items:
+                type: object
+                required: [name, utilization_percent]
+                additionalProperties: false
+                properties:
+                  name:
+                    type: string
+                    maxLength: 96
+                  utilization_percent:
+                    type: [integer, "null"]
+                    minimum: 0
+                    maximum: 100
+
+    LogServiceEntry:
+      type: object
+      properties:
+        service:
+          type: string
+        status:
+          type: string
+        container_id:
+          type: [string, "null"]
+        name:
+          type: string
+
+    ServiceLogsResponse:
+      type: object
+      properties:
+        service:
+          type: string
+        container_id:
+          type: string
+        tail:
+          type: integer
+        lines:
+          type: array
+          items:
+            type: string
+
+    TenantSummary:
+      type: object
+      properties:
+        tenant_id:
+          type: string
+        display_name:
+          type: [string, "null"]
+        enabled:
+          type: boolean
+        status:
+          type: string
+        models:
+          type: object
+          additionalProperties: true
+
+    HTTPErrorResponse:
+      type: object
+      required: [detail]
+      properties:
+        detail:
+          $ref: "#/components/schemas/ErrorResponse"
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum:
+                - UNAUTHORIZED
+                - INVALID_CONCURRENCY
+                - INVALID_PROMPTS
+                - INVALID_ROUTING
+                - INVALID_SINCE
+                - INVALID_VOICE_CATALOG
+                - JOB_NOT_FOUND
+                - JOB_NOT_REQUEUEABLE
+                - JOB_STORE_UNAVAILABLE
+                - NOT_CANCELLABLE
+                - CALLBACK_SECRET_EXPIRED
+                - CALLBACK_KEY_UNAVAILABLE
+                - EVENT_CONFLICT
+                - RUN_NOT_FOUND
+                - IDEMPOTENCY_CONFLICT
+                - CONFIG_REVISION_CONFLICT
+                - CONFIG_WRITE_UNAVAILABLE
+                - POLICY_STORE_UNAVAILABLE
+                - POLICY_REVISION_CONFLICT
+                - POLICY_KEY_CONFLICT
+                - TENANT_NOT_SYNCED
+                - SERVICE_NOT_ALLOWED
+                - CONTAINER_NOT_FOUND
+                - DOCKER_API_ERROR
+                - DOCKER_LOGS_UNAVAILABLE
+                - INFERENCE_FAILED
+                - SCHEMA_VALIDATION_FAILED
+                - INVALID_REQUEST
+                - INVALID_OPTIONS
+                - INVALID_URL
+                - INVALID_INPUT_URLS
+                - INVALID_CALLBACK_URL
+                - INVALID_CALLBACK_SECRET
+                - INVALID_IDEMPOTENCY_KEY
+                - INVALID_PRIORITY
+                - UNSUPPORTED_JOB_TYPE
+                - TENANT_DISABLED
+                - TENANT_MISMATCH
+                - FEATURE_DISABLED
+                - QUOTA_EXCEEDED
+                - QUOTA_UNAVAILABLE
+                - RATE_LIMIT_EXCEEDED
+                - RATE_LIMIT_UNAVAILABLE
+                - AUTH_BACKEND_UNAVAILABLE
+                - BACKEND_UNAVAILABLE
+                - MODEL_UNAVAILABLE
+                - TASK_UNAVAILABLE
+                - MODEL_NOT_FOUND
+                - MODEL_PROMOTION_UNAVAILABLE
+                - INVALID_INPUT
+                - STORE_UNAVAILABLE
+                - IMAGE_GENERATION_UNAVAILABLE
+                - VOICE_CLONE_UNAVAILABLE
+                - VOICE_PROFILE_UNAVAILABLE
+                - VOICE_PROFILE_NOT_FOUND
+                - PROFILE_NOT_FOUND
+                - CAPABILITY_NOT_FOUND
+                - TTS_FAILED
+                - TIMEOUT
+                - CLOUD_FALLBACK_DISABLED
+                - MAINTENANCE_MODE
+                - GPU_BUSY
+            message:
+              type: string
+            retry_after_seconds:
+              type: integer

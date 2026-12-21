@@ -1,0 +1,39 @@
+# Tenant policy template.
+#
+# Copy to "<tenant_id>.yaml" to seed a missing PostgreSQL policy on startup.
+# Existing policies, including disabled tenants, are only updated via the API.
+#   PUT /v1/admin/tenants/{tenant_id}/policy   (Bearer = PLATFORM_ADMIN_KEY)
+#
+# auth.api_key_hash MUST be the sha256 of the tenant's bearer token, prefixed
+# with "sha256:". Generate it with:
+#   python -c "import hashlib,sys;print('sha256:'+hashlib.sha256(sys.argv[1].encode()).hexdigest())" "<raw-api-key>"
+#
+# Never commit raw API keys — only the hash.
+
+tenant_id: example-tenant
+enabled: true
+display_name: Example Tenant
+
+auth:
+  api_key_hash: "sha256:REPLACE_WITH_HASH_OF_RAW_KEY"
+
+quota:
+  daily_requests: 1000          # <= 0 or omitted means unlimited
+
+latency_policy:
+  prefer: local                 # local | cloud
+  max_wait_seconds: 30
+
+models:
+  llm: ""                       # empty = use device-profile default
+
+cloud_fallback:
+  enabled: false                # also gates primary cloud routes
+  allow_text: false
+  allow_vision: false
+  order: [anthropic, openai, google]
+
+features:
+  text: true
+  vision: true
+  tts: false

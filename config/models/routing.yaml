@@ -1,0 +1,113 @@
+task_routing:
+  sync:
+    text_rewrite:
+      endpoint: POST /v1/text/rewrite
+      primary:
+        tier: local
+        model: qwen3-30b-a3b
+      default_max_ms: 45000
+      stream: false
+    text_summarize:
+      endpoint: POST /v1/text/summarize
+      primary:
+        tier: local
+        model: qwen3-30b-a3b
+      fallback:
+        tier: cloud
+        model: gemini-3.1-flash-lite
+        provider: google
+      default_max_ms: 45000
+      stream: false
+    text_generate:
+      endpoint: POST /v1/text/generate
+      primary:
+        tier: local
+        model: qwen3-30b-a3b
+      default_max_ms: 180000
+      stream: false
+    text_translate:
+      endpoint: POST /v1/text/translate
+      primary:
+        tier: local
+        model: qwen3-30b-a3b
+      fallback:
+        tier: cloud
+        model: gpt-4.1
+        provider: openai
+      default_max_ms: 45000
+      stream: false
+    chat_completions:
+      endpoint: POST /v1/chat/completions
+      primary:
+        tier: local
+        model: qwen3-30b-a3b
+      fallback:
+        tier: cloud
+        model: claude-sonnet-4-6
+        provider: anthropic
+      default_max_ms: 60000
+      stream: true
+    vision_analyze:
+      endpoint: POST /v1/vision/analyze
+      pipeline:
+        labels: qwen3-vl-8b
+        moderation: qwen3-vl-8b
+        faces: auraface-v1-tr-celeb
+        text: paddleocr-vl-0.9b
+      fallback:
+        tier: cloud
+        provider: google
+        model: gemini-3.5-flash
+      default_max_ms: 15000
+    audio_tts:
+      endpoint: POST /v1/audio/tts
+      default_max_ms: 30000
+  async:
+    recognize:
+      job_type: recognize
+      pipeline:
+        labels: qwen3-vl-8b
+        moderation: qwen3-vl-8b
+        faces: auraface-v1-tr-celeb
+        text: paddleocr-vl-0.9b
+      priority: normal
+    transform:
+      job_type: transform
+      worker: transform-service
+      model: null
+      notes: ffmpeg CPU — thumbnail, transcode, watermark
+    recognize_and_transform:
+      job_type: recognize_and_transform
+      pipeline:
+      - recognize
+      - transform
+    image_generate:
+      job_type: image.generate
+      model: sdxl-editorial-v1
+      quality_override: flux2-klein-4b
+      priority: normal
+    voice_clone:
+      job_type: voice.clone
+      model: qwen3-tts-1.7b
+      priority: normal
+    video_keyframe:
+      job_type: video.keyframe
+      pipeline:
+        extract: ffmpeg
+        analyze: qwen3-vl-8b
+      priority: normal
+    video_full:
+      job_type: video.full
+      enabled: false
+      notes: F3 — not in MVP
+    content_enrich:
+      job_type: content.enrich
+      primary:
+        tier: cloud
+        model: claude-haiku-4-5-20251001
+        provider: anthropic
+      fallback:
+        tier: local
+        model: qwen3-30b-a3b
+      default_max_ms: 180000
+      priority: normal

@@ -1,0 +1,31 @@
+training:
+  rewrite_tone:
+    base: qwen3-30b-a3b
+    method: lora
+    rank: 16
+    schedule: weekly_maintenance
+    eval:
+      min_samples_light: 10
+      min_samples_heavy: 50
+      min_overall_score: 0.55
+      auto_promote: false
+  headline_lead:
+    base: qwen3-30b-a3b
+    method: lora
+    rank: 8
+    schedule: light_background
+    eval:
+      min_samples_light: 10
+      min_samples_heavy: 30
+      min_overall_score: 0.5
+      auto_promote: false
+  editorial_image:
+    base: stabilityai/stable-diffusion-xl-base-1.0
+    method: lora
+    output: sdxl-editorial-v1
+    schedule: weekly_maintenance
+    eval:
+      min_samples_light: 5
+      min_samples_heavy: 20
+      min_overall_score: 0.5
+      auto_promote: false

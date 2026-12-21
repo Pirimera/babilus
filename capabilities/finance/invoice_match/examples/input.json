@@ -1,0 +1,16 @@
+{
+  "sources": [
+    {
+      "ref": "s1@1",
+      "text": "Sipariş 7, satır 1, vergi hariç 1.000,00 TRY."
+    },
+    {
+      "ref": "f1@1",
+      "text": "Sipariş 7 için fatura satırı 1, vergi hariç 1.050,00 TRY."
+    },
+    {
+      "ref": "hesap@1",
+      "text": "Onaylı karşılaştırma sonucu, fatura eksi sipariş +50,00 TRY."
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "sources": [
+    {
+      "ref": "duyuru@1",
+      "text": "Atölye 8 Mayıs'ta açılacak."
+    },
+    {
+      "ref": "duzeltme@2",
+      "text": "Önceki duyurudaki tarih değişti. Atölye 10 Mayıs'ta açılacak."
+    }
+  ]
+}

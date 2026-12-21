@@ -1,0 +1,104 @@
+registry:
+  qwen3-30b-a3b:
+    family: llm
+    huggingface: Qwen/Qwen3-30B-A3B
+    params_total_b: 30
+    params_active_b: 3
+    license: apache-2.0
+    commercial_ok: true
+    mutex_group: A
+    quantization: fp8
+    estimated_decode_toks_per_s: 25-35
+    serving_stack: vllm
+    ollama_tag: qwen3:30b-a3b
+    notes: MoE ~3B active — primary rewrite/summarize/generate/translate
+  qwen3-32b:
+    family: llm
+    huggingface: Qwen/Qwen3-32B
+    params_total_b: 32
+    license: apache-2.0
+    commercial_ok: true
+    mutex_group: A
+    quantization: fp8
+    estimated_decode_toks_per_s: 40-80
+    serving_stack: vllm
+    ollama_tag: qwen3:32b
+    notes: Dense 32B — H100/A100 high-bandwidth targets
+  turkish-gemma-9b-t1:
+    family: llm
+    huggingface: ytu-ce-cosmos/Turkish-Gemma-9b-T1
+    params_total_b: 9
+    license: gemma
+    commercial_ok: true
+    mutex_group: light
+    estimated_decode_toks_per_s: 35-45
+    serving_stack: vllm
+    notes: Turkish fast path — TR rewrite/headline; vLLM weights at data/models/llm/turkish-gemma-9b-t1
+  qwen3-vl-8b:
+    family: vlm
+    huggingface: Qwen/Qwen3-VL-8B-Instruct
+    params_total_b: 8
+    license: apache-2.0
+    commercial_ok: true
+    mutex_group: C
+    quantization: fp8
+    estimated_decode_toks_per_s: 15-25
+    serving_stack: vllm
+    ollama_tag: qwen3-vl:8b-instruct
+    notes: Replaces llava-next-34b — labels, moderation, scene understanding
+  paddleocr-vl-0.9b:
+    family: ocr
+    huggingface: PaddlePaddle/PaddleOCR-VL
+    params_total_b: 0.9
+    license: apache-2.0
+    commercial_ok: true
+    mutex_group: light
+    serving_stack: paddleocr
+    notes: Vision task "text" — TR Latin script incl. ç,ğ,ı,ö,ş,ü (v3.3+)
+  sdxl-editorial-v1:
+    family: image_gen
+    base: stabilityai/stable-diffusion-xl-base-1.0
+    lora: sdxl-editorial-v1
+    license: openrail++
+    commercial_ok: true
+    mutex_group: B
+    serving_stack: comfyui
+    notes: Editorial LoRA ecosystem — ControlNet, IP-Adapter, tenant fine-tunes
+  flux2-klein-4b:
+    family: image_gen
+    huggingface: black-forest-labs/FLUX.2-klein-4B
+    params_total_b: 4
+    license: apache-2.0
+    commercial_ok: true
+    mutex_group: B
+    quantization: fp8
+    serving_stack: comfyui
+    notes: Higher quality + prompt adherence; use when SDXL LoRA not required
+  qwen3-tts-1.7b:
+    family: tts
+    huggingface: Qwen/Qwen3-TTS-1.7B
+    params_total_b: 1.7
+    license: apache-2.0
+    commercial_ok: true
+    mutex_group: light
+    clone_min_samples_sec: 3
+    languages:
+    - tr
+    - en
+    - ar
+    - de
+    - fr
+    - es
+    serving_stack: native
+    notes: Replaces xtts-v2 (Coqui license risk for multi-tenant commercial)
+  auraface-v1-tr-celeb:
+    family: face
+    detector: yunet
+    embedder: fal/AuraFace-v1
+    index: tr-celebrity-index
+    license: apache-2.0
+    commercial_ok: true
+    mutex_group: light
+    serving_stack: onnxruntime
+    notes: Replaces insightface buffalo_l (OSS license ambiguity); FAISS index at
+      /opt/brain/data/face/

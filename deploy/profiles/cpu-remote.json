@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "profile": "cpu-remote",
+  "device_profile": "vps-cpu",
+  "platform": "linux/arm64",
+  "access": "loopback",
+  "offline": false,
+  "console_port": 3090
+}

@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "content_enrich.v1",
+  "title": "ContentEnrichOutput",
+  "type": "object",
+  "required": ["summary", "primary_topic", "urgency_score", "sentiment"],
+  "properties": {
+    "summary": { "type": "string", "minLength": 1, "maxLength": 500 },
+    "primary_topic": { "type": "string", "minLength": 1 },
+    "urgency_score": { "type": "integer", "minimum": 1, "maximum": 5 },
+    "sentiment": {
+      "type": "string",
+      "enum": ["positive", "negative", "neutral", "mixed"]
+    },
+    "risk_flags": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "entities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "type": { "type": "string" },
+          "name": { "type": "string" },
+          "confidence": { "type": "number" }
+        }
+      }
+    },
+    "locations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "country": { "type": "string" },
+          "city": { "type": "string" },
+          "confidence": { "type": "number" }
+        }
+      }
+    },
+    "story_cluster_key": { "type": "string" },
+    "confidence": { "type": "object" }
+  },
+  "additionalProperties": true
+}

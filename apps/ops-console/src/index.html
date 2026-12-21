@@ -1,0 +1,2539 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Babilus Ops Console</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #09090b;
+      --bg-grid: rgba(255, 255, 255, 0.022);
+      --surface: #0f0f12;
+      --surface-2: #141419;
+      --surface-3: #1a1a21;
+      --border: #27272f;
+      --border-bright: #3f3f48;
+      --text: #ececf1;
+      --text-dim: #9898a6;
+      --text-faint: #5c5c6a;
+      --accent: #22d3ee;
+      --accent-dim: rgba(34, 211, 238, 0.12);
+      --ok: #4ade80;
+      --ok-dim: rgba(74, 222, 128, 0.12);
+      --warn: #fbbf24;
+      --warn-dim: rgba(251, 191, 36, 0.12);
+      --down: #f87171;
+      --down-dim: rgba(248, 113, 113, 0.12);
+      --mono: "IBM Plex Mono", ui-monospace, "Cascadia Code", monospace;
+      --sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+      --header-h: 48px;
+      --rail-w: 72px;
+      --shell-gap: 10px;
+      --radius: 3px;
+      --shadow-shell: 0 8px 32px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.03) inset;
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body { height: 100%; }
+
+    body {
+      font-family: var(--sans);
+      font-size: 13px;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    ::selection {
+      background: rgba(34, 211, 238, 0.25);
+      color: var(--text);
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(var(--bg-grid) 1px, transparent 1px),
+        linear-gradient(90deg, var(--bg-grid) 1px, transparent 1px);
+      background-size: 24px 24px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .app {
+      position: relative;
+      z-index: 1;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* ── Fixed header (ops shell) ── */
+    .app-header {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 50;
+      height: var(--header-h);
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 1rem;
+      padding: 0 1rem;
+      background: rgba(15, 15, 18, 0.88);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03);
+    }
+
+    .header-left,
+    .header-center,
+    .header-right {
+      display: flex;
+      align-items: center;
+      min-width: 0;
+    }
+
+    .header-left { justify-content: flex-start; gap: 0.75rem; }
+    .header-center { justify-content: center; gap: 1rem; }
+    .header-right { justify-content: flex-end; gap: 0.5rem; }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .brand-mark {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+      background: var(--accent-dim);
+      border: 1px solid rgba(34, 211, 238, 0.25);
+      padding: 0.2rem 0.45rem;
+      border-radius: var(--radius);
+    }
+
+    .brand-title {
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: -0.01em;
+    }
+
+    .brand-title span { color: var(--text-dim); font-weight: 400; }
+
+    .live-indicator {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-dim);
+      white-space: nowrap;
+      padding: 0.25rem 0.6rem;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface-2);
+    }
+
+    .live-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--text-faint);
+      flex-shrink: 0;
+    }
+
+    .live-dot.ok {
+      background: var(--ok);
+      box-shadow: 0 0 8px rgba(74, 222, 128, 0.55);
+      animation: pulse 2.5s ease-in-out infinite;
+    }
+
+    .live-dot.err { background: var(--down); }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.45; }
+    }
+
+    .header-meta {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--text-faint);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      letter-spacing: 0.02em;
+    }
+
+    .btn-ghost {
+      background: transparent;
+      border-color: var(--border);
+      color: var(--text-dim);
+      padding: 0.35rem 0.65rem;
+    }
+
+    .btn-ghost:hover:not(:disabled) {
+      background: var(--surface-2);
+      border-color: var(--border-bright);
+      color: var(--text);
+    }
+
+    button:focus-visible {
+      outline: 2px solid rgba(34, 211, 238, 0.45);
+      outline-offset: 2px;
+    }
+
+    /* ── Navigation rail ── */
+    .nav-rail {
+      position: fixed;
+      top: var(--header-h);
+      left: 0;
+      bottom: 0;
+      z-index: 40;
+      width: var(--rail-w);
+      display: flex;
+      flex-direction: column;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+    }
+
+    .rail-scroll {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.15rem;
+      padding: 0.75rem 0.35rem;
+      scrollbar-width: none;
+    }
+
+    .rail-scroll::-webkit-scrollbar { display: none; }
+
+    .rail-divider {
+      width: 28px;
+      height: 1px;
+      background: var(--border);
+      margin: 0.5rem 0 0.35rem;
+      flex-shrink: 0;
+    }
+
+    .rail-group-label {
+      display: none;
+    }
+
+    .rail-btn {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.25rem;
+      width: 56px;
+      padding: 0.3rem 0.15rem;
+      border: none;
+      background: transparent;
+      color: var(--text-dim);
+      cursor: pointer;
+      border-radius: var(--radius);
+      transition: color 0.15s var(--ease);
+    }
+
+    .rail-btn::before {
+      content: "";
+      position: absolute;
+      left: -0.35rem;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 2px;
+      height: 0;
+      background: var(--accent);
+      border-radius: 1px;
+      transition: height 0.15s var(--ease);
+    }
+
+    .rail-btn:hover { color: var(--text); }
+
+    .rail-btn-icon {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      border-radius: var(--radius);
+      border: 1px solid transparent;
+      transition: background 0.15s var(--ease), border-color 0.15s var(--ease), color 0.15s var(--ease);
+    }
+
+    .rail-btn-icon svg {
+      width: 16px;
+      height: 16px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .rail-btn:hover .rail-btn-icon {
+      background: var(--surface-2);
+      border-color: var(--border);
+    }
+
+    .rail-btn.active {
+      color: var(--accent);
+    }
+
+    .rail-btn.active::before {
+      height: 22px;
+    }
+
+    .rail-btn.active .rail-btn-icon {
+      background: var(--accent-dim);
+      border-color: rgba(34, 211, 238, 0.35);
+      color: var(--accent);
+    }
+
+    .rail-btn-label {
+      font-family: var(--mono);
+      font-size: 9px;
+      line-height: 1.1;
+      text-align: center;
+      max-width: 56px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      opacity: 0.85;
+    }
+
+    .rail-btn.active .rail-btn-label { opacity: 1; }
+
+    .rail-footer {
+      padding: 0.65rem 0.5rem;
+      border-top: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 9px;
+      color: var(--text-faint);
+      line-height: 1.55;
+      text-align: center;
+    }
+
+    .rail-footer kbd {
+      display: inline-block;
+      background: var(--surface-3);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 0.05rem 0.25rem;
+      font-size: 8px;
+      color: var(--text-dim);
+    }
+
+    /* ── Main shell (content panel) ── */
+    .main-shell {
+      position: fixed;
+      top: calc(var(--header-h) + var(--shell-gap));
+      left: calc(var(--rail-w) + var(--shell-gap));
+      right: var(--shell-gap);
+      bottom: var(--shell-gap);
+      display: flex;
+      flex-direction: column;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: rgba(15, 15, 18, 0.72);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      overflow: hidden;
+      box-shadow: var(--shadow-shell);
+    }
+
+    .main-shell::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      pointer-events: none;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    }
+
+    .main-chrome {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 0.6rem 1.1rem;
+      border-bottom: 1px solid var(--border);
+      background: rgba(20, 20, 25, 0.65);
+    }
+
+    .main-crumb {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text);
+      letter-spacing: -0.01em;
+    }
+
+    .main-crumb span { color: var(--text-faint); }
+
+    .main-crumb strong {
+      color: var(--accent);
+      font-weight: 500;
+    }
+
+    .main-chrome-meta {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--text-faint);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .main {
+      flex: 1;
+      overflow-y: auto;
+      background: var(--bg);
+      scroll-behavior: smooth;
+    }
+
+    .main::-webkit-scrollbar { width: 8px; }
+    .main::-webkit-scrollbar-track { background: transparent; }
+    .main::-webkit-scrollbar-thumb {
+      background: var(--border-bright);
+      border-radius: 4px;
+      border: 2px solid var(--bg);
+    }
+
+    .main::-webkit-scrollbar-thumb:hover { background: var(--text-faint); }
+
+    .content {
+      padding: 1.1rem 1.35rem 1.75rem;
+      max-width: 1440px;
+    }
+
+    .page-header {
+      margin-bottom: 1rem;
+      padding-bottom: 0;
+      border-bottom: none;
+    }
+
+    .page-header h2 {
+      display: none;
+    }
+
+    .page-header p {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-faint);
+      letter-spacing: 0.01em;
+    }
+
+    .section { display: none; }
+    .section.active { display: block; }
+
+    /* ── Forms & buttons ── */
+    input, button, select {
+      font: inherit;
+      border-radius: var(--radius);
+    }
+
+    input {
+      font-family: var(--mono);
+      font-size: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      padding: 0.4rem 0.65rem;
+      min-width: 0;
+    }
+
+    input:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.2);
+    }
+
+    input::placeholder { color: var(--text-faint); }
+
+    select {
+      font-family: var(--mono);
+      font-size: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      padding: 0.4rem 0.65rem;
+      min-width: 160px;
+    }
+
+    button {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--surface-3);
+      color: var(--text);
+      padding: 0.4rem 0.75rem;
+      transition: background 0.12s, border-color 0.12s, color 0.12s;
+    }
+
+    button:hover:not(:disabled) {
+      background: var(--surface-2);
+      border-color: var(--border-bright);
+    }
+
+    button.primary {
+      background: var(--accent-dim);
+      border-color: rgba(34, 211, 238, 0.35);
+      color: var(--accent);
+    }
+
+    button.primary:hover:not(:disabled) {
+      background: rgba(34, 211, 238, 0.2);
+      border-color: var(--accent);
+    }
+
+    button.danger {
+      background: var(--down-dim);
+      border-color: rgba(248, 113, 113, 0.35);
+      color: var(--down);
+    }
+
+    button.danger:hover:not(:disabled) {
+      background: rgba(248, 113, 113, 0.2);
+      border-color: var(--down);
+    }
+
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    button.link-btn {
+      border: none;
+      background: none;
+      padding: 0;
+      color: var(--accent);
+      font-size: inherit;
+    }
+
+    button.link-btn:hover { text-decoration: underline; }
+
+    /* ── Alerts ── */
+    .alert {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.65rem;
+      padding: 0.65rem 0.85rem;
+      margin-bottom: 1rem;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      font-family: var(--mono);
+      font-size: 12px;
+      background: var(--surface);
+    }
+
+    .alert.error {
+      border-color: rgba(248, 113, 113, 0.4);
+      background: var(--down-dim);
+      color: #fecaca;
+    }
+
+    .alert.info {
+      border-color: rgba(34, 211, 238, 0.3);
+      background: var(--accent-dim);
+      color: #a5f3fc;
+    }
+
+    .alert.hidden { display: none !important; }
+
+    .alert-prefix {
+      color: var(--down);
+      flex-shrink: 0;
+      font-weight: 600;
+    }
+
+    .alert.info .alert-prefix { color: var(--accent); }
+
+    .alert.incident {
+      border-color: rgba(251, 191, 36, 0.45);
+      background: var(--warn-dim);
+      color: #fde68a;
+    }
+
+    .alert.incident .alert-prefix { color: var(--warn); }
+
+    .filter-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      padding: 0.85rem;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-2);
+    }
+
+    .filter-row input { min-width: 120px; }
+
+    .runbook-list {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-dim);
+      line-height: 1.7;
+      margin: 0;
+      padding-left: 1.1rem;
+    }
+
+    .runbook-list li { margin-bottom: 0.35rem; }
+
+    label.checkbox-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-dim);
+    }
+
+    /* ── Metric grid ── */
+    .metric-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+      gap: 0.65rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .metric {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 0.75rem 0.85rem;
+      position: relative;
+      overflow: hidden;
+      transition: border-color 0.15s var(--ease), transform 0.15s var(--ease);
+    }
+
+    .metric:hover {
+      border-color: var(--border-bright);
+      transform: translateY(-1px);
+    }
+
+    .metric::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: var(--border);
+    }
+
+    .metric.ok::before { background: var(--ok); }
+    .metric.down::before { background: var(--down); }
+    .metric.warn::before { background: var(--warn); }
+    .metric.neutral::before { background: var(--accent); opacity: 0.5; }
+
+    .metric-label {
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--text-faint);
+      margin-bottom: 0.4rem;
+    }
+
+    .metric-value {
+      font-family: var(--mono);
+      font-size: 1.35rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+    }
+
+    .metric-value.sm { font-size: 0.95rem; font-weight: 500; }
+
+    /* ── Panels & tables ── */
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      margin-bottom: 0.85rem;
+      overflow: hidden;
+      transition: border-color 0.15s var(--ease);
+    }
+
+    .panel:hover {
+      border-color: rgba(63, 63, 72, 0.85);
+    }
+
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 0.65rem 0.85rem;
+      background: var(--surface-2);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .panel-head h3 {
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    .panel-head .hint {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--text-faint);
+    }
+
+    .panel-body { padding: 0; }
+
+    .panel-body.padded { padding: 0.85rem; }
+
+    .data-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+
+    .data-table th {
+      text-align: left;
+      padding: 0.5rem 0.85rem;
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-faint);
+      background: var(--surface-2);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .data-table td {
+      padding: 0.5rem 0.85rem;
+      border-bottom: 1px solid var(--border);
+      color: var(--text);
+      vertical-align: middle;
+    }
+
+    .data-table tbody tr:last-child td { border-bottom: none; }
+
+    .data-table tbody tr:hover td {
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    .data-table .empty td {
+      color: var(--text-faint);
+      font-style: normal;
+      padding: 1.25rem 0.85rem;
+    }
+
+    /* ── Status badges ── */
+    .status {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 500;
+      text-transform: lowercase;
+    }
+
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .status.ok { color: var(--ok); }
+    .status.ok .status-dot { background: var(--ok); box-shadow: 0 0 6px rgba(74, 222, 128, 0.4); }
+
+    .status.down { color: var(--down); }
+    .status.down .status-dot { background: var(--down); }
+
+    .status.warn { color: var(--warn); }
+    .status.warn .status-dot { background: var(--warn); }
+
+    /* ── Actions row ── */
+    .action-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      align-items: center;
+    }
+
+    .action-note {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-dim);
+      margin-top: 0.85rem;
+      padding: 0.55rem 0.65rem;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+
+    .action-note strong { color: var(--text); font-weight: 500; }
+
+    /* ── Audit log terminal style ── */
+    .log-stream {
+      font-family: var(--mono);
+      font-size: 11px;
+      line-height: 1.65;
+      max-height: 520px;
+      overflow-y: auto;
+      padding: 0.65rem 0;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border-bright) transparent;
+    }
+
+    .log-stream::-webkit-scrollbar { width: 6px; }
+    .log-stream::-webkit-scrollbar-thumb {
+      background: var(--border-bright);
+      border-radius: 3px;
+    }
+
+    .log-line {
+      display: grid;
+      grid-template-columns: 160px 130px 120px 90px 1fr;
+      gap: 0.75rem;
+      padding: 0.35rem 0.85rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .log-line:hover { background: rgba(255, 255, 255, 0.02); }
+
+    .log-ts { color: var(--text-faint); }
+    .log-action { color: var(--accent); }
+    .log-actor { color: var(--text); }
+    .log-tenant { color: var(--text-dim); }
+    .log-detail {
+      color: var(--text-dim);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .log-empty {
+      padding: 1.25rem 0.85rem;
+      color: var(--text-faint);
+    }
+
+    .service-log-line {
+      padding: 0.15rem 0.85rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--text-dim);
+    }
+
+    .service-log-line:hover { background: rgba(255, 255, 255, 0.02); color: var(--text); }
+
+    .panel-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+    }
+
+    .stat-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      padding: 0.85rem;
+    }
+
+    .stat-chip {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 0.35rem 0.55rem;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface-2);
+      color: var(--text-dim);
+    }
+
+    .stat-chip.ok { border-color: rgba(74, 222, 128, 0.35); color: var(--ok); background: var(--ok-dim); }
+    .stat-chip.down { border-color: rgba(248, 113, 113, 0.35); color: var(--down); background: var(--down-dim); }
+    .stat-chip.warn { border-color: rgba(251, 191, 36, 0.35); color: var(--warn); background: var(--warn-dim); }
+    .stat-chip.neutral { color: var(--text); }
+
+    .nav-badge {
+      position: absolute;
+      top: -2px;
+      right: 2px;
+      min-width: 14px;
+      font-size: 8px;
+      font-weight: 600;
+      padding: 0.1rem 0.25rem;
+      border-radius: 999px;
+      background: var(--down);
+      color: #1a1a1a;
+      border: 1px solid rgba(0, 0, 0, 0.2);
+      line-height: 1.2;
+      text-align: center;
+    }
+
+    .nav-badge.hidden { display: none; }
+
+    .data-table tr.row-ok td:first-child { border-left: 2px solid var(--ok); }
+    .data-table tr.row-down td:first-child { border-left: 2px solid var(--down); }
+    .data-table tr.row-warn td:first-child { border-left: 2px solid var(--warn); }
+
+    .mini-list {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 0.5rem 0.85rem 0.85rem;
+      color: var(--text-dim);
+      line-height: 1.7;
+    }
+
+    .mini-list .empty { color: var(--text-faint); padding: 0.5rem 0; }
+
+    .host-panel-body { padding: 0.85rem; }
+
+    .host-stat-block { margin-bottom: 0.85rem; }
+    .host-stat-block:last-child { margin-bottom: 0; }
+
+    .host-stat-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 0.75rem;
+      font-family: var(--mono);
+      font-size: 11px;
+      margin-bottom: 0.35rem;
+      color: var(--text-dim);
+    }
+
+    .host-stat-head strong { color: var(--text); font-weight: 500; }
+
+    .bar-track {
+      height: 6px;
+      background: var(--surface-3);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      background: var(--ok);
+      transition: width 0.3s ease;
+    }
+
+    .bar-fill.warn { background: var(--warn); }
+    .bar-fill.down { background: var(--down); }
+
+    @media (max-width: 900px) {
+      :root {
+        --rail-w: 0px;
+        --shell-gap: 8px;
+      }
+
+      .nav-rail { display: none; }
+
+      .main-shell {
+        left: var(--shell-gap);
+        bottom: calc(64px + var(--shell-gap));
+      }
+
+      .bottom-nav {
+        display: flex;
+      }
+
+      .header-center .header-meta { display: none; }
+
+      .log-line {
+        grid-template-columns: 1fr;
+        gap: 0.15rem;
+      }
+    }
+
+    @media (min-width: 901px) {
+      .bottom-nav { display: none; }
+    }
+
+    .bottom-nav {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 50;
+      height: 64px;
+      display: none;
+      align-items: stretch;
+      gap: 0.2rem;
+      padding: 0.35rem 0.5rem calc(0.35rem + env(safe-area-inset-bottom, 0px));
+      background: rgba(15, 15, 18, 0.92);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border-top: 1px solid var(--border);
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .bottom-nav::-webkit-scrollbar { display: none; }
+
+    .bottom-nav-btn {
+      position: relative;
+      flex: 1 0 52px;
+      min-width: 52px;
+      max-width: 68px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.2rem;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-dim);
+      border-radius: var(--radius);
+      cursor: pointer;
+      padding: 0.25rem;
+      transition: background 0.15s var(--ease), color 0.15s var(--ease), border-color 0.15s var(--ease);
+    }
+
+    .bottom-nav-btn.active {
+      color: var(--accent);
+      background: var(--accent-dim);
+      border-color: rgba(34, 211, 238, 0.25);
+    }
+
+    .bottom-nav-icon svg {
+      width: 15px;
+      height: 15px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .bottom-nav-label {
+      font-family: var(--mono);
+      font-size: 8px;
+      line-height: 1.1;
+    }
+  </style>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="display:none">
+    <symbol id="icon-overview" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-7h4v7h4a1 1 0 0 0 1-1V9.5"/></symbol>
+    <symbol id="icon-workers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6M9 12h6M9 15h4"/></symbol>
+    <symbol id="icon-queue" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3" cy="6" r="1"/><circle cx="3" cy="12" r="1"/><circle cx="3" cy="18" r="1"/></symbol>
+    <symbol id="icon-logs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h7"/></symbol>
+    <symbol id="icon-tenants" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+    <symbol id="icon-models" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.3 7.7 12 12.5l8.7-4.8"/><path d="M12 22V12.5"/></symbol>
+    <symbol id="icon-audit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M9 12h6M9 16h6"/></symbol>
+    <symbol id="icon-maintenance" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></symbol>
+  </svg>
+
+  <div class="app">
+    <header class="app-header">
+      <div class="header-left">
+        <div class="brand">
+          <span class="brand-mark">OPS</span>
+          <div class="brand-title">babilus<span>/console</span></div>
+        </div>
+      </div>
+
+      <div class="header-center">
+        <div class="live-indicator">
+          <span class="live-dot" id="live-dot"></span>
+          <span id="live-label">connecting</span>
+        </div>
+        <span class="header-meta" id="last-updated">—</span>
+      </div>
+
+      <div class="header-right">
+        <span class="header-meta">Tailscale · server auth</span>
+        <button id="refresh-now" type="button" class="btn-ghost">↻ refresh</button>
+      </div>
+    </header>
+
+    <nav class="nav-rail" aria-label="Console navigation">
+      <div class="rail-scroll">
+        <button type="button" class="rail-btn active" data-section="dashboard" title="Overview">
+          <span class="rail-btn-icon"><svg><use href="#icon-overview"/></svg></span>
+          <span class="rail-btn-label">Overview</span>
+        </button>
+        <button type="button" class="rail-btn" data-section="workers" title="Workers">
+          <span class="rail-btn-icon"><svg><use href="#icon-workers"/></svg></span>
+          <span class="rail-btn-label">Workers</span>
+          <span class="nav-badge hidden" id="nav-badge-workers"></span>
+        </button>
+        <button type="button" class="rail-btn" data-section="queue" title="Queue">
+          <span class="rail-btn-icon"><svg><use href="#icon-queue"/></svg></span>
+          <span class="rail-btn-label">Queue</span>
+          <span class="nav-badge hidden" id="nav-badge-queue"></span>
+        </button>
+        <button type="button" class="rail-btn" data-section="logs" title="Logs">
+          <span class="rail-btn-icon"><svg><use href="#icon-logs"/></svg></span>
+          <span class="rail-btn-label">Logs</span>
+        </button>
+
+        <div class="rail-divider" aria-hidden="true"></div>
+
+        <button type="button" class="rail-btn" data-section="tenants" title="Tenants">
+          <span class="rail-btn-icon"><svg><use href="#icon-tenants"/></svg></span>
+          <span class="rail-btn-label">Tenants</span>
+        </button>
+        <button type="button" class="rail-btn" data-section="models" title="Models">
+          <span class="rail-btn-icon"><svg><use href="#icon-models"/></svg></span>
+          <span class="rail-btn-label">Models</span>
+        </button>
+        <button type="button" class="rail-btn" data-section="routing" title="Routing">
+          <span class="rail-btn-icon"><svg><use href="#icon-models"/></svg></span>
+          <span class="rail-btn-label">Routing</span>
+        </button>
+        <button type="button" class="rail-btn" data-section="providers" title="Providers">
+          <span class="rail-btn-icon"><svg><use href="#icon-audit"/></svg></span>
+          <span class="rail-btn-label">Providers</span>
+        </button>
+        <button type="button" class="rail-btn" data-section="audit" title="Audit">
+          <span class="rail-btn-icon"><svg><use href="#icon-audit"/></svg></span>
+          <span class="rail-btn-label">Audit</span>
+        </button>
+        <button type="button" class="rail-btn" data-section="maintenance" title="Maintenance">
+          <span class="rail-btn-icon"><svg><use href="#icon-maintenance"/></svg></span>
+          <span class="rail-btn-label">Maint</span>
+        </button>
+      </div>
+      <div class="rail-footer">
+        <kbd>3090</kbd><br />auto <kbd>30s</kbd>
+      </div>
+    </nav>
+
+    <div class="main-shell">
+      <div class="main-chrome">
+        <div class="main-crumb" id="main-crumb"><span>console</span> / <strong>overview</strong></div>
+        <div class="main-chrome-meta" id="main-chrome-meta">tailscale · read-only</div>
+      </div>
+      <main class="main">
+        <div class="content">
+        <div id="error" class="alert error hidden">
+          <span class="alert-prefix">ERR</span>
+          <span id="error-text"></span>
+        </div>
+
+        <div id="incident-banner" class="alert incident hidden">
+          <span class="alert-prefix">INCIDENT</span>
+          <span>Maintenance mode is <strong>ON</strong> — /ready reports not ready. New work should pause. <button type="button" class="link-btn" id="goto-maintenance">open maintenance</button></span>
+        </div>
+
+        <section id="dashboard" class="section active">
+          <div class="page-header">
+            <h2>// overview</h2>
+            <p>Gateway health, dependencies, and device runtime snapshot.</p>
+          </div>
+          <div class="metric-grid">
+            <div class="metric neutral" id="metric-gateway">
+              <div class="metric-label">Gateway</div>
+              <div class="metric-value" id="gw-status">—</div>
+            </div>
+            <div class="metric neutral" id="metric-ready">
+              <div class="metric-label">Ready</div>
+              <div class="metric-value" id="ready-status">—</div>
+            </div>
+            <div class="metric neutral" id="metric-queue">
+              <div class="metric-label">Queue depth</div>
+              <div class="metric-value" id="queue-depth">—</div>
+            </div>
+            <div class="metric neutral" id="metric-gpu">
+              <div class="metric-label">GPU</div>
+              <div class="metric-value sm" id="gpu-status">—</div>
+            </div>
+            <div class="metric neutral" id="metric-redis">
+              <div class="metric-label">Redis</div>
+              <div class="metric-value" id="redis-status">—</div>
+            </div>
+            <div class="metric neutral" id="metric-postgres">
+              <div class="metric-label">Postgres</div>
+              <div class="metric-value" id="postgres-status">—</div>
+            </div>
+            <div class="metric neutral" id="metric-maint">
+              <div class="metric-label">Maintenance</div>
+              <div class="metric-value" id="maint-status">—</div>
+            </div>
+            <div class="metric neutral" id="metric-ram">
+              <div class="metric-label">RAM used</div>
+              <div class="metric-value sm" id="host-ram-metric">—</div>
+            </div>
+            <div class="metric neutral">
+              <div class="metric-label">Uptime</div>
+              <div class="metric-value sm" id="host-uptime-metric">—</div>
+            </div>
+            <div class="metric neutral">
+              <div class="metric-label">Device profile</div>
+              <div class="metric-value sm" id="device-profile">—</div>
+            </div>
+            <div class="metric neutral">
+              <div class="metric-label">Deploy target</div>
+              <div class="metric-value sm" id="deploy-target">—</div>
+            </div>
+          </div>
+
+          <div class="panel-grid">
+            <div class="panel">
+              <div class="panel-head">
+                <h3>worker.summary</h3>
+                <span class="hint" id="worker-summary-hint">—</span>
+              </div>
+              <div class="stat-row" id="worker-summary-chips"></div>
+            </div>
+            <div class="panel">
+              <div class="panel-head">
+                <h3>gpu.mutex</h3>
+                <span class="hint">active heavy groups</span>
+              </div>
+              <div class="stat-row" id="gpu-mutex-chips"></div>
+            </div>
+            <div class="panel">
+              <div class="panel-head">
+                <h3>host.stats</h3>
+                <span class="hint" id="host-stats-source">—</span>
+              </div>
+              <div class="host-panel-body" id="host-stats-body">
+                <div class="log-empty">Loading…</div>
+              </div>
+            </div>
+            <div class="panel">
+              <div class="panel-head">
+                <h3>tunnel.cloudflared</h3>
+                <span class="hint" id="tunnel-status-hint">public API</span>
+              </div>
+              <div class="stat-row" id="tunnel-chips"></div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h3>audit.recent</h3>
+              <span class="hint">last 5 · <button type="button" class="link-btn" id="goto-audit">view all</button></span>
+            </div>
+            <div class="log-stream" id="audit-preview" style="max-height: 200px;">
+              <div class="log-empty">Loading…</div>
+            </div>
+          </div>
+        </section>
+
+        <section id="workers" class="section">
+          <div class="page-header">
+            <h2>// workers</h2>
+            <p>Inference worker health from gateway admin API.</p>
+          </div>
+          <div class="stat-row" id="workers-stat-row" style="margin-bottom: 1rem; padding: 0;"></div>
+          <div class="panel">
+            <div class="panel-head">
+              <h3>worker.health</h3>
+              <span class="hint">gateway admin API</span>
+            </div>
+            <div class="panel-body">
+              <table class="data-table">
+                <thead><tr><th>Service</th><th>Status</th></tr></thead>
+                <tbody id="workers-body"><tr class="empty"><td colspan="2">Loading…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section id="tenants" class="section">
+          <div class="page-header">
+            <h2>// tenants</h2>
+            <p>Policies synced to Redis via admin API (consumer policy sync).</p>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <h3>tenant.policy</h3>
+              <span class="hint" id="tenants-count">—</span>
+            </div>
+            <div class="panel-body">
+              <table class="data-table">
+                <thead><tr><th>Tenant ID</th><th>Name</th><th>Status</th><th>Models</th></tr></thead>
+                <tbody id="tenants-body"><tr class="empty"><td colspan="4">Loading…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="panel" id="tenant-policy-panel">
+            <div class="panel-head">
+              <h3>tenant.policy.editor</h3>
+              <span class="hint" id="tenant-editor-hint">select a tenant row</span>
+            </div>
+            <div class="panel-body padded">
+              <div class="action-row" style="margin-bottom: 0.85rem;">
+                <input id="policy-tenant-id" type="text" placeholder="tenant_id" style="min-width: 220px;" readonly />
+                <label class="checkbox-inline"><input id="policy-enabled" type="checkbox" /> enabled</label>
+                <label class="header-meta" for="policy-prefer">prefer</label>
+                <select id="policy-prefer">
+                  <option value="local">local</option>
+                  <option value="cloud">cloud</option>
+                  <option value="balanced">balanced</option>
+                </select>
+              </div>
+              <div class="action-row" style="margin-bottom: 0.85rem;">
+                <label class="checkbox-inline"><input id="policy-cloud-enabled" type="checkbox" /> cloud access</label>
+                <label class="checkbox-inline"><input id="policy-cloud-text" type="checkbox" /> allow text</label>
+                <label class="checkbox-inline"><input id="policy-cloud-vision" type="checkbox" /> allow vision</label>
+                <span class="hint">Cloud access and the matching data type must both be enabled.</span>
+              </div>
+              <div style="margin-bottom: 0.65rem;">
+                <div class="header-meta" style="margin-bottom: 0.35rem;">task_overrides (JSON)</div>
+                <textarea id="policy-task-overrides" rows="6" style="width:100%; font-family: var(--mono); font-size: 11px; background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); padding: 0.55rem;" placeholder="{}"></textarea>
+              </div>
+              <div class="action-row">
+                <button id="policy-load" type="button">load</button>
+                <button id="policy-validate" type="button">validate routing</button>
+                <button id="policy-save" type="button" class="primary">save policy</button>
+                <label class="header-meta" for="policy-preview-task">preview task</label>
+                <select id="policy-preview-task"></select>
+                <button id="policy-preview-routing" type="button">preview effective</button>
+              </div>
+              <pre id="policy-validation-result" class="action-note" style="margin-top: 0.85rem; white-space: pre-wrap; max-height: 160px; overflow: auto;">—</pre>
+              <pre id="policy-routing-preview" class="action-note" style="margin-top: 0.65rem; white-space: pre-wrap; max-height: 260px; overflow: auto;">—</pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="models" class="section">
+          <div class="page-header">
+            <h2>// models</h2>
+            <p>Registered models and current production selections.</p>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <h3>registry.list</h3>
+              <span class="hint">Promotion is disabled until weights, evaluation and activation can be verified.</span>
+            </div>
+            <div class="panel-body">
+              <table class="data-table">
+                <thead><tr><th>ID</th><th>Type</th><th>Mutex</th><th>Status</th><th>Version</th></tr></thead>
+                <tbody id="models-body"><tr class="empty"><td colspan="5">Loading…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section id="routing" class="section">
+          <div class="page-header">
+            <h2>// routing</h2>
+            <p>Platform task defaults — primary and fallback slots (local or cloud).</p>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <h3>Task catalog</h3>
+              <span class="hint" id="routing-device-mode">—</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Task</th>
+                    <th>Primary</th>
+                    <th>Fallback</th>
+                    <th>Timeout</th>
+                  </tr>
+                </thead>
+                <tbody id="routing-body"><tr class="empty"><td colspan="4">Loading…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <h3>Effective routing preview</h3>
+              <span class="hint">tenant + task → merged plan</span>
+            </div>
+            <div class="panel-body padded">
+              <div class="action-row" style="margin-bottom: 0.85rem;">
+                <input id="routing-preview-tenant" type="text" placeholder="tenant_id" style="min-width: 200px;" />
+                <select id="routing-preview-task"></select>
+                <button id="routing-preview-btn" type="button" class="primary">preview</button>
+              </div>
+              <pre id="routing-preview-output" class="action-note" style="white-space: pre-wrap; max-height: 320px; overflow: auto;">—</pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="providers" class="section">
+          <div class="page-header">
+            <h2>// providers</h2>
+            <p>Cloud API provider registry — key status only (secrets in device .env).</p>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>Provider keys</h3></div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Provider</th>
+                    <th>Default model</th>
+                    <th>Key status</th>
+                    <th>Base URL</th>
+                  </tr>
+                </thead>
+                <tbody id="providers-body"><tr class="empty"><td colspan="4">Loading…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section id="queue" class="section">
+          <div class="page-header">
+            <h2>// queue</h2>
+            <p>Redis dispatch queue and PostgreSQL job store.</p>
+          </div>
+          <div class="metric-grid">
+            <div class="metric neutral" id="metric-redis-queue">
+              <div class="metric-label">Redis depth</div>
+              <div class="metric-value" id="queue-depth-panel">—</div>
+            </div>
+            <div class="metric neutral" id="metric-queue-maint">
+              <div class="metric-label">Maintenance</div>
+              <div class="metric-value" id="queue-maint-status">—</div>
+            </div>
+            <div class="metric neutral" id="metric-jobs-queued">
+              <div class="metric-label">DB queued</div>
+              <div class="metric-value" id="jobs-queued-count">—</div>
+            </div>
+            <div class="metric neutral" id="metric-jobs-processing">
+              <div class="metric-label">DB processing</div>
+              <div class="metric-value" id="jobs-processing-count">—</div>
+            </div>
+            <div class="metric neutral" id="metric-latency-p50">
+              <div class="metric-label">Wait p50 (24h)</div>
+              <div class="metric-value sm" id="latency-p50">—</div>
+            </div>
+            <div class="metric neutral" id="metric-latency-p95">
+              <div class="metric-label">Wait p95 (24h)</div>
+              <div class="metric-value sm" id="latency-p95">—</div>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <h3>job.counts</h3>
+              <span class="hint">postgres jobs table</span>
+            </div>
+            <div class="stat-row" id="job-count-chips"></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <h3>jobs.failed</h3>
+              <span class="hint">requeue to Redis dispatch</span>
+            </div>
+            <div class="panel-body">
+              <table class="data-table">
+                <thead><tr><th>Job ID</th><th>Tenant</th><th>Type</th><th>Error</th><th></th></tr></thead>
+                <tbody id="failed-jobs-body"><tr class="empty"><td colspan="5">Loading…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <h3>jobs.recent</h3>
+              <span class="hint">last 15 across tenants</span>
+            </div>
+            <div class="panel-body">
+              <table class="data-table">
+                <thead><tr><th>Job ID</th><th>Tenant</th><th>Type</th><th>Status</th><th>Priority</th></tr></thead>
+                <tbody id="recent-jobs-body"><tr class="empty"><td colspan="5">Loading…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section id="logs" class="section">
+          <div class="page-header">
+            <h2>// logs</h2>
+            <p>Read-only tail of whitelisted Docker compose services.</p>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <h3>service.logs</h3>
+              <span class="hint" id="logs-container-meta">select service</span>
+            </div>
+            <div class="panel-body padded">
+              <div class="action-row" style="margin-bottom: 0.85rem;">
+                <select id="log-service" aria-label="Service">
+                  <option value="gateway">gateway</option>
+                </select>
+                <label class="header-meta" for="log-tail">tail</label>
+                <input id="log-tail" type="number" min="10" max="500" value="100" style="width: 72px;" />
+                <label class="checkbox-inline"><input id="log-follow" type="checkbox" /> follow</label>
+                <button id="log-refresh" type="button">↻ load</button>
+              </div>
+              <div class="log-stream" id="service-log-stream" style="max-height: 560px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius);">
+                <div class="log-empty">Select a service and load logs</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="audit" class="section">
+          <div class="page-header">
+            <h2>// audit</h2>
+            <p>Filter admin actions and export CSV for incident reports.</p>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <h3>audit.log</h3>
+              <span class="hint">newest first</span>
+            </div>
+            <div class="filter-row">
+              <input id="audit-filter-action" type="text" placeholder="action" />
+              <input id="audit-filter-actor" type="text" placeholder="actor" />
+              <input id="audit-filter-tenant" type="text" placeholder="tenant_id" />
+              <input id="audit-filter-since" type="datetime-local" />
+              <button id="audit-apply" type="button">apply</button>
+              <button id="audit-export" type="button">export csv</button>
+            </div>
+            <div class="panel-body">
+              <div class="log-stream" id="audit-stream">
+                <div class="log-empty">Loading…</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="maintenance" class="section">
+          <div class="page-header">
+            <h2>// maintenance</h2>
+            <p>When enabled, /ready reports not ready and new work should pause.</p>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <h3>maintenance.control</h3>
+            </div>
+            <div class="panel-body padded">
+              <div class="action-row">
+                <button id="maint-on" type="button" class="danger">enable maintenance</button>
+                <button id="maint-off" type="button">disable maintenance</button>
+                <button id="drain-queue" type="button">drain queue</button>
+              </div>
+              <div class="action-note" id="maint-detail">Current: —</div>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <h3>runbook.quick</h3>
+              <span class="hint">on-call procedures</span>
+            </div>
+            <div class="panel-body padded">
+              <ol class="runbook-list">
+                <li><strong>Gateway not ready</strong> — Workers tab → Logs (gateway) → check Redis/Postgres status on Overview.</li>
+                <li><strong>Queue backlog</strong> — Queue tab → check mutex groups → consider maintenance + drain.</li>
+                <li><strong>Weekly maintenance</strong> — prepare datasets and review feedback metrics. Model publication is disabled.</li>
+                <li><strong>Worker down</strong> — Logs tab → inspect service → SSH: <code>docker compose logs &lt;service&gt; --tail 100</code></li>
+              </ol>
+            </div>
+          </div>
+        </section>
+      </div>
+      </main>
+    </div>
+
+    <nav class="bottom-nav" aria-label="Mobile navigation">
+      <button type="button" class="bottom-nav-btn active" data-section="dashboard">
+        <span class="bottom-nav-icon"><svg><use href="#icon-overview"/></svg></span>
+        <span class="bottom-nav-label">Overview</span>
+      </button>
+      <button type="button" class="bottom-nav-btn" data-section="workers">
+        <span class="bottom-nav-icon"><svg><use href="#icon-workers"/></svg></span>
+        <span class="bottom-nav-label">Workers</span>
+      </button>
+      <button type="button" class="bottom-nav-btn" data-section="queue">
+        <span class="bottom-nav-icon"><svg><use href="#icon-queue"/></svg></span>
+        <span class="bottom-nav-label">Queue</span>
+      </button>
+      <button type="button" class="bottom-nav-btn" data-section="logs">
+        <span class="bottom-nav-icon"><svg><use href="#icon-logs"/></svg></span>
+        <span class="bottom-nav-label">Logs</span>
+      </button>
+      <button type="button" class="bottom-nav-btn" data-section="tenants">
+        <span class="bottom-nav-icon"><svg><use href="#icon-tenants"/></svg></span>
+        <span class="bottom-nav-label">Tenants</span>
+      </button>
+      <button type="button" class="bottom-nav-btn" data-section="models">
+        <span class="bottom-nav-icon"><svg><use href="#icon-models"/></svg></span>
+        <span class="bottom-nav-label">Models</span>
+      </button>
+      <button type="button" class="bottom-nav-btn" data-section="audit">
+        <span class="bottom-nav-icon"><svg><use href="#icon-audit"/></svg></span>
+        <span class="bottom-nav-label">Audit</span>
+      </button>
+      <button type="button" class="bottom-nav-btn" data-section="maintenance">
+        <span class="bottom-nav-icon"><svg><use href="#icon-maintenance"/></svg></span>
+        <span class="bottom-nav-label">Maint</span>
+      </button>
+    </nav>
+  </div>
+
+  <script>
+    const api = (path) => '/api' + path;
+
+    function setLiveState(state) {
+      const dot = document.getElementById('live-dot');
+      const label = document.getElementById('live-label');
+      dot.className = 'live-dot ' + (state === 'ok' ? 'ok' : state === 'err' ? 'err' : '');
+      label.textContent = state === 'ok' ? 'connected' : state === 'err' ? 'error' : 'connecting';
+    }
+
+    function setError(message) {
+      const el = document.getElementById('error');
+      const text = document.getElementById('error-text');
+      if (!message) {
+        el.classList.add('hidden');
+        text.textContent = '';
+        return;
+      }
+      text.textContent = message;
+      el.classList.remove('hidden');
+    }
+
+    function setInfo(message) {
+      setError('');
+      if (!message) return;
+      const el = document.getElementById('error');
+      const text = document.getElementById('error-text');
+      el.classList.remove('error');
+      el.classList.add('info');
+      text.textContent = message;
+      el.classList.remove('hidden');
+      setTimeout(() => {
+        el.classList.add('hidden');
+        el.classList.remove('info');
+        el.classList.add('error');
+      }, 5000);
+    }
+
+    function statusHtml(text, kind) {
+      return '<span class="status ' + kind + '"><span class="status-dot"></span>' + text + '</span>';
+    }
+
+    function statusBadge(status) {
+      if (status === 'ok' || status === true) return statusHtml('ok', 'ok');
+      if (status === 'down' || status === false) return statusHtml('down', 'down');
+      if (status === 'on') return statusHtml('on', 'warn');
+      if (status === 'off') return statusHtml('off', 'ok');
+      return statusHtml(String(status ?? '—'), 'warn');
+    }
+
+    function setMetricTone(id, tone) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.className = 'metric ' + (tone || 'neutral');
+    }
+
+    async function fetchJson(path, options = {}) {
+      const headers = Object.assign({ Accept: 'application/json' }, options.headers || {});
+      const response = await fetch(api(path), Object.assign({}, options, { headers }));
+      const text = await response.text();
+      let data = {};
+      try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
+      if (!response.ok) {
+        const msg = data.detail?.error?.message || data.detail || data.message || response.statusText;
+        throw new Error(typeof msg === 'string' ? msg : JSON.stringify(msg));
+      }
+      return data;
+    }
+
+    function escapeHtml(text) {
+      return String(text ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    let activeSection = 'dashboard';
+
+    const sectionTitles = {
+      dashboard: 'overview',
+      workers: 'workers',
+      queue: 'queue',
+      logs: 'logs',
+      tenants: 'tenants',
+      models: 'models',
+      routing: 'routing',
+      providers: 'providers',
+      audit: 'audit',
+      maintenance: 'maintenance',
+    };
+
+    function setActiveNav(section) {
+      document.querySelectorAll('.rail-btn, .bottom-nav-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.section === section);
+      });
+      const crumb = document.getElementById('main-crumb');
+      if (crumb) {
+        crumb.innerHTML = '<span>console</span> / <strong>' + (sectionTitles[section] || section) + '</strong>';
+      }
+    }
+
+    function navigateToSection(section) {
+      if (activeSection === 'logs' && section !== 'logs') stopLogStream();
+      document.querySelectorAll('.section').forEach((s) => s.classList.remove('active'));
+      const target = document.getElementById(section);
+      if (target) target.classList.add('active');
+      activeSection = section;
+      setActiveNav(section);
+      if (section === 'logs') {
+        refreshLogServices().then(() => handleLogLoad()).catch((e) => setError(e.message));
+      }
+      if (section === 'tenants') {
+        refreshTenants().catch((e) => setError(e.message));
+      }
+      if (section === 'routing') {
+        refreshRouting().catch((e) => setError(e.message));
+      }
+      if (section === 'providers') {
+        refreshProviders().catch((e) => setError(e.message));
+      }
+      if (section === 'audit') {
+        refreshAudit(100).catch((e) => setError(e.message));
+      }
+    }
+    let logEventSource = null;
+
+    function setIncidentBanner(enabled) {
+      const banner = document.getElementById('incident-banner');
+      if (banner) banner.classList.toggle('hidden', !enabled);
+    }
+
+    function stopLogStream() {
+      if (logEventSource) {
+        logEventSource.close();
+        logEventSource = null;
+      }
+    }
+
+    function startLogStream() {
+      stopLogStream();
+      const service = document.getElementById('log-service')?.value;
+      const tail = Number(document.getElementById('log-tail')?.value || 100);
+      const stream = document.getElementById('service-log-stream');
+      const meta = document.getElementById('logs-container-meta');
+      if (!service || !stream) return;
+      stream.innerHTML = '<div class="log-empty">following…</div>';
+      if (meta) meta.textContent = 'live stream';
+      logEventSource = new EventSource(api('/v1/admin/logs/' + encodeURIComponent(service) + '/stream?tail=' + tail));
+      logEventSource.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data);
+          if (!data.line) return;
+          if (stream.querySelector('.log-empty')) stream.innerHTML = '';
+          const line = document.createElement('div');
+          line.className = 'service-log-line';
+          line.textContent = data.line;
+          stream.appendChild(line);
+          while (stream.children.length > 500) stream.removeChild(stream.firstChild);
+          stream.scrollTop = stream.scrollHeight;
+        } catch { /* ignore malformed events */ }
+      };
+      logEventSource.onerror = () => {
+        stopLogStream();
+        if (meta) meta.textContent = 'stream disconnected';
+      };
+    }
+
+    async function handleLogLoad() {
+      if (document.getElementById('log-follow')?.checked) {
+        startLogStream();
+        return;
+      }
+      stopLogStream();
+      await loadServiceLogs();
+    }
+
+    function auditQueryParams(limit) {
+      const params = new URLSearchParams();
+      params.set('limit', String(limit || 50));
+      const action = document.getElementById('audit-filter-action')?.value.trim();
+      const actor = document.getElementById('audit-filter-actor')?.value.trim();
+      const tenant = document.getElementById('audit-filter-tenant')?.value.trim();
+      const sinceLocal = document.getElementById('audit-filter-since')?.value;
+      if (action) params.set('action', action);
+      if (actor) params.set('actor', actor);
+      if (tenant) params.set('tenant_id', tenant);
+      if (sinceLocal) params.set('since', new Date(sinceLocal).toISOString());
+      return params.toString();
+    }
+
+    async function refreshAudit(limit) {
+      const audit = await fetchJson('/v1/admin/audit?' + auditQueryParams(limit || 50));
+      renderAudit(audit.items || []);
+      if ((limit || 50) <= 50) renderAuditPreview(audit.items || []);
+    }
+
+    function exportAuditCsv() {
+      window.location.href = api('/v1/admin/audit/export?' + auditQueryParams(500));
+    }
+
+    let routingTaskIds = [];
+    let selectedTenantId = null;
+    let loadedPolicy = null;
+    let loadedPolicySnapshot = null;
+
+    function populateTaskSelect(selectId, tasks) {
+      const select = document.getElementById(selectId);
+      if (!select) return;
+      const ids = (tasks && tasks.length) ? tasks : routingTaskIds;
+      select.innerHTML = ids.map((taskId) =>
+        '<option value="' + escapeHtml(taskId) + '">' + escapeHtml(taskId) + '</option>'
+      ).join('');
+    }
+
+    function readPolicyForm() {
+      const tenantId = document.getElementById('policy-tenant-id')?.value.trim();
+      if (!tenantId || tenantId !== selectedTenantId || tenantId !== loadedPolicy?.tenant_id) {
+        throw new Error('Load the selected tenant policy before editing.');
+      }
+      let taskOverrides = {};
+      const rawOverrides = document.getElementById('policy-task-overrides')?.value.trim();
+      if (rawOverrides) {
+        taskOverrides = JSON.parse(rawOverrides);
+      }
+      // PUT replaces the entire policy. Preserve permissions and fields outside this form.
+      return {
+        ...loadedPolicy,
+        tenant_id: tenantId,
+        enabled: !!document.getElementById('policy-enabled')?.checked,
+        latency_policy: {
+          ...loadedPolicy.latency_policy,
+          prefer: document.getElementById('policy-prefer')?.value || 'local',
+        },
+        cloud_fallback: {
+          ...loadedPolicy.cloud_fallback,
+          enabled: !!document.getElementById('policy-cloud-enabled')?.checked,
+          allow_text: !!document.getElementById('policy-cloud-text')?.checked,
+          allow_vision: !!document.getElementById('policy-cloud-vision')?.checked,
+        },
+        task_overrides: taskOverrides,
+      };
+    }
+
+    function fillPolicyForm(policy) {
+      loadedPolicy = policy;
+      document.getElementById('policy-tenant-id').value = policy.tenant_id || '';
+      document.getElementById('policy-enabled').checked = policy.enabled !== false;
+      document.getElementById('policy-prefer').value =
+        policy.latency_policy?.prefer || 'local';
+      document.getElementById('policy-cloud-enabled').checked = policy.cloud_fallback?.enabled === true;
+      document.getElementById('policy-cloud-text').checked = policy.cloud_fallback?.allow_text === true;
+      document.getElementById('policy-cloud-vision').checked = policy.cloud_fallback?.allow_vision === true;
+      document.getElementById('policy-task-overrides').value = JSON.stringify(
+        policy.task_overrides || {},
+        null,
+        2,
+      );
+      const hint = document.getElementById('tenant-editor-hint');
+      if (hint) hint.textContent = policy.tenant_id || 'select a tenant row';
+    }
+
+    async function loadTenantPolicy(tenantId) {
+      if (!tenantId) return;
+      selectedTenantId = tenantId;
+      loadedPolicy = null;
+      const data = await fetchJson('/v1/admin/tenants/' + encodeURIComponent(tenantId) + '/policy');
+      if (selectedTenantId !== tenantId) return;
+      loadedPolicySnapshot = JSON.stringify(data);
+      if (data.status === 'not_synced') {
+        fillPolicyForm({ tenant_id: tenantId, enabled: true, task_overrides: {} });
+        document.getElementById('policy-validation-result').textContent = 'Tenant not synced — edit and save to seed Redis policy.';
+        return;
+      }
+      fillPolicyForm(data);
+      document.getElementById('policy-validation-result').textContent = 'Loaded policy for ' + tenantId;
+    }
+
+    async function saveTenantPolicy() {
+      const policy = readPolicyForm();
+      const url = '/v1/admin/tenants/' + encodeURIComponent(policy.tenant_id) + '/policy';
+      const latest = await fetchJson(url);
+      if (selectedTenantId !== policy.tenant_id) return;
+      if (JSON.stringify(latest) !== loadedPolicySnapshot) {
+        throw new Error('Policy changed. Reload it before saving.');
+      }
+      const saved = await fetchJson(url, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(policy),
+      });
+      if (selectedTenantId !== policy.tenant_id) return;
+      loadedPolicySnapshot = JSON.stringify(saved);
+      fillPolicyForm(saved);
+      setInfo('Saved policy for ' + policy.tenant_id);
+      await refreshTenants();
+    }
+
+    async function validateTenantPolicy() {
+      const policy = readPolicyForm();
+      const result = await fetchJson('/v1/admin/routing/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(policy),
+      });
+      document.getElementById('policy-validation-result').textContent = JSON.stringify(result, null, 2);
+    }
+
+    async function previewTenantRouting() {
+      const tenantId = document.getElementById('policy-tenant-id')?.value.trim();
+      const task = document.getElementById('policy-preview-task')?.value;
+      if (!tenantId || !task) throw new Error('tenant_id and task required');
+      const result = await fetchJson(
+        '/v1/admin/routing/effective?tenant_id=' + encodeURIComponent(tenantId) +
+        '&task=' + encodeURIComponent(task),
+      );
+      document.getElementById('policy-routing-preview').textContent = JSON.stringify(result, null, 2);
+    }
+
+    async function previewRoutingSection() {
+      const tenantId = document.getElementById('routing-preview-tenant')?.value.trim();
+      const task = document.getElementById('routing-preview-task')?.value;
+      if (!tenantId || !task) throw new Error('tenant_id and task required');
+      const result = await fetchJson(
+        '/v1/admin/routing/effective?tenant_id=' + encodeURIComponent(tenantId) +
+        '&task=' + encodeURIComponent(task),
+      );
+      document.getElementById('routing-preview-output').textContent = JSON.stringify(result, null, 2);
+    }
+
+    function renderTenants(tenants) {
+      const body = document.getElementById('tenants-body');
+      const count = document.getElementById('tenants-count');
+      if (count) count.textContent = (tenants?.length || 0) + ' synced';
+      if (!body) return;
+      if (!tenants?.length) {
+        body.innerHTML = '<tr class="empty"><td colspan="4">No tenant policies in Redis</td></tr>';
+        return;
+      }
+      body.innerHTML = tenants.map((tenant) => {
+        const kind = tenant.enabled ? 'ok' : 'warn';
+        const models = tenant.models ? JSON.stringify(tenant.models) : '—';
+        const selected = tenant.tenant_id === selectedTenantId ? ' style="background:rgba(34,211,238,0.06)"' : '';
+        return '<tr class="row-' + kind + ' tenant-row" data-tenant-id="' + escapeHtml(tenant.tenant_id) + '"' + selected + '><td>' +
+          escapeHtml(tenant.tenant_id) + '</td><td>' +
+          escapeHtml(tenant.display_name || '—') + '</td><td>' +
+          statusHtml(tenant.enabled ? 'enabled' : 'disabled', kind) + '</td><td>' +
+          escapeHtml(models) + '</td></tr>';
+      }).join('');
+      body.querySelectorAll('.tenant-row').forEach((row) => {
+        row.style.cursor = 'pointer';
+        row.addEventListener('click', () => {
+          loadTenantPolicy(row.dataset.tenantId).catch((e) => setError(e.message));
+        });
+      });
+    }
+
+    async function refreshTenants() {
+      const data = await fetchJson('/v1/admin/tenants');
+      renderTenants(data.tenants || []);
+    }
+
+    function renderServiceLogs(lines) {
+      const stream = document.getElementById('service-log-stream');
+      if (!stream) return;
+      if (!lines?.length) {
+        stream.innerHTML = '<div class="log-empty">No log lines</div>';
+        return;
+      }
+      stream.innerHTML = lines.map((line) =>
+        '<div class="service-log-line">' + escapeHtml(line) + '</div>'
+      ).join('');
+      stream.scrollTop = stream.scrollHeight;
+    }
+
+    async function refreshLogServices() {
+      const select = document.getElementById('log-service');
+      if (!select) return;
+      try {
+        const data = await fetchJson('/v1/admin/logs/services');
+        const services = (data.services || []).filter((item) => item.status !== 'unavailable');
+        if (!services.length) return;
+        const current = select.value;
+        select.innerHTML = services.map((item) => {
+          const suffix = item.status === 'running' ? '' : ' [' + item.status + ']';
+          return '<option value="' + escapeHtml(item.service) + '">' +
+            escapeHtml(item.service + suffix) + '</option>';
+        }).join('');
+        if (services.some((item) => item.service === current)) {
+          select.value = current;
+        }
+      } catch {
+        /* logs optional when docker socket unavailable */
+      }
+    }
+
+    async function loadServiceLogs() {
+      const service = document.getElementById('log-service')?.value;
+      const tail = Number(document.getElementById('log-tail')?.value || 100);
+      if (!service) return;
+      const meta = document.getElementById('logs-container-meta');
+      try {
+        const data = await fetchJson('/v1/admin/logs/' + encodeURIComponent(service) + '?tail=' + tail);
+        if (meta) meta.textContent = (data.container_id || '—') + ' · ' + (data.lines?.length || 0) + ' lines';
+        renderServiceLogs(data.lines || []);
+      } catch (err) {
+        if (meta) meta.textContent = 'error';
+        renderServiceLogs([]);
+        setError(err.message || String(err));
+      }
+    }
+
+    function barTone(percent) {
+      if (percent >= 90) return 'down';
+      if (percent >= 75) return 'warn';
+      return '';
+    }
+
+    function formatBytes(bytes) {
+      const n = Number(bytes) || 0;
+      if (n >= 1024 ** 4) return (n / 1024 ** 4).toFixed(1) + ' TiB';
+      if (n >= 1024 ** 3) return (n / 1024 ** 3).toFixed(1) + ' GiB';
+      if (n >= 1024 ** 2) return (n / 1024 ** 2).toFixed(0) + ' MiB';
+      return n + ' B';
+    }
+
+    function formatUptime(seconds) {
+      const total = Math.floor(Number(seconds) || 0);
+      const days = Math.floor(total / 86400);
+      const hours = Math.floor((total % 86400) / 3600);
+      const mins = Math.floor((total % 3600) / 60);
+      if (days > 0) return days + 'd ' + hours + 'h ' + mins + 'm';
+      if (hours > 0) return hours + 'h ' + mins + 'm';
+      return mins + 'm';
+    }
+
+    function renderUsageBar(label, usedBytes, totalBytes, percent) {
+      const tone = barTone(percent);
+      return '<div class="host-stat-block">' +
+        '<div class="host-stat-head"><span>' + escapeHtml(label) + '</span>' +
+        '<strong>' + percent + '% · ' + formatBytes(usedBytes) + ' / ' + formatBytes(totalBytes) + '</strong></div>' +
+        '<div class="bar-track"><div class="bar-fill ' + tone + '" style="width:' + Math.min(100, percent) + '%"></div></div>' +
+        '</div>';
+    }
+
+    function renderHostStats(host) {
+      const body = document.getElementById('host-stats-body');
+      const sourceHint = document.getElementById('host-stats-source');
+      if (!body) return;
+      if (!host) {
+        body.innerHTML = '<div class="log-empty">Host metrics unavailable</div>';
+        return;
+      }
+      if (sourceHint) {
+        sourceHint.textContent = (host.source || 'unknown') + ' · up ' + formatUptime(host.uptime_seconds);
+      }
+
+      let html = renderUsageBar(
+        'RAM',
+        host.memory?.used_bytes,
+        host.memory?.total_bytes,
+        host.memory?.percent ?? 0,
+      );
+
+      (host.disks || []).forEach((disk) => {
+        html += renderUsageBar(
+          'disk' + (disk.label || disk.path),
+          disk.used_bytes,
+          disk.total_bytes,
+          disk.percent ?? 0,
+        );
+      });
+
+      for (const device of host.gpu_activity?.devices || []) {
+        const percent = device.utilization_percent;
+        const measured = Number.isInteger(percent) && percent >= 0 && percent <= 100;
+        html += '<div class="host-stat-block"><div class="host-stat-head"><span>' +
+          escapeHtml(device.name) + '</span><strong>' +
+          (measured ? percent + '% utilization' : 'Utilization unavailable') +
+          '</strong></div></div>';
+      }
+
+      const gpu = host.gpu_vram;
+      if (gpu?.devices?.length) {
+        gpu.devices.forEach((device, index) => {
+          html += renderUsageBar(
+            'VRAM ' + (device.name || ('gpu' + index)),
+            device.used_bytes,
+            device.total_bytes,
+            device.percent ?? 0,
+          );
+        });
+      }
+
+      body.innerHTML = html;
+
+      const uptimeEl = document.getElementById('host-uptime-metric');
+      if (uptimeEl) uptimeEl.textContent = formatUptime(host.uptime_seconds);
+
+      if (host.memory?.percent != null) {
+        const ramEl = document.getElementById('host-ram-metric');
+        if (ramEl) ramEl.textContent = host.memory.percent + '%';
+        setMetricTone('metric-ram', barTone(host.memory.percent) || 'ok');
+      }
+    }
+
+    function renderStatChips(containerId, items) {
+      const el = document.getElementById(containerId);
+      if (!el) return;
+      if (!items.length) {
+        el.innerHTML = '<span class="stat-chip neutral">none</span>';
+        return;
+      }
+      el.innerHTML = items.map((item) =>
+        '<span class="stat-chip ' + (item.tone || 'neutral') + '">' + escapeHtml(item.label) + '</span>'
+      ).join('');
+    }
+
+    function summarizeWorkers(workers) {
+      const entries = Object.entries(workers || {});
+      const ok = entries.filter(([, s]) => s === 'ok').length;
+      const down = entries.filter(([, s]) => s === 'down').length;
+      const other = entries.length - ok - down;
+      return { entries, ok, down, other };
+    }
+
+    function updateNavBadges(detail) {
+      const summary = summarizeWorkers(detail.workers);
+      const workersBadge = document.getElementById('nav-badge-workers');
+      if (workersBadge) {
+        if (summary.down > 0) {
+          workersBadge.textContent = String(summary.down);
+          workersBadge.classList.remove('hidden');
+        } else {
+          workersBadge.classList.add('hidden');
+        }
+      }
+      const queueBadge = document.getElementById('nav-badge-queue');
+      const depth = Number(detail.queue_depth ?? 0);
+      const failed = Number(detail.job_counts?.failed ?? 0);
+      if (queueBadge) {
+        if (depth > 0) {
+          queueBadge.textContent = String(depth);
+          queueBadge.classList.remove('hidden');
+        } else if (failed > 0) {
+          queueBadge.textContent = failed + 'f';
+          queueBadge.classList.remove('hidden');
+        } else {
+          queueBadge.classList.add('hidden');
+        }
+      }
+    }
+
+    function renderWorkerSummary(workers) {
+      const summary = summarizeWorkers(workers);
+      const chips = summary.entries.map(([name, status]) => ({
+        label: name + ': ' + status,
+        tone: status === 'ok' ? 'ok' : status === 'down' ? 'down' : 'warn',
+      }));
+      renderStatChips('worker-summary-chips', chips);
+      renderStatChips('workers-stat-row', [
+        { label: summary.ok + ' ok', tone: 'ok' },
+        { label: summary.down + ' down', tone: summary.down ? 'down' : 'neutral' },
+        { label: summary.entries.length + ' total', tone: 'neutral' },
+      ]);
+      const hint = document.getElementById('worker-summary-hint');
+      if (hint) {
+        hint.textContent = summary.down > 0 ? summary.down + ' down' : 'all reachable';
+      }
+    }
+
+    function formatDuration(seconds) {
+      const n = Number(seconds);
+      if (!Number.isFinite(n) || n < 0) return '—';
+      if (n < 1) return Math.round(n * 1000) + 'ms';
+      if (n < 60) return n.toFixed(1) + 's';
+      if (n < 3600) return Math.floor(n / 60) + 'm ' + Math.round(n % 60) + 's';
+      return Math.floor(n / 3600) + 'h ' + Math.round((n % 3600) / 60) + 'm';
+    }
+
+    function renderQueueLatency(latency) {
+      const l = latency || {};
+      const p50 = document.getElementById('latency-p50');
+      const p95 = document.getElementById('latency-p95');
+      if (p50) p50.textContent = l.p50_seconds != null ? formatDuration(l.p50_seconds) : '—';
+      if (p95) p95.textContent = l.p95_seconds != null ? formatDuration(l.p95_seconds) : '—';
+      setMetricTone('metric-latency-p50', l.p50_seconds != null && l.p50_seconds > 30 ? 'warn' : 'ok');
+      setMetricTone('metric-latency-p95', l.p95_seconds != null && l.p95_seconds > 120 ? 'warn' : 'ok');
+    }
+
+    function renderTunnelHealth(tunnel) {
+      const hint = document.getElementById('tunnel-status-hint');
+      if (!tunnel?.available) {
+        renderStatChips('tunnel-chips', [{ label: 'host mount required', tone: 'neutral' }]);
+        if (hint) hint.textContent = 'unavailable';
+        return;
+      }
+      const status = tunnel.status || 'down';
+      if (hint) hint.textContent = status;
+      renderStatChips('tunnel-chips', [
+        { label: 'process: ' + (tunnel.process_running ? 'running' : 'stopped'), tone: tunnel.process_running ? 'ok' : 'down' },
+        { label: 'config: ' + (tunnel.config_present ? 'ok' : 'missing'), tone: tunnel.config_present ? 'ok' : 'warn' },
+        { label: 'credentials: ' + (tunnel.credentials_present ? 'ok' : 'missing'), tone: tunnel.credentials_present ? 'ok' : 'warn' },
+      ]);
+    }
+
+    function renderFailedJobs(jobs) {
+      const body = document.getElementById('failed-jobs-body');
+      if (!body) return;
+      if (!jobs?.length) {
+        body.innerHTML = '<tr class="empty"><td colspan="5">No failed jobs</td></tr>';
+        return;
+      }
+      body.innerHTML = jobs.map((job) => {
+        const err = job.error || '—';
+        return '<tr class="row-down"><td>' + escapeHtml(job.job_id) + '</td><td>' +
+          escapeHtml(job.tenant_id) + '</td><td>' + escapeHtml(job.job_type) + '</td><td>' +
+          escapeHtml(err.length > 80 ? err.slice(0, 80) + '…' : err) + '</td><td>' +
+          '<button type="button" class="requeue-btn primary" data-job-id="' + escapeHtml(job.job_id) + '">requeue</button></td></tr>';
+      }).join('');
+      body.querySelectorAll('.requeue-btn').forEach((btn) => {
+        btn.addEventListener('click', () => requeueJob(btn.dataset.jobId).catch((e) => setError(e.message)));
+      });
+    }
+
+    async function requeueJob(jobId) {
+      if (!confirmAction('Requeue failed job "' + jobId + '"?')) return;
+      await fetchJson('/v1/admin/jobs/' + encodeURIComponent(jobId) + '/requeue', { method: 'POST' });
+      setInfo('Requeued ' + jobId);
+      await refresh();
+    }
+
+    function renderGpuMutex(mutex) {
+      const entries = Object.entries(mutex || {});
+      const chips = entries.length
+        ? entries.map(([group, holder]) => ({
+            label: holder ? group + ': ' + holder.slice(0, 8) : group + ': idle',
+            tone: holder ? 'warn' : 'ok',
+          }))
+        : [{ label: 'no heavy groups', tone: 'neutral' }];
+      renderStatChips('gpu-mutex-chips', chips);
+    }
+
+    function renderJobCounts(counts) {
+      const c = counts || {};
+      const queued = c.queued ?? 0;
+      const processing = c.processing ?? 0;
+      document.getElementById('jobs-queued-count').textContent = String(queued);
+      document.getElementById('jobs-processing-count').textContent = String(processing);
+      setMetricTone('metric-jobs-queued', queued > 0 ? 'warn' : 'ok');
+      setMetricTone('metric-jobs-processing', processing > 0 ? 'warn' : 'ok');
+
+      const statuses = ['queued', 'processing', 'completed', 'failed', 'cancelled'];
+      renderStatChips('job-count-chips', statuses.map((status) => ({
+        label: status + ': ' + (c[status] ?? 0),
+        tone: status === 'failed' && (c[status] ?? 0) > 0 ? 'down'
+          : (status === 'queued' || status === 'processing') && (c[status] ?? 0) > 0 ? 'warn'
+          : 'neutral',
+      })));
+    }
+
+    function renderRecentJobs(jobs) {
+      const body = document.getElementById('recent-jobs-body');
+      if (!body) return;
+      if (!jobs?.length) {
+        body.innerHTML = '<tr class="empty"><td colspan="5">No jobs recorded</td></tr>';
+        return;
+      }
+      body.innerHTML = jobs.map((job) => {
+        const kind = job.status === 'completed' ? 'ok' : job.status === 'failed' ? 'down'
+          : job.status === 'processing' ? 'warn' : 'warn';
+        return '<tr class="row-' + kind + '"><td>' + escapeHtml(job.job_id) + '</td><td>' +
+          escapeHtml(job.tenant_id) + '</td><td>' + escapeHtml(job.job_type) + '</td><td>' +
+          statusHtml(job.status, kind) + '</td><td>' + escapeHtml(job.priority) + '</td></tr>';
+      }).join('');
+    }
+
+    function renderAuditPreview(items) {
+      const stream = document.getElementById('audit-preview');
+      if (!stream) return;
+      const preview = (items || []).slice(0, 5);
+      if (!preview.length) {
+        stream.innerHTML = '<div class="log-empty">No audit entries</div>';
+        return;
+      }
+      stream.innerHTML = preview.map((item) => {
+        const details = item.details ? JSON.stringify(item.details) : '—';
+        return '<div class="log-line">' +
+          '<span class="log-ts">' + escapeHtml(item.created_at || '—') + '</span>' +
+          '<span class="log-action">' + escapeHtml(item.action) + '</span>' +
+          '<span class="log-actor">' + escapeHtml(item.actor || '—') + '</span>' +
+          '<span class="log-tenant">' + escapeHtml(item.tenant_id || '—') + '</span>' +
+          '<span class="log-detail" title="' + escapeHtml(details) + '">' + escapeHtml(details) + '</span>' +
+          '</div>';
+      }).join('');
+    }
+
+    function renderWorkers(workers) {
+      const body = document.getElementById('workers-body');
+      const entries = Object.entries(workers || {});
+      if (!entries.length) {
+        body.innerHTML = '<tr class="empty"><td colspan="2">No worker data</td></tr>';
+        return;
+      }
+      body.innerHTML = entries.map(([name, status]) => {
+        const kind = status === 'ok' ? 'ok' : status === 'down' ? 'down' : 'warn';
+        return '<tr class="row-' + kind + '"><td>' + escapeHtml(name) + '</td><td>' + statusHtml(status, kind) + '</td></tr>';
+      }).join('');
+    }
+
+    function renderModels(models) {
+      const body = document.getElementById('models-body');
+      if (!models?.length) {
+        body.innerHTML = '<tr class="empty"><td colspan="5">No models registered</td></tr>';
+        return;
+      }
+      body.innerHTML = models.map((m) => {
+        const kind = m.status === 'production' ? 'ok' : 'warn';
+        return '<tr class="row-' + kind + '"><td>' + escapeHtml(m.id) + '</td><td>' +
+          escapeHtml(m.type || '—') + '</td><td>' + escapeHtml(m.mutex_group || '—') + '</td><td>' +
+          statusHtml(m.status, kind) + '</td><td>' + escapeHtml(m.version || '—') + '</td></tr>';
+      }).join('');
+    }
+
+    function formatRouteSlot(slot) {
+      if (!slot || typeof slot !== 'object') return '—';
+      const tier = slot.tier || '?';
+      const model = slot.model || '—';
+      if (tier === 'cloud') {
+        return tier + ' · ' + (slot.provider || '?') + ' · ' + model;
+      }
+      return tier + ' · ' + model;
+    }
+
+    function renderRoutingCatalog(catalog) {
+      const body = document.getElementById('routing-body');
+      const modeEl = document.getElementById('routing-device-mode');
+      if (modeEl) {
+        modeEl.textContent = (catalog?.device_profile || '—') + ' · primary/fallback';
+      }
+      const tasks = catalog?.sync_tasks || {};
+      routingTaskIds = Object.keys(tasks).sort();
+      populateTaskSelect('policy-preview-task', routingTaskIds);
+      populateTaskSelect('routing-preview-task', routingTaskIds);
+      if (!routingTaskIds.length) {
+        body.innerHTML = '<tr class="empty"><td colspan="4">No sync tasks in catalog</td></tr>';
+        return;
+      }
+      body.innerHTML = routingTaskIds.map((taskId) => {
+        const task = tasks[taskId] || {};
+        return '<tr><td><code>' + escapeHtml(taskId) + '</code></td><td>' +
+          escapeHtml(formatRouteSlot(task.primary)) + '</td><td>' +
+          escapeHtml(formatRouteSlot(task.fallback)) + '</td><td>' +
+          escapeHtml(task.default_max_ms ? task.default_max_ms + 'ms' : '—') + '</td></tr>';
+      }).join('');
+    }
+
+    function renderProviders(providers) {
+      const body = document.getElementById('providers-body');
+      if (!providers?.length) {
+        body.innerHTML = '<tr class="empty"><td colspan="4">No providers configured</td></tr>';
+        return;
+      }
+      body.innerHTML = providers.map((p) => {
+        const kind = p.key_status === 'configured' ? 'ok' : 'down';
+        return '<tr class="row-' + kind + '"><td>' + escapeHtml(p.id) + '</td><td>' +
+          escapeHtml(p.default_model || '—') + '</td><td>' +
+          statusHtml(p.key_status, kind) + '</td><td class="log-detail">' +
+          escapeHtml(p.base_url || '—') + '</td></tr>';
+      }).join('');
+    }
+
+    async function refreshRouting() {
+      const catalog = await fetchJson('/v1/admin/routing/catalog');
+      renderRoutingCatalog(catalog);
+    }
+
+    async function refreshProviders() {
+      const data = await fetchJson('/v1/admin/providers');
+      renderProviders(data.providers || []);
+    }
+
+    function renderAudit(items) {
+      const stream = document.getElementById('audit-stream');
+      if (!items?.length) {
+        stream.innerHTML = '<div class="log-empty">No audit entries</div>';
+        return;
+      }
+      stream.innerHTML = items.map((item) => {
+        const details = item.details ? JSON.stringify(item.details) : '—';
+        return '<div class="log-line">' +
+          '<span class="log-ts">' + escapeHtml(item.created_at || '—') + '</span>' +
+          '<span class="log-action">' + escapeHtml(item.action) + '</span>' +
+          '<span class="log-actor">' + escapeHtml(item.actor || '—') + '</span>' +
+          '<span class="log-tenant">' + escapeHtml(item.tenant_id || '—') + '</span>' +
+          '<span class="log-detail" title="' + escapeHtml(details) + '">' + escapeHtml(details) + '</span>' +
+          '</div>';
+      }).join('');
+    }
+
+    function confirmAction(message) {
+      return window.confirm(message);
+    }
+
+    async function refreshPublic() {
+      const health = await fetchJson('/health');
+      const gwOk = health.status === 'ok';
+      document.getElementById('gw-status').innerHTML = statusBadge(gwOk ? 'ok' : 'down');
+      setMetricTone('metric-gateway', gwOk ? 'ok' : 'down');
+
+      const ready = await fetchJson('/ready');
+      document.getElementById('ready-status').innerHTML = statusBadge(ready.ready ? 'ok' : 'down');
+      setMetricTone('metric-ready', ready.ready ? 'ok' : 'down');
+      document.getElementById('device-profile').textContent = ready.device_profile || '—';
+      const deployTarget = document.getElementById('deploy-target');
+      if (deployTarget) deployTarget.textContent = ready.deploy_target || '—';
+
+      const gpu = ready.gpu || {};
+      const gpuLabel = gpu.available
+        ? (gpu.count ? gpu.count + ' gpu' + (gpu.count > 1 ? 's' : '') : 'available')
+        : 'unavailable';
+      document.getElementById('gpu-status').textContent = gpu.mock ? gpuLabel + ' (mock)' : gpuLabel;
+      setMetricTone('metric-gpu', gpu.available ? 'ok' : 'warn');
+
+      const deps = ready.dependencies || {};
+      document.getElementById('redis-status').innerHTML = statusBadge(deps.redis === 'ok' ? 'ok' : 'down');
+      document.getElementById('postgres-status').innerHTML = statusBadge(deps.postgres === 'ok' ? 'ok' : 'down');
+      setMetricTone('metric-redis', deps.redis === 'ok' ? 'ok' : 'down');
+      setMetricTone('metric-postgres', deps.postgres === 'ok' ? 'ok' : 'down');
+
+      const maintOn = !!ready.maintenance_mode;
+      document.getElementById('maint-status').innerHTML = statusBadge(maintOn ? 'on' : 'off');
+      setMetricTone('metric-maint', maintOn ? 'warn' : 'ok');
+      document.getElementById('maint-detail').innerHTML = 'Current: maintenance <strong>' + (maintOn ? 'ON' : 'OFF') + '</strong>';
+      setIncidentBanner(maintOn);
+    }
+
+    async function refreshAdmin() {
+      const detail = await fetchJson('/v1/admin/health/detail');
+      const depth = String(detail.queue_depth ?? 0);
+      document.getElementById('queue-depth').textContent = depth;
+      setMetricTone('metric-queue', Number(depth) > 0 ? 'warn' : 'ok');
+      setMetricTone('metric-redis-queue', Number(depth) > 0 ? 'warn' : 'ok');
+
+      const queuePanel = document.getElementById('queue-depth-panel');
+      if (queuePanel) queuePanel.textContent = depth;
+
+      const queueMaint = document.getElementById('queue-maint-status');
+      if (queueMaint) queueMaint.innerHTML = statusBadge(detail.maintenance_mode ? 'on' : 'off');
+      setMetricTone('metric-queue-maint', detail.maintenance_mode ? 'warn' : 'ok');
+
+      const maintOn = !!detail.maintenance_mode;
+      document.getElementById('maint-status').innerHTML = statusBadge(maintOn ? 'on' : 'off');
+      setMetricTone('metric-maint', maintOn ? 'warn' : 'ok');
+      document.getElementById('maint-detail').innerHTML = 'Current: maintenance <strong>' + (maintOn ? 'ON' : 'OFF') + '</strong>';
+      setIncidentBanner(maintOn);
+
+      renderWorkerSummary(detail.workers);
+      renderWorkers(detail.workers);
+      renderGpuMutex(detail.gpu_mutex);
+      renderHostStats(detail.host);
+      renderTunnelHealth(detail.tunnel);
+      renderJobCounts(detail.job_counts);
+      renderQueueLatency(detail.queue_latency);
+      renderRecentJobs(detail.recent_jobs);
+      renderFailedJobs(detail.failed_jobs);
+      updateNavBadges(detail);
+
+      if (detail.deploy_target) {
+        const deployTarget = document.getElementById('deploy-target');
+        if (deployTarget) deployTarget.textContent = detail.deploy_target;
+      }
+
+      const models = await fetchJson('/v1/admin/models');
+      renderModels(models.models || []);
+
+      await refreshRouting();
+      await refreshProviders();
+      await refreshTenants();
+      await refreshAudit(50);
+    }
+
+    async function refresh() {
+      try {
+        setLiveState('connecting');
+        await refreshPublic();
+        await refreshAdmin();
+        setLiveState('ok');
+        document.getElementById('last-updated').textContent = 'updated ' + new Date().toLocaleString();
+        if (activeSection === 'logs') await handleLogLoad();
+      } catch (err) {
+        setLiveState('err');
+        setError(err.message || String(err));
+      }
+    }
+
+    async function setMaintenance(enabled) {
+      const label = enabled ? 'ENABLE maintenance mode' : 'DISABLE maintenance mode';
+      if (!confirmAction(label + '? New work will ' + (enabled ? 'pause' : 'resume') + '.')) return;
+      await fetchJson('/v1/admin/maintenance/enable', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled }),
+      });
+      await refresh();
+    }
+
+    async function drainQueue() {
+      if (!confirmAction('Drain the job queue? Maintenance mode will turn ON until the queue is empty.')) return;
+      const result = await fetchJson('/v1/admin/maintenance/drain', { method: 'POST' });
+      const maint = result.maintenance_mode ? 'ON' : 'OFF';
+      setInfo('drain: ' + (result.status || 'done') + ' · depth ' + (result.queue_depth ?? '—') + ' · maintenance ' + maint);
+      await refresh();
+    }
+
+    document.getElementById('policy-load').addEventListener('click', () => {
+      const tenantId = document.getElementById('policy-tenant-id')?.value.trim();
+      loadTenantPolicy(tenantId).catch((e) => setError(e.message));
+    });
+    document.getElementById('policy-save').addEventListener('click', () => {
+      saveTenantPolicy().catch((e) => setError(e.message));
+    });
+    document.getElementById('policy-validate').addEventListener('click', () => {
+      validateTenantPolicy().catch((e) => setError(e.message));
+    });
+    document.getElementById('policy-preview-routing').addEventListener('click', () => {
+      previewTenantRouting().catch((e) => setError(e.message));
+    });
+    document.getElementById('routing-preview-btn').addEventListener('click', () => {
+      previewRoutingSection().catch((e) => setError(e.message));
+    });
+
+    document.getElementById('refresh-now').addEventListener('click', refresh);
+    document.getElementById('maint-on').addEventListener('click', () => setMaintenance(true).catch((e) => setError(e.message)));
+    document.getElementById('maint-off').addEventListener('click', () => setMaintenance(false).catch((e) => setError(e.message)));
+    document.getElementById('drain-queue').addEventListener('click', () => drainQueue().catch((e) => setError(e.message)));
+
+    document.getElementById('log-refresh').addEventListener('click', () => handleLogLoad().catch((e) => setError(e.message)));
+    document.getElementById('log-service').addEventListener('change', () => handleLogLoad().catch((e) => setError(e.message)));
+    document.getElementById('log-follow').addEventListener('change', () => handleLogLoad().catch((e) => setError(e.message)));
+    document.getElementById('audit-apply').addEventListener('click', () => refreshAudit(100).catch((e) => setError(e.message)));
+    document.getElementById('audit-export').addEventListener('click', exportAuditCsv);
+    document.getElementById('goto-maintenance').addEventListener('click', () => navigateToSection('maintenance'));
+
+    document.querySelectorAll('.rail-btn, .bottom-nav-btn').forEach((btn) => {
+      btn.addEventListener('click', () => navigateToSection(btn.dataset.section));
+    });
+
+    document.getElementById('goto-audit').addEventListener('click', () => navigateToSection('audit'));
+
+    refresh();
+    refreshLogServices();
+    setInterval(refresh, 30000);
+  </script>
+</body>
+</html>

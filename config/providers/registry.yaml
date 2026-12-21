@@ -1,0 +1,245 @@
+# Unified provider registry — control plane source of truth (Phase 3)
+#
+# Replaces legacy config/cloud-providers.yaml (removed).
+# Platform two-slot routing defaults live in config/models/routing.yaml → task_routing.sync.
+# Model registry, GPU mutex, and vLLM tuning live under config/models/*.yaml.
+
+version: "2026-06-28"
+
+providers:
+  local_llm:
+    tier: local
+    display_name: Local LLM (on-prem)
+    worker_service: llm-service
+    capabilities:
+      - text_rewrite
+      - text_summarize
+      - text_generate
+      - text_translate
+      - chat_completions
+      - content_enrich
+
+  local_vlm:
+    tier: local
+    display_name: Local VLM (on-prem)
+    worker_service: vlm-service
+    capabilities:
+      - labels
+      - moderation
+
+  local_face:
+    tier: local
+    display_name: Local Face (on-prem)
+    worker_service: face-service
+    capabilities:
+      - faces
+
+  local_ocr:
+    tier: local
+    display_name: Local OCR (on-prem)
+    worker_service: ocr-service
+    capabilities:
+      - text
+
+  local_transform:
+    tier: local
+    display_name: Local Transform (on-prem)
+    worker_service: transform-service
+    capabilities:
+      - transform
+
+  local_video:
+    tier: local
+    display_name: Local Video (on-prem)
+    worker_service: video-service
+    capabilities:
+      - video.keyframe
+
+  local_image_gen:
+    tier: local
+    display_name: Local Image Gen (on-prem)
+    worker_service: image-gen-service
+    capabilities:
+      - image.generate
+
+  local_tts:
+    tier: local
+    display_name: Local TTS (on-prem)
+    worker_service: tts-service
+    default_model: espeak-ng
+    capabilities:
+      - tts
+      - voice.clone
+
+  openai:
+    tier: cloud
+    display_name: OpenAI
+    base_url: https://api.openai.com/v1
+    default_model: gpt-4.1
+    api_key_env: OPENAI_API_KEY
+    capabilities:
+      - text_rewrite
+      - text_summarize
+      - text_generate
+      - text_translate
+      - chat_completions
+      - content_enrich
+    models:
+      gpt-5.5:
+        use: [text_rewrite, text_generate, text_translate, chat_completions, content_enrich]
+      gpt-5.4-mini:
+        use: [text_summarize, text_translate]
+      gpt-5.4-nano:
+        use: [text_summarize]
+      gpt-4.1:
+        use: [text_rewrite, text_summarize, text_generate, text_translate, chat_completions, content_enrich]
+      gpt-4.1-mini:
+        use: [text_summarize, text_translate]
+      gpt-4.1-nano:
+        use: [text_summarize]
+      gpt-4o:
+        use: [text_rewrite, text_summarize, text_generate, text_translate, chat_completions, content_enrich]
+      gpt-4o-mini:
+        use: [text_summarize, text_translate]
+
+  anthropic:
+    tier: cloud
+    display_name: Anthropic
+    base_url: https://api.anthropic.com
+    default_model: claude-sonnet-4-6
+    api_key_env: ANTHROPIC_API_KEY
+    capabilities:
+      - text_rewrite
+      - text_summarize
+      - text_generate
+      - text_translate
+      - chat_completions
+      - content_enrich
+    models:
+      claude-opus-4-8:
+        use: [text_rewrite, text_generate, text_translate, chat_completions, content_enrich]
+      claude-opus-4-7:
+        use: [text_rewrite, text_generate, text_translate, chat_completions, content_enrich]
+      claude-opus-4-6:
+        use: [text_rewrite, text_generate, text_translate, chat_completions, content_enrich]
+      claude-sonnet-4-6:
+        use: [text_rewrite, text_summarize, text_generate, text_translate, chat_completions, content_enrich]
+      claude-haiku-4-5-20251001:
+        use: [text_summarize, text_translate, content_enrich]
+
+  google:
+    tier: cloud
+    display_name: Google Gemini
+    base_url: https://generativelanguage.googleapis.com
+    default_model: gemini-3.5-flash
+    api_key_env: GOOGLE_API_KEY
+    capabilities:
+      - text_rewrite
+      - text_summarize
+      - text_generate
+      - text_translate
+      - chat_completions
+      - content_enrich
+      - labels
+      - moderation
+    models:
+      gemini-3.1-pro-preview:
+        use: [text_rewrite, text_generate, text_translate, chat_completions, content_enrich]
+      gemini-3.5-flash:
+        use: [text_rewrite, text_summarize, text_generate, text_translate, chat_completions, content_enrich, labels, moderation]
+      gemini-3.1-flash-lite:
+        use: [text_summarize, text_translate]
+      gemini-2.5-pro:
+        use: [text_rewrite, text_generate, text_translate, chat_completions, content_enrich]
+      gemini-2.5-flash:
+        use: [text_rewrite, text_summarize, text_generate, text_translate, chat_completions, content_enrich]
+
+  deepseek:
+    tier: cloud
+    display_name: DeepSeek
+    base_url: https://api.deepseek.com
+    default_model: deepseek-v4-flash
+    api_key_env: DEEPSEEK_API_KEY
+    capabilities:
+      - text_rewrite
+      - text_summarize
+      - text_generate
+      - text_translate
+      - chat_completions
+      - content_enrich
+    models:
+      deepseek-v4-pro:
+        use: [text_rewrite, text_generate, text_translate, chat_completions, content_enrich]
+      deepseek-v4-flash:
+        use: [text_rewrite, text_summarize, text_generate, text_translate, chat_completions, content_enrich]
+
+  zai:
+    tier: cloud
+    display_name: Z.ai (GLM)
+    base_url: https://api.z.ai/api/paas/v4
+    default_model: glm-5.2
+    api_key_env: ZAI_API_KEY
+    capabilities:
+      - text_rewrite
+      - text_summarize
+      - text_generate
+      - text_translate
+      - chat_completions
+      - content_enrich
+    models:
+      glm-5.2:
+        use: [text_rewrite, text_generate, text_translate, chat_completions, content_enrich]
+      glm-4.6:
+        use: [text_rewrite, text_summarize, text_generate, text_translate, chat_completions, content_enrich]
+      glm-4.5-air:
+        use: [text_summarize, text_translate]
+
+  meta:
+    tier: cloud
+    display_name: Meta Llama
+    base_url: https://api.llama.com/v1
+    default_model: Llama-4-Scout-17B-16E-Instruct-FP8
+    api_key_env: META_API_KEY
+    capabilities:
+      - text_rewrite
+      - text_summarize
+      - text_generate
+      - text_translate
+      - chat_completions
+      - content_enrich
+    models:
+      Llama-4-Maverick-17B-128E-Instruct-FP8:
+        use: [text_rewrite, text_generate, text_translate, chat_completions, content_enrich]
+      Llama-4-Scout-17B-16E-Instruct-FP8:
+        use: [text_rewrite, text_summarize, text_generate, text_translate, chat_completions, content_enrich]
+
+  moonshot:
+    tier: cloud
+    display_name: Moonshot (Kimi)
+    base_url: https://api.moonshot.ai/v1
+    default_model: kimi-k2.6
+    api_key_env: MOONSHOT_API_KEY
+    capabilities:
+      - text_rewrite
+      - text_summarize
+      - text_generate
+      - text_translate
+      - chat_completions
+      - content_enrich
+    models:
+      kimi-k2.6:
+        use: [text_rewrite, text_summarize, text_generate, text_translate, chat_completions, content_enrich]
+
+# Async job_type → provider(s); composite jobs handled in dispatch code
+job_routing:
+  vision.analyze: vision_pipeline
+  recognize:
+    local_vlm: labels
+    local_face: faces
+    local_ocr: text
+  transform: local_transform
+  video.keyframe:
+    local_video: keyframe
+    local_vlm: labels
+  image.generate: local_image_gen
+  voice.clone: local_tts

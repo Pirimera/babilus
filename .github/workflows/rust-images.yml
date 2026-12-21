@@ -1,0 +1,35 @@
+name: Rust image checks
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  native-images:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      GATEWAY: babilus-rust-gateway:check-${{ github.sha }}
+      CONSUMER: babilus-rust-consumer:check-${{ github.sha }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build both service images without publishing
+        run: python3 -m tools.ci.native_images --rust-smoke
+      - name: Verify service startup on an internal Docker network
+        run: bash tools/ci/check-images.sh "$GATEWAY" "$CONSUMER"
+      - name: Scan locked dependencies and both runtime images
+        run: bash tools/ci/scan-images.sh rust "$GATEWAY" "$CONSUMER"

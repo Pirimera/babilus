@@ -1,0 +1,22 @@
+[Unit]
+Description=Cloudflare Tunnel for Babilus API
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=notify
+ExecStart=/usr/local/bin/cloudflared --config /opt/brain/cloudflared/config.yml tunnel run
+Restart=on-failure
+RestartSec=10
+User=root
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+
+# Security
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/brain/cloudflared
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

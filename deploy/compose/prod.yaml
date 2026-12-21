@@ -1,0 +1,106 @@
+name: deploy
+# Production compose — GHCR images only (no source on device)
+# Use tools/release/production-stack-up.sh with the verified release.env artifact.
+
+x-healthcheck-defaults: &healthcheck-defaults
+  interval: 15s
+  timeout: 5s
+  retries: 5
+  start_period: 20s
+
+x-image-limits: &image-limits
+  MAX_DOWNLOAD_BYTES: "${MAX_DOWNLOAD_BYTES:-268435456}"
+  MAX_IMAGE_BYTES: "${MAX_IMAGE_BYTES:-16777216}"
+  MAX_IMAGE_PIXELS: "${MAX_IMAGE_PIXELS:-25000000}"
+
+x-inference-limits: &inference-limits
+  <<: *image-limits
+  IMAGE_INFERENCE_CONCURRENCY: "${IMAGE_INFERENCE_CONCURRENCY:-2}"
+  IMAGE_INFERENCE_TIMEOUT_SECONDS: "${IMAGE_INFERENCE_TIMEOUT_SECONDS:-120}"
+
+x-media-process-limits: &media-process-limits
+  <<: *image-limits
+  MAX_MEDIA_REDIRECTS: "${MAX_MEDIA_REDIRECTS:-5}"
+  MEDIA_DOWNLOAD_CONCURRENCY: "${MEDIA_DOWNLOAD_CONCURRENCY:-2}"
+  WORKER_PROCESS_CONCURRENCY: "${WORKER_PROCESS_CONCURRENCY:-2}"
+  SSRF_ALLOWED_HOSTS: "${SSRF_ALLOWED_HOSTS:-}"
+
+x-worker-security: &worker-security
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  redis:
+    extends: {file: control.yaml, service: redis}
+  postgres:
+    extends: {file: control.yaml, service: postgres}
+  gateway:
+    extends: {file: control.yaml, service: gateway}
+  job-consumer:
+    extends: {file: control.yaml, service: job-consumer}
+  ops-console:
+    extends: {file: console.yaml, service: ops-console}
+
+  face-service:
+    <<: *worker-security
+    image: ${FACE_IMAGE:?FACE_IMAGE required}
+    restart: unless-stopped
+    profiles: [core]
+    environment:
+      <<: *inference-limits
+      FACE_MOCK: "${FACE_MOCK:-false}"
+      FACE_DATA_DIR: /data/face
+    volumes:
+      - ${FACE_DATA_DIR:-../../data/face}:/data/face:ro
+    networks: [internal]
+    healthcheck:
+      <<: *healthcheck-defaults
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8030/health')"]
+
+  ocr-service:
+    <<: *worker-security
+    image: ${OCR_IMAGE:?OCR_IMAGE required}
+    restart: unless-stopped
+    profiles: [core]
+    environment:
+      <<: *inference-limits
+      OCR_MOCK: "${OCR_MOCK:-false}"
+    networks: [internal]
+    healthcheck:
+      <<: *healthcheck-defaults
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8040/health')"]
+
+  transform-service:
+    <<: *worker-security
+    image: ${TRANSFORM_IMAGE:?TRANSFORM_IMAGE required}
+    restart: unless-stopped
+    profiles: [core]
+    environment:
+      <<: *media-process-limits
+      TRANSFORM_MOCK: "${TRANSFORM_MOCK:-false}"
+    networks: [internal]
+    healthcheck:
+      <<: *healthcheck-defaults
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"]
+
+  video-service:
+    <<: *worker-security
+    image: ${VIDEO_IMAGE:?VIDEO_IMAGE required}
+    restart: unless-stopped
+    profiles: [core]
+    environment:
+      <<: *media-process-limits
+      VIDEO_MOCK: "${VIDEO_MOCK:-false}"
+    networks: [internal]
+    healthcheck:
+      <<: *healthcheck-defaults
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8070/health')"]
+
+networks:
+  internal:
+    driver: bridge
+
+volumes:
+  postgres_data:

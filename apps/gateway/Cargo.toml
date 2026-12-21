@@ -1,0 +1,12 @@
+[package]
+name = "brain-gateway"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+publish = false
+
+[dependencies]
+brain-runtime = { path = "../../packages/brain-runtime" }
+tokio.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true

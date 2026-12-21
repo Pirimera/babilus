@@ -1,0 +1,14 @@
+# Only the verified, site-owned model store is visible at OLLAMA_MODELS.
+services:
+  ollama:
+    environment:
+      OLLAMA_MODELS: /models
+      OLLAMA_NOPRUNE: "true"
+      OLLAMA_NO_CLOUD: "true"
+    volumes:
+      - type: bind
+        source: ${BRAIN_OFFLINE_MODELS:?Expected a verified model store}
+        target: /models
+        read_only: true
+        bind:
+          create_host_path: false

@@ -1,0 +1,18 @@
+# Cloudflare Tunnel — copy to /opt/brain/cloudflared/config.yml
+# Requires: cloudflared login + tunnel create brain
+
+tunnel: <TUNNEL_ID>
+credentials-file: /opt/brain/cloudflared/credentials.json
+
+ingress:
+  # Never expose Prometheus metrics or interactive API docs on the public hostname.
+  - hostname: babilus-api.example.com
+    path: ^/(metrics|docs|redoc|openapi\.json)($|/)
+    service: http_status:404
+  # Consumer + admin API. /v1/admin stays reachable because consumers
+  # sync tenant policy through the tunnel with the platform admin key.
+  # For defense in depth, put a Cloudflare Access service-token policy on
+  # /v1/admin/* in the Zero Trust dashboard (see README).
+  - hostname: babilus-api.example.com
+    service: http://127.0.0.1:3080
+  - service: http_status:404

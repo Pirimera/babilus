@@ -1,0 +1,28 @@
+// Tailscale ACL — Babilus device
+// Apply in Tailscale admin console → Access Controls
+// Docs: https://tailscale.com/kb/1018/acls
+
+{
+  "tagOwners": {
+    "tag:brain-device": ["autogroup:admin"],
+    "tag:brain-admin":   ["autogroup:admin"]
+  },
+
+  "acls": [
+    // Admins → device SSH + ops console
+    {
+      "action": "accept",
+      "src":    ["tag:brain-admin"],
+      "dst":    ["tag:brain-device:22", "tag:brain-device:3090"]
+    }
+  ],
+
+  "ssh": [
+    {
+      "action": "check",
+      "src":    ["tag:brain-admin"],
+      "dst":    ["tag:brain-device"],
+      "users":  ["autogroup:nonroot", "brain"]
+    }
+  ]
+}

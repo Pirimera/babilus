@@ -1,0 +1,65 @@
+[
+  {
+    "name": "tr",
+    "body": "{\"delivery_id\":\"c6daced5-3f8f-428c-8a01-41615e46b57b\",\"job_id\":\"job-2\",\"job_type\":\"content.enrich\",\"metrics\":{\"duration_ms\":100},\"processing\":{\"ok\":true,\"priority\":-17,\"sayı\":1.5,\"text\":\"İstanbul, ışık ✅\"},\"run_id\":\"e6dcc715-c4ce-42fe-b673-8d62e09310d3\",\"status\":\"completed\",\"tenant_id\":\"tenant-b\"}",
+    "secret": "synthetic-callback-key",
+    "timestamp": "1700000001",
+    "signature": "d6fe17f87efb1021abb3b1fb11075600207825fdc63a4a384764c2104d11871d",
+    "now": 1700000001,
+    "valid": true
+  },
+  {
+    "name": "ar",
+    "body": "{\"delivery_id\":\"c6daced5-3f8f-428c-8a01-41615e46b57b\",\"job_id\":\"job-2\",\"job_type\":\"content.enrich\",\"metrics\":{\"duration_ms\":100},\"processing\":{\"ok\":true,\"priority\":-17,\"sayı\":1.5,\"text\":\"مرحبا بالعالم\"},\"run_id\":\"e6dcc715-c4ce-42fe-b673-8d62e09310d3\",\"status\":\"completed\",\"tenant_id\":\"tenant-b\"}",
+    "secret": "synthetic-callback-key",
+    "timestamp": "1700000001",
+    "signature": "549525f07470ce2fab491b3c233e523b392ef8ca94423b8956b0e6890db4ffbb",
+    "now": 1700000001,
+    "valid": true
+  },
+  {
+    "name": "en",
+    "body": "{\"delivery_id\":\"c6daced5-3f8f-428c-8a01-41615e46b57b\",\"job_id\":\"job-2\",\"job_type\":\"content.enrich\",\"metrics\":{\"duration_ms\":100},\"processing\":{\"ok\":true,\"priority\":-17,\"sayı\":1.5,\"text\":\"Sample \\\"quote\\\"\"},\"run_id\":\"e6dcc715-c4ce-42fe-b673-8d62e09310d3\",\"status\":\"completed\",\"tenant_id\":\"tenant-b\"}",
+    "secret": "synthetic-callback-key",
+    "timestamp": "1700000001",
+    "signature": "2f9c8ec8a0742be22fb3029d22d6f39d8b0edbe708a496d5ed76cd2c4592f82a",
+    "now": 1700000001,
+    "valid": true
+  },
+  {
+    "name": "new timestamp",
+    "body": "{\"delivery_id\":\"c6daced5-3f8f-428c-8a01-41615e46b57b\",\"job_id\":\"job-2\",\"job_type\":\"content.enrich\",\"metrics\":{\"duration_ms\":100},\"processing\":{\"ok\":true,\"priority\":-17,\"sayı\":1.5,\"text\":\"Sample \\\"quote\\\"\"},\"run_id\":\"e6dcc715-c4ce-42fe-b673-8d62e09310d3\",\"status\":\"completed\",\"tenant_id\":\"tenant-b\"}",
+    "secret": "synthetic-callback-key",
+    "timestamp": "1700000021",
+    "signature": "a6af4c485b3965bdde04f89b502f1ac1fa8505cde8f03af035b40b9943a07cc3",
+    "now": 1700000001,
+    "valid": true
+  },
+  {
+    "name": "expired",
+    "body": "{\"delivery_id\":\"c6daced5-3f8f-428c-8a01-41615e46b57b\",\"job_id\":\"job-2\",\"job_type\":\"content.enrich\",\"metrics\":{\"duration_ms\":100},\"processing\":{\"ok\":true,\"priority\":-17,\"sayı\":1.5,\"text\":\"Sample \\\"quote\\\"\"},\"run_id\":\"e6dcc715-c4ce-42fe-b673-8d62e09310d3\",\"status\":\"completed\",\"tenant_id\":\"tenant-b\"}",
+    "secret": "synthetic-callback-key",
+    "timestamp": "1699999700",
+    "signature": "5f719ab2c635845f2fd34170b649d0a10b9145c6b91f0c0f9a633c1cf5a4121e",
+    "now": 1700000001,
+    "valid": false
+  },
+  {
+    "name": "invalid signature",
+    "body": "{\"delivery_id\":\"c6daced5-3f8f-428c-8a01-41615e46b57b\",\"job_id\":\"job-2\",\"job_type\":\"content.enrich\",\"metrics\":{\"duration_ms\":100},\"processing\":{\"ok\":true,\"priority\":-17,\"sayı\":1.5,\"text\":\"Sample \\\"quote\\\"\"},\"run_id\":\"e6dcc715-c4ce-42fe-b673-8d62e09310d3\",\"status\":\"completed\",\"tenant_id\":\"tenant-b\"}",
+    "secret": "synthetic-callback-key",
+    "timestamp": "1700000001",
+    "signature": "0000000000000000000000000000000000000000000000000000000000000000",
+    "now": 1700000001,
+    "valid": false
+  },
+  {
+    "name": "changed field order",
+    "body": "{\"tenant_id\":\"tenant-b\",\"job_id\":\"job-2\",\"status\":\"completed\",\"job_type\":\"content.enrich\",\"delivery_id\":\"c6daced5-3f8f-428c-8a01-41615e46b57b\",\"run_id\":\"e6dcc715-c4ce-42fe-b673-8d62e09310d3\",\"processing\":{\"say\\u0131\":1.5,\"ok\":true,\"priority\":-17,\"text\":\"Sample \\\"quote\\\"\"},\"metrics\":{\"duration_ms\":100}}",
+    "secret": "synthetic-callback-key",
+    "timestamp": "1700000001",
+    "signature": "2f9c8ec8a0742be22fb3029d22d6f39d8b0edbe708a496d5ed76cd2c4592f82a",
+    "now": 1700000001,
+    "valid": false
+  }
+]

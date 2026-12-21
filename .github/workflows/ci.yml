@@ -1,0 +1,293 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        required: true
+      reuse:
+        type: string
+        default: '{}'
+      control_tested:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Replace obsolete PR checks. Every main push covers its own before..HEAD range.
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  distribution:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Prepare verified audit tools
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz -o deny.tar.gz
+          echo 'f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c  deny.tar.gz' | sha256sum -c -
+          tar xzf deny.tar.gz --strip-components=1 cargo-deny-0.22.3-x86_64-unknown-linux-musl/cargo-deny
+          curl -fsSL --retry 3 https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o scan.tar.gz
+          echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  scan.tar.gz' | sha256sum -c -
+          tar xzf scan.tar.gz gitleaks
+      - name: Scan history and check source licensing and dependencies
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.1
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/gitleaks" git --redact=100 --no-banner --log-opts=--all .
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          python3 -I tests/distribution.py
+          "$RUNNER_TEMP/cargo-deny" --locked check advisories licenses sources
+
+  scope:
+    runs-on: ubuntu-24.04
+    outputs:
+      code: ${{ steps.plan.outputs.code }}
+      gateway: ${{ steps.plan.outputs.gateway }}
+      tests: ${{ steps.plan.outputs.tests }}
+      native: ${{ steps.plan.outputs.native }}
+      fresh: ${{ steps.plan.outputs.fresh }}
+      rust_images: ${{ steps.plan.outputs.rust_images }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Select tests and affected images
+        id: plan
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          REUSE: ${{ inputs.reuse || '{}' }}
+          MODE: ${{ inputs.release && 'release' || github.event_name == 'pull_request' && 'pr' || 'push' }}
+        run: |
+          python tools/dev/sync-python.py training
+          apps/training/.venv/bin/python -m tools.ci.scope "$MODE" --base "$BASE" --reuse "$REUSE" >> "$GITHUB_OUTPUT"
+      - name: Review committed source and synthetic examples
+        run: apps/training/.venv/bin/python -I tools/release/public_inventory.py --check
+
+      - name: Check documentation and contributor guide links
+        if: steps.plan.outputs.code == 'false'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          git diff --check "$BASE" HEAD
+          apps/training/.venv/bin/python -m unittest tools.ci.test_agent_guidance
+
+  lint-test:
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      COMPOSE_FILE: tools/ci/stores/compose.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check config legacy cleanup
+        run: bash ./tools/ci/check-config-legacy.sh
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Install locked tools and validate config
+        run: bash ./tools/ci/validate-config.sh
+
+      - name: Ruff
+        run: >-
+          tools/.venv/bin/ruff check tools/database tools/dev/demo.py tools/lib/config_write.py
+          tools/dev/sync-python.py tools/lib/test_python_sync.py tools/dev/migrate-prompt-catalog.py
+          deploy/install/init-job-keys.py tools/lib/release.py tools/lib/test_release.py
+          tools/lib/deployment.py tools/lib/test_deployment.py
+          tools/lib/offline.py tools/lib/image_archive.py tools/lib/gpu_qualification.py
+          tools/release/build_bundle.py tools/release/public_inventory.py tests/distribution.py deploy/install/portable.py deploy/install/babilusctl.py tools/lib/rollout.py
+          tools/ci tools/diagnostics/release_inventory.py tools/lib/test_release_inventory.py
+          packages/brain-shared workers/tests apps/training
+
+      - name: Mypy
+        run: |
+          tools/.venv/bin/mypy --strict packages/brain-shared/src
+          tools/.venv/bin/mypy --strict --explicit-package-bases \
+            tools/ci/{python_images,scope,native_images,image_index,release_plan}.py tools/ci/test_*.py tools/ci/run_image_tests.py \
+            tools/diagnostics/release_inventory.py tools/lib/test_release_inventory.py \
+            tools/lib/deployment.py tools/lib/test_deployment.py \
+            tools/lib/offline.py tools/lib/image_archive.py tools/lib/gpu_qualification.py \
+            tools/release/build_bundle.py tools/release/public_inventory.py tests/distribution.py deploy/install/portable.py deploy/install/babilusctl.py tools/lib/rollout.py \
+            tools/lib/release.py tools/lib/test_release.py
+
+      - name: Audit locked tools
+        run: tools/.venv/bin/pip-audit
+
+      - name: Check disposable store recipes
+        if: needs.scope.outputs.gateway == 'true' && (inputs.release || github.event_name == 'pull_request')
+        run: |
+          trap 'docker compose down --volumes' EXIT
+          docker compose build --no-cache
+          bash tools/ci/scan-images.sh stores
+          if [[ "${{ inputs.release }}" == true ]]; then bash tools/ci/scan-images.sh cargo; fi
+          docker compose up --pull never --no-build --wait --wait-timeout 90
+
+  python-tests:
+    needs: scope
+    if: needs.scope.outputs.tests != ''
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.scope.outputs.tests) }}
+    env:
+      PROJECT: ${{ matrix.project }}
+      ROLE: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-${{ runner.arch }}-py311-${{ matrix.name }}-${{ hashFiles('uv.lock', 'pyproject.toml', 'tools/dev/sync-python.py', 'packages/brain-shared/**') }}
+      - name: Verify wheels, source and dependencies
+        run: |
+          python tools/dev/sync-python.py "$PROJECT" --dev
+          python tools/dev/sync-python.py "$PROJECT" --check-wheel
+          "$PROJECT/.venv/bin/ruff" check "$PROJECT"
+          "$PROJECT/.venv/bin/pip-audit"
+      - name: Run source tests on push
+        if: github.event_name == 'push' && !inputs.release
+        env:
+          PACKAGES: ${{ matrix.packages }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$PACKAGES" ]]; then
+            read -ra packages <<< "$PACKAGES"
+            for package in "${packages[@]}"; do
+              [[ "$package" =~ ^[a-z0-9][a-z0-9.+-]*$ ]]
+            done
+            sudo apt-get update
+            sudo apt-get install --yes --no-install-recommends "${packages[@]}"
+          fi
+          PYTHONPATH="$PWD/$PROJECT:$PWD/apps" "$PROJECT/.venv/bin/python" -P tools/ci/run_image_tests.py "$ROLE"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: inputs.release || github.event_name == 'pull_request'
+      - name: Check runtime and run tests inside a clean Python image
+        if: inputs.release || github.event_name == 'pull_request'
+        run: '"$PROJECT/.venv/bin/python" tools/ci/python_images.py "$ROLE"'
+
+  control-plane:
+    needs: scope
+    if: needs.scope.outputs.gateway == 'true' && !(inputs.release && inputs.control_tested)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PG_BIN: /usr/lib/postgresql/16/bin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: cargo-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+      - name: Prepare local database tools and Rust
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-16 redis-server
+          rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
+          rustup override set 1.100.1
+      - name: Prepare isolated test tools
+        run: python tools/dev/sync-python.py tools --dev
+      - name: Check Rust services on fresh and upgraded databases
+        run: bash tests/verify.sh
+      - name: Check Compose environments with both Rust binaries
+        run: tools/.venv/bin/python -m tools.ci.check_control_plane
+
+  rust-images:
+    needs: [scope, control-plane]
+    if: needs.scope.outputs.rust_images == 'true'
+    uses: ./.github/workflows/rust-images.yml
+
+  build-images:
+    name: native (${{ matrix.arch }}, ${{ matrix.group }})
+    needs: [scope, lint-test, python-tests]
+    if: >-
+      !cancelled() && needs.scope.result == 'success' && needs.lint-test.result == 'success' &&
+      needs.scope.outputs.native != '' &&
+      (needs.python-tests.result == 'success' || needs.scope.outputs.tests == '')
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.scope.outputs.native) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build native OCI layouts
+        env:
+          ARCH: ${{ matrix.arch }}
+          RECIPES: ${{ matrix.recipes }}
+        run: python3 -m tools.ci.native_images
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-oci-${{ matrix.arch }}-${{ matrix.group }}
+          path: ${{ runner.temp }}/native/
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  scan-images:
+    needs: [scope, build-images]
+    if: ${{ !cancelled() && needs.build-images.result == 'success' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: native-oci-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/native
+      - name: Assemble exact native manifests and scan both platforms
+        env:
+          FRESH: ${{ needs.scope.outputs.fresh }}
+        run: |
+          set -euo pipefail
+          read -ra roles <<< "$FRESH"
+          python3 -m tools.ci.image_index "$RUNNER_TEMP/native" "$RUNNER_TEMP/checked" "${roles[@]}"
+          bash tools/ci/scan-images.sh batch "$RUNNER_TEMP/checked"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.release
+        with:
+          name: checked-native
+          path: ${{ runner.temp }}/checked/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error

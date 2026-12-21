@@ -1,0 +1,40 @@
+[package]
+name = "brain-runtime"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+publish = false
+
+[lib]
+name = "brain_runtime"
+
+[dependencies]
+libc = "0.2"
+brain-core = { path = "../brain-core" }
+brain-jobs = { path = "../brain-jobs" }
+async-stream.workspace = true
+axum.workspace = true
+deadpool-postgres.workspace = true
+futures-util.workspace = true
+redis.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tokio-postgres.workspace = true
+tokio-util.workspace = true
+uuid.workspace = true
+http-body.workspace = true
+base64.workspace = true
+image.workspace = true
+zenavif-parse.workspace = true
+tiff.workspace = true
+time.workspace = true
+csv.workspace = true
+subtle.workspace = true
+yaml_serde.workspace = true
+
+[build-dependencies]
+sha2.workspace = true
+yaml_serde.workspace = true
