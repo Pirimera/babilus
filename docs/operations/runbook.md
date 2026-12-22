@@ -345,6 +345,12 @@ answers it with another model. Routing accepts the ID after it is added to
 `models/registry.yaml`. After a restart of the service or device, start the model again
 from the console. Until then its tasks use their fallback.
 
+`LLM_ENGINE` selects the engine for all other text models. `ollama` is the default.
+`vllm` is strict: if the server is unavailable, the request fails in the worker and the
+gateway tries the next permitted route. The worker never substitutes Ollama. `auto` uses
+vLLM when its `/v1/models` list contains the requested model and Ollama otherwise. To undo a switch to `vllm`,
+set `LLM_ENGINE=ollama` and recreate `llm-service`.
+
 To stop, press **stop** in the console. To remove the service, run the same compose
 command with `down`. Downloaded models stay in the `vllm_data` volume.
 

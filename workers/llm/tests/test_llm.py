@@ -99,12 +99,101 @@ def test_worker_sends_only_the_selected_model(
         assert body["output"] == "answer"
 
 
-@pytest.mark.parametrize("stall", ["/health", "/v1/chat/completions"])
+@pytest.mark.parametrize("outage", ["refused", "unavailable"])
+@pytest.mark.parametrize("mode", ["vllm", "auto"])
+def test_only_auto_mode_replaces_an_unavailable_vllm_server(
+    mode: str, outage: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(main, "MOCK", False)
+    monkeypatch.setenv("LLM_ENGINE", mode)
+    calls: list[str] = []
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        if request.url.path == "/api/generate":
+            if json.loads(request.content)["stream"]:
+                return httpx.Response(
+                    200, json={"response": "local", "done": True, "done_reason": "stop"}
+                )
+            return httpx.Response(200, json={"response": "local"})
+        if outage == "refused":
+            raise httpx.ConnectError("refused", request=request)
+        return httpx.Response(503)
+
+    async_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **kwargs: async_client(transport=httpx.MockTransport(serve), **kwargs),
+    )
+    body = {"input": "test", "model": "registered-id", "ollama_model": "registered:7b"}
+    with TestClient(app) as worker:
+        buffered = worker.post("/infer", json=body).json()
+        streamed = worker.post("/infer/stream", json=body)
+    frames = [json.loads(line) for line in streamed.content.splitlines()]
+    if mode == "vllm":
+        assert buffered["status"] == "failed"
+        assert frames == [{"error": "INFERENCE_FAILED"}]
+        assert calls == ["/v1/chat/completions"] * 2
+    else:
+        assert buffered["output"] == "local"
+        assert frames[0] == {"content": "local"}
+        assert frames[-1]["done"] is True
+        assert calls == ["/v1/models", "/api/generate"] * 2
+
+
+@pytest.mark.parametrize(
+    ("listing", "engine"),
+    [
+        ({"data": [{"id": "other"}, {"id": "registered-id"}]}, "vllm"),
+        # A healthy server with another model must not receive this request.
+        ({"data": [{"id": "lab/other"}]}, "ollama"),
+        ({"data": []}, "ollama"),
+        ({"data": None}, "ollama"),
+        ({"data": ["registered-id"]}, "ollama"),
+        ([], "ollama"),
+        ("not json", "ollama"),
+    ],
+)
+def test_auto_mode_uses_vllm_only_for_a_model_it_serves(
+    listing: object, engine: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(main, "MOCK", False)
+    monkeypatch.setenv("LLM_ENGINE", "auto")
+    calls: list[str] = []
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        if request.url.path == "/v1/models":
+            if isinstance(listing, str):
+                return httpx.Response(200, text=listing)
+            return httpx.Response(200, json=listing)
+        if request.url.path == "/api/generate":
+            return httpx.Response(200, json={"response": "answer"})
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": "answer"}}]}
+        )
+
+    async_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **kwargs: async_client(transport=httpx.MockTransport(serve), **kwargs),
+    )
+    body = {"input": "test", "model": "registered-id", "ollama_model": "registered:7b"}
+    with TestClient(app) as worker:
+        response = worker.post("/infer", json=body).json()
+    assert (response["output"], response["engine"]) == ("answer", engine)
+    endpoint = "/v1/chat/completions" if engine == "vllm" else "/api/generate"
+    assert calls == ["/v1/models", endpoint]
+
+
+@pytest.mark.parametrize("stall", ["/v1/models", "/v1/chat/completions"])
 def test_buffered_inference_budget_includes_engine_probe(
     stall: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(main, "MOCK", False)
-    monkeypatch.setenv("LLM_ENGINE", "vllm")
+    monkeypatch.setenv("LLM_ENGINE", "auto")
     cancelled = []
 
     async def serve(request: httpx.Request) -> httpx.Response:
@@ -113,7 +202,7 @@ def test_buffered_inference_budget_includes_engine_probe(
                 await asyncio.Future()
             finally:
                 cancelled.append(request.url.path)
-        return httpx.Response(200)
+        return httpx.Response(200, json={"data": [{"id": "m"}]})
 
     async def run() -> None:
         async with httpx.AsyncClient(transport=httpx.MockTransport(serve)) as pool:
@@ -131,7 +220,7 @@ def test_buffered_inference_budget_includes_engine_probe(
     asyncio.run(asyncio.wait_for(run(), timeout=2))
 
 
-@pytest.mark.parametrize("stall", ["/health", "/v1/chat/completions"])
+@pytest.mark.parametrize("stall", ["/v1/models", "/v1/chat/completions"])
 def test_health_remains_responsive_during_concurrent_inference(
     stall: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -151,8 +240,8 @@ def test_health_remains_responsive_during_concurrent_inference(
                 if active == load:
                     all_waiting.set()
                 await release.wait()
-            if request.url.path == "/health":
-                return httpx.Response(200)
+            if request.url.path == "/v1/models":
+                return httpx.Response(200, json={"data": [{"id": "m"}]})
             return httpx.Response(
                 200, json={"choices": [{"message": {"content": "done"}}]}
             )

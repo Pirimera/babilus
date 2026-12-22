@@ -1,8 +1,9 @@
 """Run one vLLM model at a time for the gateway.
 
 This file is mounted into the official vLLM image. It downloads reviewed files,
-starts and stops the engine, and exposes only chat completions. The engine itself
-listens on loopback. Reachable from the internal network only.
+starts and stops the engine, and exposes only chat completions and the ID of the
+running model. The engine itself listens on loopback. Reachable from the internal
+network only.
 """
 
 from __future__ import annotations
@@ -527,6 +528,12 @@ def application(root: Path) -> Starlette:
         await engine.stop()
         return JSONResponse({"state": engine.state})
 
+    async def models(_: Request) -> Response:
+        # Answered here, not by the engine. A model that is still loading is absent.
+        running = [engine.repository] if engine.state == "running" else []
+        rows = [{"id": name, "object": "model"} for name in running]
+        return JSONResponse({"object": "list", "data": rows})
+
     async def chat(request: Request) -> Response:
         return await engine.chat(await document(request))
 
@@ -548,6 +555,7 @@ def application(root: Path) -> Starlette:
             Route("/install", install, methods=["POST"]),
             Route("/start", start, methods=["POST"]),
             Route("/stop", stop, methods=["POST"]),
+            Route("/v1/models", models),
             Route("/v1/chat/completions", chat, methods=["POST"]),
         ],
         exception_handlers={Refused: refused},

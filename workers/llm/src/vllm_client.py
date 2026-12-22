@@ -24,11 +24,17 @@ def owns(model: str | None) -> bool:
     return bool(model) and str(model).startswith(_PREFIX)
 
 
-async def reachable(client: httpx.AsyncClient) -> bool:
+async def serves(client: httpx.AsyncClient, model: str | None) -> bool:
+    """A healthy server can still hold a different model, so ask for this one."""
+    if not model:
+        return False
     try:
-        response = await client.get(f"{_BASE.removesuffix('/v1')}/health", timeout=5.0)
-        return response.status_code == 200
-    except httpx.HTTPError:
+        response = await client.get(f"{_BASE}/models", timeout=5.0)
+        if response.status_code != 200:
+            return False
+        rows = response.json()["data"]
+        return any(row["id"] == model for row in rows)
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
         return False
 
 

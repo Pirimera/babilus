@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 import os
 from typing import Protocol
 
@@ -10,8 +9,6 @@ import httpx
 
 from src import ollama_client, vllm_client
 from src.generation import Completion, Emit, Generation, Usage
-
-logger = logging.getLogger(__name__)
 
 
 class Engine(Protocol):
@@ -35,11 +32,10 @@ async def resolve_engine(client: httpx.AsyncClient, model: str | None) -> Engine
     if vllm_client.owns(model):
         return vllm_client
     mode = engine_mode()
-    if mode != "ollama":
-        if await vllm_client.reachable(client):
-            return vllm_client
-        if mode == "vllm":
-            logger.warning(
-                "LLM_ENGINE=vllm but vLLM server unreachable — falling back to Ollama"
-            )
+    # Strict: an unavailable server fails the request, so the gateway can try the
+    # next authorized route. Only auto may choose Ollama instead.
+    if mode == "vllm":
+        return vllm_client
+    if mode != "ollama" and await vllm_client.serves(client, model):
+        return vllm_client
     return ollama_client

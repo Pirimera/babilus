@@ -154,7 +154,13 @@ async def check(client, hub, models):
                     return view
                 await asyncio.sleep(0.1)
 
+    async def served():
+        response = await client.get("/v1/models")
+        assert response.status_code == 200
+        return [row["id"] for row in response.json()["data"]]
+
     view = await state("stopped", None)
+    assert await served() == []
     assert view["access_token"] is True and view["models"] == []
     assert 0 < view["free_memory_bytes"] < view["memory_bytes"]
     assert TOKEN not in json.dumps(view)
@@ -213,9 +219,11 @@ async def check(client, hub, models):
         await post("/start", {"repository": name, "memory_bytes": 1}, 202)
         await post("/start", {"repository": name, "memory_bytes": 1}, 409, "busy")
         await state("failed", error)
+        assert await served() == []
 
     await post("/start", {**access, "memory_bytes": 1}, 202)
     await state("running", None)
+    assert await served() == ["lab/good"]
     await post("/install", good, 409, "busy")
     reply = await post("/v1/chat/completions", chat, 200)
     assert reply.json()["choices"][0]["message"]["content"] == "OK"
@@ -229,13 +237,14 @@ async def check(client, hub, models):
         ({"messages": [{"role": "user", "content": "fail"}]}, 502, "engine_error"),
     ):
         await post("/v1/chat/completions", {**chat, **change}, status, error)
-    for path in ("/health", "/tokenize", "/sleep", "/v1/models", "/invocations"):
+    for path in ("/health", "/tokenize", "/sleep", "/invocations"):
         assert (await client.post(path)).status_code == 404
 
     exits = {**chat, "messages": [{"role": "user", "content": "exit"}]}
     await post("/v1/chat/completions", exits, 502, "engine_error")
     await asyncio.sleep(0.5)
     await state("failed", "engine_stopped")
+    assert await served() == []
     await post("/start", {**access, "memory_bytes": 1}, 202)
     await state("running", None)
     await post("/stop", {}, 200)
