@@ -7,28 +7,14 @@ from pathlib import Path
 
 import httpx
 from brain_shared.media import decode_image_base64, run_media_sync
-from brain_shared.ollama_base import OLLAMA_TIMEOUT, OLLAMA_URL
-from brain_shared.ollama_base import resolve_model as _resolve_model
+from brain_shared.ollama_base import OLLAMA_TIMEOUT, OLLAMA_URL, resolve_model
 from brain_shared.prompt_loader import resolve_vision_prompt
 from brain_shared.vision_schema import parse_vision_json
 from brain_shared.worker_json import decode_worker_document
 
 from src.label_utils import normalize_labels
 
-_MODEL_MAP = {
-    "qwen3-vl": "qwen3-vl:8b-instruct",
-    "qwen3-vl-8b": "qwen3-vl:8b-instruct",
-    "llava-next-34b": "llava:34b",
-}
-
-
-def resolve_model(requested: str | None) -> str:
-    return _resolve_model(
-        requested,
-        model_map=_MODEL_MAP,
-        fallback="qwen3-vl:8b-instruct",
-        env_names=("OLLAMA_VLM_MODEL", "OLLAMA_MODEL"),
-    )
+_MODEL_ENV = ("OLLAMA_VLM_MODEL", "OLLAMA_MODEL")
 
 
 def _model_request(tag: str, prompt: str, image_base64: str) -> bytes:
@@ -60,6 +46,7 @@ async def analyze(
     image_base64: str,
     locale: str = "tr",
     model: str | None = None,
+    ollama_model: str | None = None,
     instruction: str | None = None,
 ) -> dict[str, object]:
     if task not in ("labels", "moderation"):
@@ -71,7 +58,10 @@ async def analyze(
         else resolve_vision_prompt(task, locale, anchor=Path(__file__))
     )
     body = await run_media_sync(
-        _model_request, resolve_model(model), prompt, image_base64
+        _model_request,
+        resolve_model(ollama_model, model, env_names=_MODEL_ENV),
+        prompt,
+        image_base64,
     )
 
     async with httpx.AsyncClient(timeout=OLLAMA_TIMEOUT) as client:

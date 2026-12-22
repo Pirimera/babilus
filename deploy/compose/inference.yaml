@@ -1,7 +1,7 @@
 name: deploy
-# Inference overlay — Ollama default (stable). vLLM is a separate manual profile.
+# Inference overlay — Ollama default (stable). vLLM is a separate optional profile.
 # Normal stack:  --profile inference  (Ollama path, LLM_ENGINE=ollama|auto)
-# vLLM cutover:  tools/models/vllm-isolated-boot.sh  (never auto-start vllm with inference)
+# vLLM: deploy/compose/vllm.yaml  (never auto-start a vLLM model with inference)
 
 x-worker-security: &worker-security
   restart: unless-stopped

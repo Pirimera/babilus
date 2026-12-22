@@ -303,7 +303,7 @@ async fn attempt(
         return Err(());
     }
     let payload = json!({
-        "task":"chat_completions","model":route.model,"locale":"tr","input":"",
+        "task":"chat_completions","model":route.model,"ollama_model":route.ollama_model,"locale":"tr","input":"",
         "prompt":prompt,"options":options,"timeout_seconds":remaining.as_secs_f64(),
     });
     let path = if chat.stream {
@@ -436,7 +436,7 @@ impl Envelope {
                     } else {
                         usage["total_tokens"].as_i64().ok_or(())?
                     };
-                    stores.finish_attempt(self.target.tier(), self.target.circuit_id(), true).await?;
+                    stores.finish_attempt(self.target.tier(), &self.target.label(), true).await?;
                     stores.record_usage(&tenant, tokens).await.map_err(|_| ())
                 };
                 if matches!(timeout_at(deadline, finish).await, Ok(Ok(()))) {
@@ -504,7 +504,7 @@ async fn select(
         }
         match timeout_at(
             deadline,
-            app.stores.circuit_open(route.tier(), route.circuit_id()),
+            app.stores.circuit_open(route.tier(), &route.label()),
         )
         .await
         {
@@ -540,7 +540,7 @@ async fn select(
                     timeout_at(
                         deadline,
                         app.stores
-                            .finish_attempt(route.tier(), route.circuit_id(), true),
+                            .finish_attempt(route.tier(), &route.label(), true),
                     )
                     .await
                     .map_err(|_| Error::backend())?

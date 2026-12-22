@@ -30,7 +30,10 @@ def engine_mode() -> str:
     return os.environ.get("LLM_ENGINE", "ollama").strip().lower()
 
 
-async def resolve_engine(client: httpx.AsyncClient) -> Engine:
+async def resolve_engine(client: httpx.AsyncClient, model: str | None) -> Engine:
+    # This model exists on the vLLM server only. Never answer with another one.
+    if vllm_client.owns(model):
+        return vllm_client
     mode = engine_mode()
     if mode != "ollama":
         if await vllm_client.reachable(client):

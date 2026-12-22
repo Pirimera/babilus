@@ -180,8 +180,9 @@ async def run(role, service, keys, port, receiver, fixture, requests, device):
                     HIDDEN,
                 ):
                     assert marker.encode() not in raw
-                assert set(body) == {"model", "messages", "max_tokens"}
-                assert body["model"] == MODEL and body["max_tokens"] == 1500
+                budget = "max_completion_tokens"
+                assert set(body) == {"model", "messages", budget}
+                assert body["model"] == MODEL and body[budget] == 1500
                 system, user = body["messages"]
                 assert system["role"] == "system" and user["role"] == "user"
                 assert user["content"].endswith(text)

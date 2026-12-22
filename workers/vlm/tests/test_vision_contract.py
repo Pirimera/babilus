@@ -114,7 +114,12 @@ def test_malformed_model_reply_returns_static_worker_failure(
     with patch.object(httpx.AsyncClient, "post", AsyncMock(return_value=response)):
         result = TestClient(main.app).post(
             "/infer",
-            json={"task": task, "image_base64": image_base64, "instruction": "Inspect"},
+            json={
+                "task": task,
+                "model": "m",
+                "image_base64": image_base64,
+                "instruction": "Inspect",
+            },
         )
     assert result.json()["status"] == "failed"
     assert result.json()["error"] == "INVALID_RESPONSE"
@@ -139,6 +144,7 @@ def test_unfinished_or_failed_model_cannot_supply_a_decision(
             "/infer",
             json={
                 "task": "moderation",
+                "model": "m",
                 "image_base64": image_base64,
                 "instruction": "Inspect",
             },
@@ -179,10 +185,17 @@ def test_worker_sends_only_checked_image_to_model(
     ) as post:
         result = TestClient(main.app).post(
             "/infer",
-            json={"task": "labels", "image_base64": image_base64, **options},
+            json={
+                "task": "labels",
+                "model": "registered-id",
+                "ollama_model": "site:8b",
+                "image_base64": image_base64,
+                **options,
+            },
         )
     assert result.json()["labels"] == []
     payload = json.loads(post.await_args.kwargs["content"])
+    assert payload["model"] == "site:8b"
     assert payload["messages"] == [
         {"role": "user", "images": [image_base64], "content": expected_prompt}
     ]
@@ -206,7 +219,7 @@ def test_invalid_images_never_reach_model(
         monkeypatch.setattr(media, "MAX_IMAGE_BYTES", 1)
     with patch.object(httpx.AsyncClient, "send", AsyncMock()) as network:
         result = TestClient(main.app).post(
-            "/infer", json={**data, "instruction": "Inspect"}
+            "/infer", json={**data, "model": "m", "instruction": "Inspect"}
         )
     assert result.json()["status"] == "failed"
     network.assert_not_called()

@@ -33,7 +33,9 @@ def run_training(*, task: str = "text_rewrite", dry_run: bool = False) -> dict[s
 
     target_key = resolve_training_target(task)
     target_cfg = get_target_config(task)
-    base_model = str(target_cfg.get("base") or "qwen3-30b-a3b")
+    base_model = target_cfg.get("base")
+    if not isinstance(base_model, str) or not base_model.strip():
+        return {"status": "skipped", "reason": "no_base_model", "task": task, "mode": mode}
     alpaca_file = dataset.parent / "alpaca.jsonl"
     alpaca_rows = export_alpaca_jsonl(dataset, alpaca_file, task=task)
     required = min_samples_for_mode(task, mode)

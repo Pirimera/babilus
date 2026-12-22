@@ -6,10 +6,10 @@ from typing import Any
 
 import httpx
 import pytest
+from brain_shared.ollama_base import resolve_model
 from fastapi.testclient import TestClient
 from src import main
 from src.main import app
-from src.ollama_client import resolve_model
 
 client = TestClient(app)
 
@@ -21,28 +21,29 @@ def test_infer_mock_returns_output() -> None:
     assert body["output"].startswith("[llm-mock:rewrite]")
 
 
-def test_resolve_model_maps_registry_id() -> None:
-    assert resolve_model("qwen3-30b-a3b") == "qwen3:30b-a3b"
-    assert resolve_model("qwen3-32b") == "qwen3:32b"
-
-
 def test_ollama_defaults_apply_only_without_an_explicit_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("OLLAMA_MODEL", raising=False)
-    assert resolve_model(None) == "qwen3:30b-a3b"
+    with pytest.raises(ValueError, match="No model selected"):
+        resolve_model(None, " ")
     monkeypatch.setenv("OLLAMA_MODEL", "default:latest")
-    assert resolve_model(None) == "default:latest"
-    assert resolve_model("custom:7b") == "custom:7b"
+    assert resolve_model(None, None) == "default:latest"
+    assert resolve_model(None, "custom:7b") == "custom:7b"
+    assert resolve_model("site:7b", "registered-id") == "site:7b"
 
 
 @pytest.mark.parametrize(
     ("mode", "requested", "target", "status"),
     [
-        ("ollama", "qwen3-32b", "qwen3:32b", 200),
+        ("ollama", "registered-id", "registered:7b", 200),
         ("ollama", "custom:7b", "custom:7b", 200),
-        ("vllm", "qwen3-30b-a3b", "qwen3-30b-a3b", 200),
+        # Other engines serve the registered ID itself.
+        ("vllm", "registered-id", "registered-id", 200),
         ("vllm", "private-model", "private-model", 404),
+        # A model of the managed server ignores the site-wide engine setting.
+        ("ollama", "vllm:lab/model", "lab/model", 200),
+        ("ollama", "vllm:lab/model", "lab/model", 404),
     ],
 )
 def test_worker_sends_only_the_selected_model(
@@ -67,7 +68,7 @@ def test_worker_sends_only_the_selected_model(
             return httpx.Response(200, json={"data": [{"id": "unrelated-model"}]})
         if status == 404:
             return httpx.Response(404, json={"error": f"Model {requested} unavailable"})
-        if mode == "ollama":
+        if request.url.path == "/api/generate":
             return httpx.Response(200, json={"response": "answer"})
         return httpx.Response(
             200, json={"choices": [{"message": {"content": "answer"}}]}
@@ -80,8 +81,12 @@ def test_worker_sends_only_the_selected_model(
 
     monkeypatch.setattr(httpx, "AsyncClient", mock_client)
     with TestClient(app) as worker:
-        response = worker.post("/infer", json={"input": "test", "model": requested})
-    endpoint = "/api/generate" if mode == "ollama" else "/v1/chat/completions"
+        body = {"input": "test", "model": requested}
+        if requested == "registered-id":
+            body["ollama_model"] = "registered:7b"
+        response = worker.post("/infer", json=body)
+    local = mode == "ollama" and not requested.startswith("vllm:")
+    endpoint = "/api/generate" if local else "/v1/chat/completions"
     assert calls == [("POST", endpoint, target)]
     body = response.json()
     if status == 404:
@@ -113,7 +118,9 @@ def test_buffered_inference_budget_includes_engine_probe(
     async def run() -> None:
         async with httpx.AsyncClient(transport=httpx.MockTransport(serve)) as pool:
             monkeypatch.setattr(main.app.state, "client", pool, raising=False)
-            response = await main.infer({"input": "private", "timeout_seconds": 0.03})
+            response = await main.infer(
+                {"input": "private", "model": "m", "timeout_seconds": 0.03}
+            )
             assert response == {
                 "status": "failed",
                 "service": "llm-service",
@@ -158,7 +165,9 @@ def test_health_remains_responsive_during_concurrent_inference(
         ):
             monkeypatch.setattr(app.state, "client", pool, raising=False)
             jobs = [
-                asyncio.create_task(http.post("/infer", json={"input": "prompt"}))
+                asyncio.create_task(
+                    http.post("/infer", json={"input": "prompt", "model": "m"})
+                )
                 for _ in range(load)
             ]
             try:

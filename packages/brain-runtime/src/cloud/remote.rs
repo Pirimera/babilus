@@ -113,6 +113,7 @@ impl Remote {
             model: self.model.clone(),
             slot: "primary",
             provider: "remote".into(),
+            ollama_model: None,
         })
     }
 

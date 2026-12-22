@@ -36,7 +36,7 @@ Only export contacts a registry. It pulls pinned images, saves them locally and 
 
 ## Prepare GB10 weights
 
-Skip this section for CPU. Have the institution approve each Ollama manifest and record its lowercase SHA-256 in `digests.json`. Use an absolute directory without symlinks. Under it supply the following files.
+Skip this section for CPU. Have the institution approve each Ollama manifest and record its lowercase SHA-256 in `digests.json`. Use an absolute directory without symlinks. Under it supply the following files. The names below are the defaults. If the device profile selects other models, use their `ollama_tag` from `config/models/registry.yaml`.
 
 ```text
 digests.json

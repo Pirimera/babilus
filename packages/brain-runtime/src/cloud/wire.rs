@@ -39,7 +39,8 @@ pub(super) fn payload(input: &Text<'_>, stream: bool) -> Value {
     }
     messages.push(json!({"role":"user","content":user}));
     body["messages"] = Value::Array(messages);
-    let limit = if input.provider == "meta" {
+    // OpenAI reasoning models reject max_tokens.
+    let limit = if matches!(input.provider, "meta" | "openai") {
         "max_completion_tokens"
     } else {
         "max_tokens"
@@ -52,6 +53,31 @@ pub(super) fn payload(input: &Text<'_>, stream: bool) -> Value {
         }
     }
     body
+}
+
+pub(super) fn vision(instruction: &str, image_b64: &str, mime_type: &str) -> Value {
+    json!({
+        "contents":[{"parts":[
+            {"text":instruction},
+            {"inline_data":{"mime_type":mime_type,"data":image_b64}}
+        ]}],
+        "generationConfig":{"maxOutputTokens":1024,"responseMimeType":"application/json"}
+    })
+}
+
+/// Apply the reasoning setting a model accepted in its trial.
+pub(super) fn tune(provider: &str, body: &mut Value, effort: Option<&str>) {
+    let Some(effort) = effort else {
+        return;
+    };
+    match provider {
+        "openai" => body["reasoning_effort"] = json!(effort),
+        "anthropic" if effort == "none" => body["thinking"] = json!({"type":"disabled"}),
+        "google" => {
+            body["generationConfig"]["thinkingConfig"] = json!({"thinkingLevel":effort});
+        }
+        _ => (),
+    }
 }
 
 pub(crate) fn document(bytes: &[u8]) -> Option<Value> {
@@ -284,7 +310,7 @@ mod tests {
                 );
                 assert_eq!(buffered["generationConfig"]["maxOutputTokens"], 450);
             } else {
-                let field = if id == "meta" {
+                let field = if matches!(id, "meta" | "openai") {
                     "max_completion_tokens"
                 } else {
                     "max_tokens"
@@ -310,6 +336,30 @@ mod tests {
             payload(&input("anthropic"), false)["messages"],
             json!([{"role":"user","content":"rendered prompt"}])
         );
+    }
+
+    #[test]
+    fn reasoning_settings_use_each_provider_field() {
+        for (provider, effort, path, expected) in [
+            ("openai", "low", "/reasoning_effort", json!("low")),
+            ("anthropic", "none", "/thinking", json!({"type":"disabled"})),
+            (
+                "google",
+                "minimal",
+                "/generationConfig/thinkingConfig/thinkingLevel",
+                json!("minimal"),
+            ),
+        ] {
+            let plain = payload(&input(provider), false);
+            let mut tuned = plain.clone();
+            tune(provider, &mut tuned, None);
+            assert_eq!(tuned, plain);
+            tune(provider, &mut tuned, Some(effort));
+            assert_eq!(tuned.pointer(path), Some(&expected));
+        }
+        let mut other = payload(&input("zai"), false);
+        tune("zai", &mut other, Some("none"));
+        assert_eq!(other, payload(&input("zai"), false));
     }
 
     #[test]

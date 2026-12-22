@@ -19,6 +19,15 @@ pub(crate) struct Target {
     pub model: String,
     pub slot: &'static str,
     pub provider: String,
+    /// Name in Ollama when the model registry gives one.
+    pub ollama_model: Option<String>,
+}
+
+/// The registry is the only place that maps a model ID to its name in Ollama.
+/// `ollama_model` names a model an operator created under a name of its own.
+pub(crate) fn ollama_model<'a>(models: &'a Value, id: &str) -> Option<&'a str> {
+    let entry = &models[id];
+    nonblank(&entry["ollama_model"]).or_else(|| nonblank(&entry["ollama_tag"]))
 }
 
 impl Target {
@@ -57,14 +66,8 @@ impl Target {
         if self.local() { "local" } else { "cloud" }
     }
 
-    pub fn circuit_id(&self) -> &str {
-        if self.local() {
-            &self.model
-        } else {
-            &self.provider
-        }
-    }
-
+    /// Also the circuit key. One withdrawn cloud model must not disable the
+    /// other models of its provider.
     pub fn label(&self) -> String {
         if self.local() {
             self.model.clone()
@@ -74,12 +77,7 @@ impl Target {
     }
 
     pub fn physical_model(&self) -> &str {
-        match (self.local(), self.model.as_str()) {
-            (true, "qwen3-30b-a3b") => "qwen3:30b-a3b",
-            (true, "qwen3-32b") => "qwen3:32b",
-            (true, "turkish-gemma-9b-t1") => "turkish-gemma-9b",
-            (_, name) => name,
-        }
+        self.ollama_model.as_deref().unwrap_or(&self.model)
     }
 }
 
@@ -181,6 +179,8 @@ pub(crate) struct Routing<'a> {
     pub profile: &'a Value,
     pub policy: &'a Value,
     pub registry: &'a Value,
+    /// Registered models by ID.
+    pub models: &'a Value,
     pub task: &'a Value,
     pub production: &'a Value,
 }
@@ -213,16 +213,18 @@ impl Routing<'_> {
     pub async fn resolve(app: &Gateway, task: &str, policy: &Value) -> Result<Resolved, Error> {
         let start = Instant::now();
         let cfg = &app.config;
-        let (tasks, devices, defaults, providers) = tokio::try_join!(
+        let (tasks, devices, defaults, providers, models) = tokio::try_join!(
             cfg.shared_yaml("models/routing.yaml"),
             cfg.shared_yaml("device-profiles.yaml"),
             cfg.shared_yaml("models/defaults.yaml"),
             cfg.shared_yaml("providers.yaml"),
+            cfg.shared_yaml("models/registry.yaml"),
         )?;
         let route = Routing {
             overrides: &policy["task_overrides"][task],
             profile: &devices["profiles"][&cfg.device_profile],
             registry: &providers["providers"],
+            models: &models["registry"],
             policy,
             task: &tasks["task_routing"][if task == "content_enrich" {
                 "async"
@@ -304,6 +306,7 @@ impl Routing<'_> {
             slot,
             model: model.to_owned(),
             provider: "local_llm".into(),
+            ollama_model: ollama_model(self.models, model).map(str::to_owned),
         };
         let parse = |entry: &Value, source| -> Option<Target> {
             let model = nonblank(&entry["model"])?;
@@ -316,6 +319,7 @@ impl Routing<'_> {
                         source,
                         model: model.to_owned(),
                         provider: provider.to_owned(),
+                        ollama_model: None,
                     })
                 }
                 _ => None,
@@ -427,10 +431,15 @@ impl Cache<'_> {
                     json!(nonblank(&provider["base_url"])?),
                 )
             };
-            targets_doc.push(json!({
+            let mut target = json!({
                 "slot":t.slot,"tier":t.tier(),"model":t.model,"provider":t.provider,
                 "key_status":status,"endpoint":endpoint,
-            }));
+            });
+            // A changed registry entry serves different weights under the same ID.
+            if let Some(name) = &t.ollama_model {
+                target["ollama_model"] = json!(name);
+            }
+            targets_doc.push(target);
         }
         let mut options = options.as_object()?.clone();
         for control in ["cache", "no_cache", "prompt_key"] {
@@ -586,6 +595,7 @@ mod tests {
             overrides: &json!({"primary":{"tier":"cloud","provider":"example","model":"m"}}),
             profile: &Value::Null,
             registry: &json!({"example":{"tier":"cloud"}}),
+            models: &Value::Null,
             production: &Value::Null,
             policy: &json!({"cloud_fallback":{"enabled":true,"allow_text":false}}),
             task: &Value::Null,
@@ -599,17 +609,29 @@ mod tests {
 
     #[test]
     fn slot_null_and_physical_deduplication() {
-        let policy = json!({"models":{"llm":"qwen3-30b-a3b"}});
-        let task = json!({"fallback":{"tier":"local","model":"qwen3:30b-a3b"}});
+        let policy = json!({"models":{"llm":"site-model"}});
+        let task = json!({"fallback":{"tier":"local","model":"site:7b"}});
+        let models = json!({"site-model":{"ollama_tag":"site:7b"}});
         let route = Routing {
             overrides: &Value::Null,
             profile: &Value::Null,
             registry: &Value::Null,
+            models: &models,
             production: &Value::Null,
             policy: &policy,
             task: &task,
         };
         assert_eq!(route.targets(None).len(), 1);
+        // Without the registry entry the two names are different models.
+        let unknown = Routing {
+            models: &Value::Null,
+            ..route
+        };
+        assert_eq!(unknown.targets(None).len(), 2);
+        let custom =
+            json!({"m":{"ollama_model":"own","ollama_tag":"pulled:1b"},"n":{"ollama_tag":" "}});
+        assert_eq!(ollama_model(&custom, "m"), Some("own"));
+        assert_eq!(ollama_model(&custom, "n"), None);
         let route = Routing {
             overrides: &json!({"primary":null}),
             ..route
@@ -637,6 +659,7 @@ mod tests {
                 task: &task,
                 policy: &policy,
                 registry: &json!({"google":{"tier":"cloud"}}),
+                models: &Value::Null,
                 production: &Value::Null,
                 overrides: &Value::Null,
                 profile: &Value::Null,
@@ -666,6 +689,7 @@ mod tests {
             production: &json!("default"),
             task: &task,
             registry: &Value::Null,
+            models: &Value::Null,
         };
         let primary =
             |routing: &Routing<'_>| routing.slot("primary", Some("promoted")).map(|t| t.model);
@@ -718,12 +742,14 @@ mod tests {
                 Target {
                     provider: "local_llm".into(),
                     model: "local".into(),
+                    ollama_model: None,
                     source: "platform",
                     slot: "primary",
                 },
                 Target {
                     provider: "google".into(),
                     model: "external".into(),
+                    ollama_model: None,
                     source: "platform",
                     slot: "fallback",
                 },

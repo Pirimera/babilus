@@ -5,7 +5,7 @@ import asyncio
 import httpx
 
 from tests.fixtures.fixture import Worker, encode
-from tests.parity.check_cloud import TEXT, target
+from tests.parity.check_cloud import MODELS, TEXT, target
 from tests.parity.check_text import TextWorker, patch_policy
 from tests.parity.compare import (
     PATH,
@@ -17,8 +17,8 @@ from tests.parity.compare import (
 )
 from tests.parity.environment import MODEL, gateways
 
-FAILURES = "provider_circuit:failures:cloud:openai"
-OPEN = "provider_circuit:open_until:cloud:openai"
+FAILURES = f"provider_circuit:failures:cloud:openai:{MODELS['openai']}"
+OPEN = f"provider_circuit:open_until:cloud:openai:{MODELS['openai']}"
 
 
 class Stalled(Worker):

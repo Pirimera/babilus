@@ -24,6 +24,7 @@ async def infer(payload: dict[str, object]) -> dict[str, object]:
     task = str(payload.get("task", "labels"))
     locale = str(payload.get("locale", "tr"))
     model = payload.get("model")
+    ollama_model = payload.get("ollama_model")
     instruction_raw = payload.get("instruction")
     instruction = str(instruction_raw) if isinstance(instruction_raw, str) else None
 
@@ -37,6 +38,7 @@ async def infer(payload: dict[str, object]) -> dict[str, object]:
             task,
             locale=locale,
             model=str(model) if model else None,
+            ollama_model=str(ollama_model) if ollama_model else None,
             image_base64=image_inference.encoded_image(payload),
             instruction=instruction,
         )

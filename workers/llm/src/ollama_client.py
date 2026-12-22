@@ -6,13 +6,12 @@ import json
 from contextlib import aclosing
 
 import httpx
-from brain_shared.llm_targets import OLLAMA_TAGS
 from brain_shared.ollama_base import (
     OLLAMA_TIMEOUT,
     OLLAMA_URL,
+    resolve_model,
     usage_from_ollama_payload,
 )
-from brain_shared.ollama_base import resolve_model as _resolve_model
 from brain_shared.stream_frames import ndjson_lines
 
 from src.generation import Completion, Emit, Generation, Usage
@@ -21,22 +20,13 @@ _URL = f"{OLLAMA_URL.rstrip('/')}/api/generate"
 NAME = "ollama"
 
 
-def resolve_model(requested: str | None) -> str:
-    return _resolve_model(
-        requested,
-        model_map=OLLAMA_TAGS,
-        fallback="qwen3:30b-a3b",
-        env_names=("OLLAMA_MODEL",),
-    )
-
-
 def _payload(request: Generation, *, stream: bool) -> dict[str, object]:
     prompt = request.prompt
     if request.messages:
         parts = [message["content"].strip() for message in request.messages]
         prompt = "\n\n".join(part for part in parts if part)
     payload: dict[str, object] = {
-        "model": resolve_model(request.model),
+        "model": resolve_model(request.ollama_model, request.model),
         "prompt": prompt,
         "stream": stream,
         "think": False,

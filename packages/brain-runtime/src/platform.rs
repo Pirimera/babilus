@@ -1,6 +1,6 @@
 //! Administrative controls shared with the Python job consumer and gateway.
 pub(crate) mod catalog;
-mod health;
+pub(crate) mod health;
 mod history;
 
 use crate::{Error, Gateway};
@@ -87,10 +87,21 @@ pub(crate) async fn audit_on(
     tenant: Option<&str>,
     details: Value,
 ) -> Result<(), Error> {
+    audit_as(db, &actor(headers), action, tenant, details).await
+}
+
+/// Record a change the platform made without an administrator request.
+pub(crate) async fn audit_as(
+    db: &impl deadpool_postgres::GenericClient,
+    actor: &str,
+    action: &str,
+    tenant: Option<&str>,
+    details: Value,
+) -> Result<(), Error> {
     let id = format!("aud_{:.12}", Uuid::new_v4().simple().to_string());
     db.execute(
         "INSERT INTO audit_log (id, tenant_id, action, actor, details_json) VALUES ($1,$2,$3,$4,$5)",
-        &[&id, &tenant, &action, &actor(headers), &details],
+        &[&id, &tenant, &action, &actor, &details],
     ).await.map_err(|_| Error::backend())?;
     Ok(())
 }

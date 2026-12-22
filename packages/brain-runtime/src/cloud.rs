@@ -1,7 +1,11 @@
 //! Cloud adapters receive only the rendered text or selected vision input.
 //! The operator catalog cannot redirect a credential to a different authority.
+pub(crate) mod listing;
+pub(crate) mod notices;
 mod remote;
+pub(crate) mod series;
 pub(crate) mod stream;
+pub(crate) mod trial;
 pub(crate) mod wire;
 
 use crate::{
@@ -9,10 +13,10 @@ use crate::{
     worker::{self, Failure},
 };
 use reqwest::{
-    Response,
+    Response, StatusCode,
     header::{self, HeaderValue},
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::{collections::BTreeMap, env, time::Duration};
 
 // Trust anchors, independent of the mutable provider catalog. Each credential
@@ -41,6 +45,8 @@ struct Endpoint {
     base: String,
     header: &'static str,
     credential: HeaderValue,
+    /// Public deprecation page. It never receives the credential.
+    notices: Option<String>,
 }
 
 impl Endpoint {
@@ -58,6 +64,8 @@ impl Endpoint {
 pub(crate) struct Cloud {
     endpoints: BTreeMap<&'static str, Endpoint>,
     pub(crate) remote: Option<remote::Remote>,
+    /// Public model hub. A private remote profile never contacts it.
+    pub(crate) hub: Option<String>,
 }
 
 impl Cloud {
@@ -130,6 +138,13 @@ impl Cloud {
             let mut credential =
                 HeaderValue::from_str(&auth).map_err(|_| StartupError(key_name))?;
             credential.set_sensitive(true);
+            let notices = notices::PAGES
+                .iter()
+                .find(|(id, _)| *id == provider)
+                .map(|(_, page)| match port {
+                    Some(_) => format!("{base}/deprecations"),
+                    None => (*page).to_owned(),
+                });
             endpoints.insert(
                 provider,
                 Endpoint {
@@ -138,17 +153,31 @@ impl Cloud {
                     base,
                     header,
                     credential,
+                    notices,
                 },
             );
         }
         Ok(Self {
             endpoints,
             remote: None,
+            hub: Some(port.map_or_else(
+                || crate::hub::ORIGIN.to_owned(),
+                |port| format!("http://127.0.0.1:{port}/hub"),
+            )),
         })
     }
 
     pub(crate) fn configured(&self, provider: &str) -> bool {
         self.endpoints.contains_key(provider) || (provider == "remote" && self.remote.is_some())
+    }
+
+    /// Fixed vendors with a credential. A private remote endpoint is not one.
+    pub(crate) fn vendors(&self) -> Vec<&'static str> {
+        self.endpoints.keys().copied().collect()
+    }
+
+    fn notices(&self, provider: &str) -> Option<&str> {
+        self.endpoints.get(provider)?.notices.as_deref()
     }
 
     pub(crate) fn status(&self, provider: &str) -> &'static str {
@@ -224,35 +253,61 @@ async fn post(
     remaining: Duration,
     payload: &Value,
 ) -> Result<Response, ()> {
-    if remaining.is_zero() {
-        return Err(());
-    }
     let catalog = app
         .config
         .shared_yaml("providers.yaml")
         .await
         .map_err(|_| ())?;
+    let spec = &catalog["providers"][provider];
+    let effort = spec["models"][model]["effort"].as_str();
+    call(
+        app, spec, provider, model, stream, remaining, payload, effort,
+    )
+    .await
+    .map_err(|_| ())
+}
+
+/// The status is present only when the provider itself answered with an error.
+#[allow(clippy::too_many_arguments)]
+async fn call(
+    app: &Gateway,
+    spec: &Value,
+    provider: &str,
+    model: &str,
+    stream: bool,
+    remaining: Duration,
+    payload: &Value,
+    effort: Option<&str>,
+) -> Result<Response, Option<StatusCode>> {
+    if remaining.is_zero() {
+        return Err(None);
+    }
     let endpoint = app
         .cloud
         .endpoints
         .get(provider)
-        .filter(|e| e.matches(&catalog["providers"][provider]))
-        .ok_or(())?;
+        .filter(|e| e.matches(spec))
+        .ok_or(None)?;
+    let mut body = payload.clone();
+    wire::tune(provider, &mut body, effort);
     // The runtime HTTP client disables both proxies and redirects.
-    let response = request(&app.http, endpoint, provider, model, stream)?
+    let response = request(&app.http, endpoint, provider, model, stream)
+        .map_err(|()| None)?
         .timeout(remaining)
-        .json(payload)
+        .json(&body)
         .send()
         .await
-        .map_err(|_| ())?;
-    if !response.status().is_success()
-        || response
-            .headers()
-            .get_all(header::CONTENT_ENCODING)
-            .iter()
-            .any(|v| !v.as_bytes().eq_ignore_ascii_case(b"identity"))
+        .map_err(|_| None)?;
+    if !response.status().is_success() {
+        return Err(Some(response.status()));
+    }
+    if response
+        .headers()
+        .get_all(header::CONTENT_ENCODING)
+        .iter()
+        .any(|v| !v.as_bytes().eq_ignore_ascii_case(b"identity"))
     {
-        return Err(());
+        return Err(None);
     }
     Ok(response)
 }
@@ -304,13 +359,7 @@ pub(crate) async fn vision(
     mime_type: &str,
     remaining: Duration,
 ) -> Result<String, Failure> {
-    let payload = json!({
-        "contents":[{"parts":[
-            {"text":instruction},
-            {"inline_data":{"mime_type":mime_type,"data":image_b64}}
-        ]}],
-        "generationConfig":{"maxOutputTokens":1024,"responseMimeType":"application/json"}
-    });
+    let payload = wire::vision(instruction, image_b64, mime_type);
     let response = post(
         app,
         "google",
@@ -329,6 +378,7 @@ pub(crate) async fn vision(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn service_fixture() -> Cloud {
         Cloud::load(None, |_| Ok("synthetic".into())).unwrap()

@@ -76,7 +76,7 @@ async def seed(directory, keys, schema, timeout_ms):
     try:
         if directory.name == "upgraded":
             await db.execute((ROOT / "tests/fixtures/schema_010.sql").read_text())
-            assert await migrate(db, apply=True) == [11, 12, 13, 14]
+            assert await migrate(db, apply=True) == [11, 12, 13, 14, 15]
         else:
             await db.execute(schema)
         assert await migrate(db) == []
@@ -140,6 +140,7 @@ async def start_gateway(
     cloud_port,
     device_profile,
     remote,
+    hardware,
 ):
     env = environment(root)
     if remote:
@@ -178,6 +179,8 @@ async def start_gateway(
         env["BRAIN_TEST_MEDIA"] = "1"
     if cloud_port is not None:
         env["BRAIN_TEST_CLOUD_PORT"] = str(cloud_port)
+    if hardware is not None:
+        env["BRAIN_TEST_HARDWARE"] = json.dumps(hardware)
     env.update(
         BRAIN_TEST_DEVICE_PROFILE=device_profile,
         BRAIN_TEST_SOURCE=role,
@@ -203,6 +206,7 @@ async def gateways(
     remote=None,
     capability_models=None,
     include_upgraded=True,
+    hardware=None,
 ):
     if not 32768 <= worker_port <= 65535 or not 1 <= rate_limit <= 1_000_000:
         raise ValueError("Invalid test worker or rate limit")
@@ -253,6 +257,7 @@ async def gateways(
                     cloud_port,
                     device_profile,
                     remote,
+                    hardware,
                 )
                 db = await asyncpg.connect(
                     host=str(root / role), user="pilot", database="pilot"

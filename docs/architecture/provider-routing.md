@@ -61,6 +61,8 @@ Görsel analizde paralel alt görevler ve izinli yedekleri aynı bitiş zamanın
 | `PUT /v1/admin/tenants/{id}/policy` | ✅ |
 | `GET /v1/admin/usage` | ✅ (temel) |
 | `POST /v1/admin/routing/validate` | ✅ |
+| `GET /v1/admin/cloud/routes`, `PUT /v1/admin/cloud/routes/{route_id}` | ✅ [Deneme isteğiyle model değişimi](../../config/README.md#change-a-cloud-model) |
+| `PUT /v1/admin/cloud/retirements` | ✅ [Elle girilen kapanış tarihi ve onaylı yedeğe geçiş](../../config/README.md#change-a-cloud-model) |
 | `PUT /v1/admin/providers/{id}/credentials` | ⏳ backlog (key rotate via .env) |
 
 ### Ops Console
@@ -140,4 +142,4 @@ Playground ve admin artık özel action yerine generic job API kullanır:
 - `content_enrich` varsayılan olarak bulut birincili ve yerel yedek içerir. Bulut izni yoksa yalnız yerel yedek çalışır.
 - Görselde `labels` ve `moderation` izin varsa buluta geçebilir. OCR ve yüz tanıma yerel kalır. Her alt görev kendi sırasını izler.
 - Ses sentezi `local_tts` üzerinden `espeak-ng` kullanır. Yönetim ekranında motor sabittir, süre ayarlanabilir.
-- Ollama ve vLLM seçilen modeli çalıştırır. `qwen3-32b` için Ollama etiketi `qwen3:32b` olmalıdır. Varsayılan vLLM kurulumu `qwen3-30b-a3b` sunar. Eksik modelde izinli bir sonraki hedef denenir.
+- Ollama ve vLLM seçilen modeli çalıştırır. Ollama adını geçit [model kaydından](../../config/README.md) okur ve istekle gönderir. Örneğin `qwen3-32b` için bu ad `qwen3:32b` olur. İsteğe bağlı vLLM sunucusundaki modelin kimliği `vllm:yayıncı/ad` biçimindedir ve istek başka motora gitmez. Eksik modelde izinli bir sonraki hedef denenir.

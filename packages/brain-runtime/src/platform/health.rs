@@ -148,6 +148,16 @@ async fn container_stats() -> Result<Value, Error> {
     }))
 }
 
+/// Device facts for local model admission. Isolated runs supply synthetic ones.
+pub(crate) async fn host_report(app: &Gateway) -> Result<Value, Error> {
+    if app.bind.is_none()
+        && let Ok(raw) = std::env::var("BRAIN_TEST_HARDWARE")
+    {
+        return serde_json::from_str(&raw).map_err(|_| Error::backend());
+    }
+    Ok(host::read(app.bind.is_some()).await?.0)
+}
+
 pub(super) async fn detail(
     State(app): State<Gateway>,
     headers: HeaderMap,

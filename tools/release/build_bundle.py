@@ -50,6 +50,7 @@ FILES = {
         for name in (
             "defaults",
             "gpu",
+            "library",
             "manifest",
             "registry",
             "routing",

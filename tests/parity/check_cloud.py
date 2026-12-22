@@ -135,7 +135,8 @@ def validate(provider, path, auth, body):
         limit = body["generationConfig"]["maxOutputTokens"]
     else:
         assert body["model"] == MODELS[provider]
-        budget = "max_completion_tokens" if provider == "meta" else "max_tokens"
+        openai = provider in ("meta", "openai")
+        budget = "max_completion_tokens" if openai else "max_tokens"
         limit = body[budget]
         assert set(body) <= {
             "messages",
@@ -347,6 +348,11 @@ async def run(role, service, keys, cloud, worker):
         await summarize("revoke", [], 502)
         await route("openai", target("anthropic"))
         cloud.failure = "reject"
+        # A circuit belongs to one model, not to its provider.
+        for other in ("openai", "openai:withdrawn-model"):
+            await redis.set(
+                f"provider_circuit:open_until:cloud:{other}", time.time() + 45, ex=45
+            )
         await chat("failover", True, ["openai", "anthropic"])
         cloud.failure = "partial"
         meter = await totals(db)
@@ -355,7 +361,9 @@ async def run(role, service, keys, cloud, worker):
         cloud.failure = None
         await route("openai", {"tier": "local", "model": MODEL})
         await redis.set(
-            "provider_circuit:open_until:cloud:openai", time.time() + 45, ex=45
+            f"provider_circuit:open_until:cloud:openai:{MODELS['openai']}",
+            time.time() + 45,
+            ex=45,
         )
         doc = await summarize("circuit", [], article="new")
         assert doc["source"] == "local" and len(worker.payloads) == 1

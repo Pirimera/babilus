@@ -1,12 +1,10 @@
-# vLLM overlay — profile `vllm` ONLY. Do not combine with generation profile on single GPU.
+# Optional vLLM services. The normal release does not start them.
 #
-# Isolated boot (recommended on GB10):
-#   ./tools/models/vllm-isolated-boot.sh llm
+# vllm-llm: managed text server, controlled from the console's catalog page.
+#   docker compose -p brain-vllm --env-file .env -f deploy/compose/vllm.yaml --profile vllm up -d vllm-llm
 #
-# Manual:
-#   docker compose -f deploy/compose/inference.yaml \
-#     -f deploy/compose/gpu.yaml -f deploy/compose/vllm.yaml \
-#     --profile vllm up -d vllm-llm
+# vllm-vlm: experimental manual vision server. Needs an isolated boot on one GPU:
+#   ./tools/models/vllm-isolated-boot.sh vlm
 
 x-vllm-boot-env: &vllm-boot-env
   BRAIN_DATA: /data/models
@@ -14,30 +12,6 @@ x-vllm-boot-env: &vllm-boot-env
   TORCH_CUDA_ARCH_LIST: 12.1+PTX
   MAX_JOBS: "1"
   NINJAFLAGS: "-j1"
-
-x-vllm-llm-cmd: &vllm-llm-cmd
-  - /data/models/llm/qwen3-30b-a3b
-  - --served-model-name
-  - qwen3-30b-a3b
-  - --host
-  - "0.0.0.0"
-  - --port
-  - "8000"
-  - --dtype
-  - auto
-  - --max-model-len
-  - "${VLLM_MAX_MODEL_LEN:-4096}"
-  - --gpu-memory-utilization
-  - "${VLLM_GPU_MEMORY_UTIL:-0.50}"
-  - --moe-backend
-  - triton
-  - --trust-remote-code
-  - --enforce-eager
-  - --enable-prefix-caching
-  - --reasoning-parser
-  - qwen3
-  - --default-chat-template-kwargs
-  - '{"enable_thinking": false}'
 
 x-vllm-vlm-cmd: &vllm-vlm-cmd
   - /data/models/vlm/qwen3-vl-8b
@@ -61,25 +35,38 @@ x-vllm-vlm-cmd: &vllm-vlm-cmd
   - --enforce-eager
 
 services:
+  # Managed text server. It starts without a model. An administrator downloads and
+  # starts one from the console. After a restart the model must be started again.
   vllm-llm:
-    image: brain-vllm-server:${IMAGE_TAG:-local}
-    build:
-      context: ../../
-      dockerfile: deploy/vllm/Dockerfile.server
+    # vLLM 0.35.0, linux/amd64 and linux/arm64
+    image: vllm/vllm-openai@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56
     profiles: [vllm]
-    ipc: host
-    restart: "no"
-    command: *vllm-llm-cmd
+    restart: unless-stopped
+    init: true
+    user: "2000:0"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    shm_size: 4gb
+    # Under memory pressure the kernel must end this process before the database.
+    oom_score_adj: 800
+    entrypoint: ["python3", "/opt/babilus/server.py"]
+    command: []
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/state', timeout=10)"]
+      interval: 30s
+      timeout: 15s
+      retries: 5
+    environment:
+      # Account for repositories that need publisher approval. Optional.
+      HF_TOKEN: ${HF_TOKEN:-}
     volumes:
-      - ../../data/models:/data/models:ro
-      - vllm_torch_compile_cache:/root/.cache/vllm
-      - vllm_flashinfer_cache:/root/.cache/flashinfer
-    environment: *vllm-boot-env
+      - ../vllm/server.py:/opt/babilus/server.py:ro
+      - vllm_data:/home/vllm
     networks: [internal]
     deploy:
       resources:
         limits:
-          memory: 110G
+          memory: ${VLLM_MEMORY_LIMIT:-110G}
         reservations:
           devices:
             - driver: nvidia
@@ -88,6 +75,9 @@ services:
 
   vllm-vlm:
     image: brain-vllm-server:${IMAGE_TAG:-local}
+    build:
+      context: ../../
+      dockerfile: deploy/vllm/Dockerfile.server
     profiles: [vllm]
     ipc: host
     restart: "no"
@@ -111,8 +101,9 @@ services:
 networks:
   internal:
     external: true
-    name: deploy_internal
+    name: ${VLLM_NETWORK:-deploy_internal}
 
 volumes:
+  vllm_data:
   vllm_torch_compile_cache:
   vllm_flashinfer_cache:

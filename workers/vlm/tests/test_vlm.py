@@ -1,9 +1,10 @@
 """VLM worker tests."""
 
 import pytest
+from brain_shared.ollama_base import resolve_model
 from fastapi.testclient import TestClient
 from src.main import app
-from src.ollama_client import _parse_task_result, resolve_model
+from src.ollama_client import _MODEL_ENV, _parse_task_result
 
 client = TestClient(app)
 
@@ -27,11 +28,17 @@ def test_infer_mock_moderation(image_base64) -> None:
     assert "moderation" not in body
 
 
-def test_resolve_model_maps_registry_id(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_registered_name_precedes_the_vision_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setenv("OLLAMA_VLM_MODEL", "default:latest")
-    assert resolve_model("qwen3-vl-8b") == "qwen3-vl:8b-instruct"
-    assert resolve_model("custom:8b") == "custom:8b"
-    assert resolve_model(None) == "default:latest"
+    monkeypatch.setenv("OLLAMA_MODEL", "text:latest")
+    names = [("site:8b", "registered-id"), (None, "custom:8b"), (None, None)]
+    assert [resolve_model(*name, env_names=_MODEL_ENV) for name in names] == [
+        "site:8b",
+        "custom:8b",
+        "default:latest",
+    ]
 
 
 def test_parse_labels_dedupes() -> None:

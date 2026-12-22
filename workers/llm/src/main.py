@@ -72,7 +72,7 @@ async def infer(payload: dict[str, object]) -> dict[str, object]:
     request = Generation.from_payload(payload)
     client = app.state.client
     async with asyncio.timeout(_timeout_seconds(payload)):
-        engine = await resolve_engine(client)
+        engine = await resolve_engine(client, request.model)
         output, usage = await engine.generate(client, request)
     response = responses.completed(
         SERVICE,
@@ -98,7 +98,7 @@ async def infer_stream(payload: dict[str, object]) -> InferenceStream:
             await emit(_mock_output(payload))
             return Completion("stop")
         client = app.state.client
-        engine = await resolve_engine(client)
+        engine = await resolve_engine(client, request.model)
         return await engine.stream(client, request, emit)
 
     return InferenceStream(run, model=request.model, timeout_seconds=timeout)

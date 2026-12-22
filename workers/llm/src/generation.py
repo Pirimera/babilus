@@ -17,6 +17,8 @@ class Generation:
     max_tokens: int
     temperature: float
     json_mode: bool
+    # Name in Ollama from the model registry. Other engines use the model ID.
+    ollama_model: str | None = None
 
     @classmethod
     def from_payload(cls, payload: dict[str, object]) -> Generation:
@@ -27,6 +29,7 @@ class Generation:
         if not isinstance(messages, list):
             messages = options.get("messages")
         model = payload.get("model")
+        ollama_model = payload.get("ollama_model")
         max_tokens = options.get("max_tokens")
         temperature = options.get("temperature")
         fmt = options.get("response_format") or options.get("format")
@@ -48,6 +51,7 @@ class Generation:
             if isinstance(temperature, (int, float))
             else 0.7,
             json_mode=isinstance(fmt, str) and fmt.strip().lower() == "json",
+            ollama_model=str(ollama_model) if ollama_model else None,
         )
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
@@ -253,6 +254,28 @@ class _Validation:
                 )
 
 
+def _extend(
+    models: dict[str, Any], catalog: dict[str, Any], profiles: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Apply site additions from routing.yaml like the gateway does."""
+    catalog, profiles = deepcopy(catalog), deepcopy(profiles)
+    for provider, added in _mapping(models.get("cloud_models")).items():
+        spec = _mapping(_mapping(catalog.get("providers")).get(provider))
+        if spec.get("tier") != "cloud":
+            continue
+        known = spec.setdefault("models", {})
+        for model, entry in _mapping(added).items():
+            uses = known.setdefault(model, {}).setdefault("use", [])
+            uses.extend(t for t in _mapping(entry).get("use", []) if t not in uses)
+    for name, slots in _mapping(models.get("device_text_routing")).items():
+        device = _mapping(_mapping(profiles.get("profiles")).get(name))
+        route = _mapping(device.get("text_routing"))
+        for slot, value in _mapping(slots).items():
+            if _mapping(route.get(slot)).get("tier") == "cloud":
+                route[slot] = value
+    return catalog, profiles
+
+
 def collect_config_issues(*, models_doc: dict[str, Any] | None = None) -> list[str]:
     """Validate candidate snapshots against disk, without exposing them to readers."""
     use_cache = models_doc is None
@@ -265,6 +288,7 @@ def collect_config_issues(*, models_doc: dict[str, Any] | None = None) -> list[s
     profiles = load_config_yaml(
         "device-profiles.yaml", config_dir=CONFIG_DIR, use_cache=use_cache
     )
+    catalog, profiles = _extend(models, catalog, profiles)
     checks = _Validation(models, catalog)
     try:
         prompt_catalog_path(config_dir=CONFIG_DIR)

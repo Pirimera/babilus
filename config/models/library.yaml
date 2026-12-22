@@ -1,0 +1,75 @@
+# Local models offered by default on a new installation.
+# An entry is a suggestion. It does not download weights, accept a license or
+# make a model eligible for routing. Routing uses models/registry.yaml.
+#
+# source: original publisher repository. repository: the one shown in the
+# catalog, in a format the local engine can load when the publisher offers it.
+# kind: chat | translation | vision | embedding | base
+# A base model completes text. It is not tuned for chat or instructions.
+library:
+  - id: qwen3-30b-a3b
+    name: Qwen3 30B A3B
+    publisher: Qwen
+    source: Qwen/Qwen3-30B-A3B
+    repository: Qwen/Qwen3-30B-A3B-GGUF
+    kind: chat
+    parameters_b: 30
+    license: apache-2.0
+    license_url: https://huggingface.co/Qwen/Qwen3-30B-A3B
+    requires_acceptance: false
+    notes: Default local text model.
+  - id: qwen3-32b
+    name: Qwen3 32B
+    publisher: Qwen
+    source: Qwen/Qwen3-32B
+    repository: Qwen/Qwen3-32B-GGUF
+    kind: chat
+    parameters_b: 32
+    license: apache-2.0
+    license_url: https://huggingface.co/Qwen/Qwen3-32B
+    requires_acceptance: false
+    notes: Dense model for GPUs with high memory bandwidth.
+  - id: qwen3-vl-8b
+    name: Qwen3-VL 8B Instruct
+    publisher: Qwen
+    source: Qwen/Qwen3-VL-8B-Instruct
+    repository: Qwen/Qwen3-VL-8B-Instruct-GGUF
+    kind: vision
+    parameters_b: 8
+    license: apache-2.0
+    license_url: https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct
+    requires_acceptance: false
+    notes: Default local vision model.
+  - id: bilge-9b-base
+    name: Bilge-9B-base
+    publisher: TÜBİTAK BİLGEM
+    source: BILGEM-AI/Bilge-9B-base
+    repository: BILGEM-AI/Bilge-9B-base
+    kind: base
+    parameters_b: 9
+    license: bilge-community-1.0
+    license_url: https://bilge.gov.tr/license
+    requires_acceptance: true
+    notes: Turkish and English base model for text completion and fine-tuning. The publisher states it is not designed for chat or question answering.
+  - id: bilge-gemma3-27b-translate
+    name: Bilge-gemma3-27B-translate
+    publisher: TÜBİTAK BİLGEM
+    source: BILGEM-AI/Bilge-gemma3-27b-translate
+    repository: BILGEM-AI/Bilge-gemma3-27b-translate
+    kind: translation
+    parameters_b: 27
+    license: gemma
+    license_url: https://bilge.gov.tr/license
+    requires_acceptance: true
+    notes: Turkish and English translation. Gemma terms and the additional Bilge terms both apply. Runs on the optional vLLM server.
+  - id: bilge-embedding-1b
+    name: Bilge-embedding-1B
+    publisher: TÜBİTAK BİLGEM
+    source: BILGEM-AI/Bilge-embedding-1B
+    repository: BILGEM-AI/Bilge-embedding-1B
+    kind: embedding
+    parameters_b: 1
+    license: bilge-community-1.0
+    license_url: https://bilge.gov.tr/license
+    requires_acceptance: true
+    notes: Text embeddings. Changing the embedding model requires rebuilding existing vectors.

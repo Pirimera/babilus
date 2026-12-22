@@ -1598,6 +1598,502 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /v1/admin/catalog/models:
+    get:
+      tags: [admin]
+      summary: Live provider model lists and suggested local models
+      operationId: listModelCatalog
+      description: |
+        Returns the last model list retrieved from each configured provider. A
+        failed refresh keeps the previous list and reports an error label. A
+        provider that was never refreshed shows the packaged IDs. Listing a
+        model grants no access. Only registered models are eligible for routing.
+      security:
+        - adminAuth: []
+      responses:
+        "200":
+          description: Model catalog
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelCatalogResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/ConfigUnavailable"
+
+  /v1/admin/catalog/refresh:
+    post:
+      tags: [admin]
+      summary: Retrieve current model lists from configured providers
+      operationId: refreshModelCatalog
+      description: |
+        Contacts only providers with a configured credential, at their fixed
+        addresses, and reads their public deprecation pages without a credential.
+        The request contains no tenant data and runs no inference.
+        The gateway also refreshes on startup and every six hours. Individual
+        provider failures are reported in the response.
+      security:
+        - adminAuth: []
+      responses:
+        "200":
+          description: Refreshed model catalog
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelCatalogResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: Another refresh is running (CATALOG_REFRESH_RUNNING).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "503":
+          $ref: "#/components/responses/ConfigUnavailable"
+
+  /v1/admin/cloud/routes:
+    get:
+      tags: [admin]
+      summary: Platform routes that use a cloud model
+      operationId: listCloudRoutes
+      description: |
+        Lists the cloud model of each task route and of the device profile. `newer`
+        is the highest listed version in the same model series. `retirement` comes
+        from the provider's public deprecation page or a manual entry.
+      security:
+        - adminAuth: []
+      responses:
+        "200":
+          description: Current cloud routes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudRouteList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          description: Catalog or a required store is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+
+  /v1/admin/cloud/routes/{route_id}:
+    put:
+      tags: [admin]
+      summary: Replace the model of a cloud route after a trial
+      operationId: updateCloudRoute
+      description: |
+        The provider must list the model and answer a small synthetic request. The
+        change registers the model for the route's tasks. A failed trial changes
+        nothing. Sending the current model only updates `mode` and `successor`. A
+        new successor must pass the same trial before it is approved. Automatic
+        changes run after each list refresh and repeat the trial. Tenant overrides
+        and cloud permissions are not changed.
+      security:
+        - adminAuth: []
+      parameters:
+        - name: route_id
+          in: path
+          required: true
+          schema: {type: string, maxLength: 128}
+          description: An `id` from the route list, for example `text_translate.fallback`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CloudRouteUpdate"
+      responses:
+        "200":
+          description: Current cloud routes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudRouteList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: The route has no cloud model (CLOUD_ROUTE_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "409":
+          description: Stale revision, unavailable model or failed trial (CONFIG_REVISION_CONFLICT, CLOUD_MODEL_UNAVAILABLE, MODEL_TRIAL_FAILED).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "503":
+          description: Catalog or a required store is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+
+  /v1/admin/cloud/retirements:
+    put:
+      tags: [admin]
+      summary: Enter or remove a confirmed retirement date
+      operationId: setModelRetirement
+      description: |
+        A manual date takes precedence over the provider's page and counts as
+        confirmed. Null removes the manual date.
+      security:
+        - adminAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider, model, retires_on]
+              additionalProperties: false
+              properties:
+                provider: {type: string}
+                model: {type: string}
+                retires_on: {type: [string, "null"], format: date}
+      responses:
+        "200":
+          description: Current cloud routes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloudRouteList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: The model is neither listed nor registered for this provider (CLOUD_MODEL_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "503":
+          description: Catalog or a required store is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+
+  /v1/admin/hub/models:
+    get:
+      tags: [admin]
+      summary: Search Hugging Face models with device compatibility
+      operationId: searchHubModels
+      description: |
+        An empty query returns the recommended models and saved favorites. A query
+        is sent to Hugging Face. Search results estimate memory from the parameter
+        count. Open a model for exact file sizes.
+      security:
+        - adminAuth: []
+      parameters:
+        - name: query
+          in: query
+          schema: {type: string, maxLength: 100}
+      responses:
+        "200":
+          description: Result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HubSearchResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "503":
+          description: Hugging Face or a required store is unavailable (HUB_UNAVAILABLE, BACKEND_UNAVAILABLE).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+
+  /v1/admin/hub/models/{publisher}/{name}:
+    get:
+      tags: [admin]
+      summary: Model files and compatibility with this device
+      operationId: getHubModel
+      description: |
+        Lists each downloadable file with its size, estimated memory and the reasons
+        that prevent an installation.
+      security:
+        - adminAuth: []
+      parameters:
+        - $ref: "#/components/parameters/HubPublisher"
+        - $ref: "#/components/parameters/HubName"
+      responses:
+        "200":
+          description: Result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HubModelResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Unknown repository or file (HUB_MODEL_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "503":
+          description: Hugging Face or a required store is unavailable (HUB_UNAVAILABLE, BACKEND_UNAVAILABLE).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+
+  /v1/admin/hub/favorites/{publisher}/{name}:
+    put:
+      tags: [admin]
+      summary: Save a model as a favorite
+      operationId: addHubFavorite
+      description: |
+        Accepts existing repositories. A site can keep 50 favorites.
+      security:
+        - adminAuth: []
+      parameters:
+        - $ref: "#/components/parameters/HubPublisher"
+        - $ref: "#/components/parameters/HubName"
+      responses:
+        "204":
+          description: Saved
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Unknown repository or file (HUB_MODEL_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "409":
+          description: Too many favorites (FAVORITE_LIMIT_REACHED).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "503":
+          description: Hugging Face or a required store is unavailable (HUB_UNAVAILABLE, BACKEND_UNAVAILABLE).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+    delete:
+      tags: [admin]
+      summary: Remove a favorite
+      operationId: removeHubFavorite
+      description: |
+        Installed weights are not affected.
+      security:
+        - adminAuth: []
+      parameters:
+        - $ref: "#/components/parameters/HubPublisher"
+        - $ref: "#/components/parameters/HubName"
+      responses:
+        "204":
+          description: Saved
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "503":
+          description: Hugging Face or a required store is unavailable (HUB_UNAVAILABLE, BACKEND_UNAVAILABLE).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+
+  /v1/admin/hub/installs:
+    get:
+      tags: [admin]
+      summary: Recent model downloads
+      operationId: listModelInstalls
+      description: |
+        Returns the latest 50 downloads with their progress.
+      security:
+        - adminAuth: []
+      responses:
+        "200":
+          description: Result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelInstallList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          description: Hugging Face or a required store is unavailable (HUB_UNAVAILABLE, BACKEND_UNAVAILABLE).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+    post:
+      tags: [admin]
+      summary: Download a compatible model file
+      operationId: installHubModel
+      description: |
+        Repeats the compatibility check with current file sizes and device facts. The
+        local engine downloads the file and must report the reviewed SHA-256 digest.
+        One download runs at a time. The vLLM server downloads a complete
+        safetensors package at the reviewed revision. An installed model still needs registration
+        before it can serve requests.
+      security:
+        - adminAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModelInstallRequest"
+      responses:
+        "202":
+          description: Download started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelInstall"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Unknown repository or file (HUB_MODEL_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "409":
+          description: Incompatible device or another active download (MODEL_INCOMPATIBLE, MODEL_INSTALL_RUNNING).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "503":
+          description: Hugging Face or a required store is unavailable (HUB_UNAVAILABLE, BACKEND_UNAVAILABLE).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+
+  /v1/admin/hub/server:
+    get:
+      tags: [admin]
+      summary: State of the optional vLLM model server
+      operationId: getModelServer
+      description: |
+        The server runs one downloaded safetensors model at a time. It is an optional
+        part of an installation. Its state is unavailable when it is not running.
+      security:
+        - adminAuth: []
+      responses:
+        "200":
+          description: Result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelServer"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          description: A required store is unavailable (BACKEND_UNAVAILABLE).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+    put:
+      tags: [admin]
+      summary: Start a downloaded model or stop the server
+      operationId: updateModelServer
+      description: |
+        A repository starts that model and stops the current one. Null stops it.
+        Starting unloads idle Ollama models and holds the local text GPU until the
+        model answers a synthetic request. Local inference on that GPU is unavailable
+        meanwhile. Starting a model does not change routing.
+      security:
+        - adminAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModelServerUpdate"
+      responses:
+        "202":
+          description: Change accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelServer"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: The model is not downloaded (MODEL_NOT_INSTALLED).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "409":
+          description: |
+            The device cannot run it, too little memory is free now, or the GPU or
+            server is busy (MODEL_INCOMPATIBLE, INSUFFICIENT_MEMORY, MODEL_SERVER_BUSY).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "503":
+          description: The server or a required store is unavailable (MODEL_SERVER_UNAVAILABLE, BACKEND_UNAVAILABLE).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+
+  /v1/admin/hub/installs/{install_id}:
+    delete:
+      tags: [admin]
+      summary: Cancel a running download
+      operationId: cancelModelInstall
+      description: |
+        Partially downloaded data stays in the engine and is reused by a new attempt.
+      security:
+        - adminAuth: []
+      parameters:
+        - name: install_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "204":
+          description: Saved
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No running download has this ID (MODEL_INSTALL_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "503":
+          description: Hugging Face or a required store is unavailable (HUB_UNAVAILABLE, BACKEND_UNAVAILABLE).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+
   /v1/admin/models:
     get:
       tags: [admin]
@@ -2263,6 +2759,16 @@ components:
         also requires a Tailscale-User-Login or X-Tailscale-User-Login header.
 
   parameters:
+    HubPublisher:
+      name: publisher
+      in: path
+      required: true
+      schema: {type: string, minLength: 1, maxLength: 96}
+    HubName:
+      name: name
+      in: path
+      required: true
+      schema: {type: string, minLength: 1, maxLength: 96}
     CapabilityId:
       name: capability_id
       in: path
@@ -3766,6 +4272,338 @@ components:
           type: integer
           description: New cloud token usage today. Result cache hits add zero.
 
+    ModelCatalogResponse:
+      type: object
+      required: [providers, local]
+      properties:
+        providers:
+          type: array
+          items:
+            type: object
+            required: [id, display_name, key_status, source, attempted_at, refreshed_at, error, retirements_read_at, retirements_error, models]
+            properties:
+              id: {type: string}
+              display_name: {type: string}
+              key_status: {type: string, enum: [configured, missing]}
+              source:
+                type: string
+                enum: [live, packaged]
+                description: Packaged means this provider was never refreshed.
+              attempted_at: {type: [string, "null"], format: date-time}
+              refreshed_at: {type: [string, "null"], format: date-time}
+              error:
+                type: [string, "null"]
+                enum: [unauthorized, unavailable, invalid_response, null]
+              retirements_read_at:
+                type: [string, "null"]
+                format: date-time
+                description: Last successful read of the provider's deprecation page. Null also for providers without a supported page.
+              retirements_error:
+                type: [string, "null"]
+                enum: [unavailable, invalid_response, null]
+              models:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CatalogModel"
+        local:
+          type: array
+          description: Suggested local models. An entry does not install weights or accept a license.
+          items:
+            type: object
+            required: [id, name, publisher, source, kind, license, license_url, requires_acceptance, registered]
+            properties:
+              id: {type: string}
+              name: {type: string}
+              publisher: {type: string}
+              source: {type: string, description: Publisher's Hugging Face repository}
+              repository: {type: [string, "null"], description: Repository shown in the local model catalog}
+              kind:
+                type: string
+                enum: [chat, translation, vision, embedding, base]
+                description: A base model completes text and is not tuned for chat.
+              parameters_b: {type: [number, "null"]}
+              license: {type: string}
+              license_url: {type: string}
+              requires_acceptance:
+                type: boolean
+                description: The publisher requires acceptance of its terms before download.
+              registered: {type: boolean}
+              notes: {type: [string, "null"]}
+
+    CatalogModel:
+      type: object
+      required: [id, display_name, listed, registered, new, in_use, first_seen, missing_since, retirement]
+      properties:
+        id: {type: string}
+        display_name: {type: [string, "null"]}
+        listed:
+          type: [boolean, "null"]
+          description: Whether the latest provider list contains this ID. Null before the first refresh. An unlisted alias may still work.
+        registered:
+          type: boolean
+          description: Present in the provider registry and eligible for its registered tasks.
+        new:
+          type: boolean
+          description: First listed within 14 days, after the initial refresh.
+        in_use:
+          type: object
+          required: [platform_tasks, device, tenants]
+          properties:
+            platform_tasks: {type: array, items: {type: string}}
+            device: {type: boolean}
+            tenants: {type: integer, description: Tenants with a task override for this model.}
+        first_seen: {type: [string, "null"], format: date-time}
+        missing_since: {type: [string, "null"], format: date-time}
+        retirement:
+          $ref: "#/components/schemas/ModelRetirement"
+
+    ModelRetirement:
+      type: [object, "null"]
+      required: [retires_on, days_left, confirmed, source, replacement]
+      description: Null when the provider's page has no entry and no date was entered.
+      properties:
+        retires_on: {type: [string, "null"], format: date}
+        days_left: {type: [integer, "null"], description: Negative after the date}
+        confirmed:
+          type: boolean
+          description: False means the provider only named the earliest possible date. Such a date never triggers a change.
+        source: {type: string, enum: [provider, manual]}
+        replacement: {type: [string, "null"], description: Replacement named by the provider. It is a suggestion.}
+
+    CloudRouteMode:
+      type: string
+      enum: [notify, successor, newest]
+      description: |
+        notify never changes the model. successor, the default, changes to the
+        approved successor 14 days before a confirmed retirement date, or when the
+        provider no longer lists and serves the model. newest also moves to newer
+        versions of the same series. Without an approved successor a retiring
+        model stays in place and the console shows a warning.
+
+    CloudRouteUpdate:
+      type: object
+      required: [revision, provider, model, mode, successor]
+      additionalProperties: false
+      properties:
+        revision: {type: string, pattern: "^[0-9a-f]{64}$"}
+        provider: {type: string}
+        model: {type: string}
+        mode:
+          $ref: "#/components/schemas/CloudRouteMode"
+        successor:
+          type: [object, "null"]
+          description: Approved replacement. It may belong to another series or provider.
+          required: [provider, model]
+          additionalProperties: false
+          properties:
+            provider: {type: string}
+            model: {type: string}
+
+    CloudRouteList:
+      type: object
+      required: [revision, device_profile, routes]
+      properties:
+        revision: {type: string}
+        device_profile: {type: string}
+        routes:
+          type: array
+          items:
+            type: object
+            required: [id, task, slot, provider, model, listed, key_status, overridden_by_device, mode, successor, retirement, switch_on, newer, previous, last_failure]
+            properties:
+              id: {type: string}
+              task: {type: [string, "null"], description: Null for the device profile's text route}
+              slot: {type: string, enum: [primary, fallback]}
+              provider: {type: string}
+              model: {type: string}
+              listed: {type: [boolean, "null"], description: Null before the first list refresh}
+              key_status: {type: string, enum: [configured, missing]}
+              overridden_by_device: {type: boolean}
+              mode:
+                $ref: "#/components/schemas/CloudRouteMode"
+              successor:
+                type: [object, "null"]
+                required: [provider, model, eligible]
+                properties:
+                  provider: {type: string}
+                  model: {type: string}
+                  eligible: {type: boolean, description: "Listed, supported, with a provider key and not retiring itself"}
+              retirement:
+                $ref: "#/components/schemas/ModelRetirement"
+              switch_on: {type: [string, "null"], format: date, description: First day of the planned change to the successor}
+              newer: {type: [string, "null"]}
+              previous:
+                type: [object, "null"]
+                required: [provider, model]
+                properties:
+                  provider: {type: string}
+                  model: {type: string}
+              last_failure:
+                type: [object, "null"]
+                required: [model, error, attempted_at]
+                properties:
+                  model: {type: string}
+                  error: {type: string, enum: [rejected, unauthorized, not_found, invalid_response, unavailable, not_eligible]}
+                  attempted_at: {type: string}
+
+    HubReason:
+      type: string
+      enum: [no_local_engine, memory_unknown, disk_unknown, unsupported_format, unsupported_task, license_approval_required, insufficient_memory, insufficient_disk, unsupported_file, hub_unavailable, not_found, model_server_unavailable, access_token_required, no_chat_template, custom_code]
+      description: |
+        unsupported_format means the repository has neither GGUF nor safetensors
+        weights. model_server_unavailable means safetensors weights need the
+        optional vLLM server. license_approval_required means the publisher grants
+        access to an individual account. access_token_required means the site has no
+        token of such an account. no_chat_template means the model cannot answer
+        chat requests. custom_code means the model needs unreviewed Python code.
+
+    HubHardware:
+      type: object
+      required: [label, accelerator, local_engine, memory_bytes, memory_source, usable_memory_bytes, free_disk_bytes, usable_disk_bytes]
+      properties:
+        label: {type: string}
+        accelerator: {type: string, enum: [gpu, unified, cpu]}
+        local_engine: {type: boolean}
+        memory_bytes: {type: [integer, "null"]}
+        memory_source: {type: string, enum: [measured, profile, unknown]}
+        usable_memory_bytes: {type: [integer, "null"], description: Share available to one model}
+        free_disk_bytes: {type: [integer, "null"]}
+        usable_disk_bytes: {type: [integer, "null"], description: Free space less a 20 GiB reserve}
+
+    HubModel:
+      type: object
+      required: [id, publisher, task, format, parameters, license, gated, downloads, likes, updated_at, url, recommended, favorite, kind, notes, compatibility]
+      properties:
+        id: {type: string}
+        publisher: {type: string}
+        task: {type: [string, "null"]}
+        format: {type: string, enum: [gguf, safetensors, other, unknown]}
+        parameters: {type: [integer, "null"]}
+        license: {type: [string, "null"]}
+        gated: {type: [boolean, "null"]}
+        downloads: {type: [integer, "null"]}
+        likes: {type: [integer, "null"]}
+        updated_at: {type: [string, "null"]}
+        url: {type: string}
+        recommended: {type: boolean}
+        favorite: {type: boolean}
+        kind: {type: [string, "null"]}
+        notes: {type: [string, "null"]}
+        compatibility:
+          type: object
+          required: [status, reasons, estimated, required_memory_bytes]
+          properties:
+            status: {type: string, enum: [compatible, incompatible, unknown]}
+            reasons:
+              type: array
+              items: {$ref: "#/components/schemas/HubReason"}
+            estimated: {type: boolean}
+            required_memory_bytes: {type: [integer, "null"]}
+        variants:
+          type: array
+          description: Present in the single-model response.
+          items:
+            type: object
+            required: [engine, file, size_bytes, required_memory_bytes, installable, reasons]
+            properties:
+              engine: {type: string, enum: [ollama, vllm]}
+              file: {type: string, description: safetensors selects the complete vLLM package.}
+              size_bytes: {type: integer}
+              required_memory_bytes: {type: integer}
+              installable: {type: boolean}
+              reasons:
+                type: array
+                items: {$ref: "#/components/schemas/HubReason"}
+
+    HubSearchResponse:
+      type: object
+      required: [query, hardware, models]
+      properties:
+        query: {type: string}
+        hardware: {$ref: "#/components/schemas/HubHardware"}
+        models:
+          type: array
+          items: {$ref: "#/components/schemas/HubModel"}
+
+    HubModelResponse:
+      type: object
+      required: [hardware, model]
+      properties:
+        hardware: {$ref: "#/components/schemas/HubHardware"}
+        model: {$ref: "#/components/schemas/HubModel"}
+
+    ModelInstallRequest:
+      type: object
+      required: [repository, file, accept_license]
+      additionalProperties: false
+      properties:
+        repository: {type: string, maxLength: 193}
+        file: {type: string, maxLength: 300}
+        accept_license:
+          type: boolean
+          const: true
+          description: The administrator reviewed and accepts the publisher's license.
+
+    ModelInstall:
+      type: object
+      required: [id, engine, repository, file, sha256, license, size_bytes, completed_bytes, state, error, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        engine: {type: string, enum: [ollama, vllm]}
+        repository: {type: string}
+        file: {type: string}
+        sha256: {type: string, description: Digest of the file or of the reviewed vLLM file list}
+        license: {type: [string, "null"]}
+        size_bytes: {type: integer}
+        completed_bytes: {type: integer}
+        state: {type: string, enum: [downloading, installed, failed, cancelled]}
+        error:
+          type: [string, "null"]
+          enum: [engine_unavailable, engine_error, engine_stalled, unexpected_content, interrupted, license_approval_required, insufficient_disk, hub_unavailable, null]
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+
+    ModelInstallList:
+      type: object
+      required: [installs]
+      properties:
+        installs:
+          type: array
+          items: {$ref: "#/components/schemas/ModelInstall"}
+
+    ModelServerUpdate:
+      type: object
+      required: [repository]
+      additionalProperties: false
+      properties:
+        repository: {type: [string, "null"], maxLength: 193}
+
+    ModelServer:
+      type: object
+      required: [state, repository, error, access_token, models, memory_bytes, free_memory_bytes]
+      properties:
+        state: {type: string, enum: [unavailable, stopped, starting, running, failed]}
+        repository: {type: [string, "null"]}
+        error:
+          type: [string, "null"]
+          enum: [start_failed, start_timeout, trial_failed, engine_stopped, null]
+        access_token:
+          type: boolean
+          description: A Hugging Face token is configured on the server. It is never returned.
+        models:
+          type: array
+          items:
+            type: object
+            required: [repository, revision, size_bytes, required_memory_bytes, fits]
+            properties:
+              repository: {type: string}
+              revision: {type: string}
+              size_bytes: {type: integer}
+              required_memory_bytes: {type: integer}
+              fits: {type: boolean, description: The device has enough memory in total}
+        memory_bytes: {type: [integer, "null"]}
+        free_memory_bytes: {type: [integer, "null"]}
+
     ModelInfo:
       type: object
       properties:
@@ -4071,6 +4909,21 @@ components:
                 - EVENT_CONFLICT
                 - RUN_NOT_FOUND
                 - IDEMPOTENCY_CONFLICT
+                - CATALOG_REFRESH_RUNNING
+                - CLOUD_MODEL_UNAVAILABLE
+                - CLOUD_ROUTE_NOT_FOUND
+                - CLOUD_MODEL_NOT_FOUND
+                - MODEL_TRIAL_FAILED
+                - FAVORITE_LIMIT_REACHED
+                - HUB_MODEL_NOT_FOUND
+                - HUB_UNAVAILABLE
+                - MODEL_INCOMPATIBLE
+                - MODEL_INSTALL_NOT_FOUND
+                - MODEL_INSTALL_RUNNING
+                - MODEL_NOT_INSTALLED
+                - MODEL_SERVER_BUSY
+                - MODEL_SERVER_UNAVAILABLE
+                - INSUFFICIENT_MEMORY
                 - CONFIG_REVISION_CONFLICT
                 - CONFIG_WRITE_UNAVAILABLE
                 - POLICY_STORE_UNAVAILABLE

@@ -43,6 +43,15 @@ def test_export_never_claims_a_training_run(
     assert len((dataset / "alpaca.jsonl").read_text().splitlines()) == 10
 
 
+@pytest.mark.parametrize("target", [{}, {"base": None}, {"base": " "}])
+def test_missing_base_model_is_not_replaced_by_a_default(
+    dataset: Path, monkeypatch: pytest.MonkeyPatch, target: dict[str, object]
+) -> None:
+    monkeypatch.setattr("training.fine_tune.runner.get_target_config", lambda task: target)
+    assert run_training(task=TASK)["reason"] == "no_base_model"
+    assert not (dataset / "alpaca.jsonl").exists()
+
+
 @pytest.mark.parametrize("state", ["stub_completed", "queued", "dry_run", "completed"])
 def test_feedback_is_never_a_candidate_evaluation(dataset: Path, state: str) -> None:
     (dataset / "training-manifest.json").write_text(json.dumps({"status": state}))

@@ -1,6 +1,6 @@
 # Rust geçidi ve iş tüketicisi için izole doğrulama
 
-[Rust geçişi](../docs/deployment/README.md#rust-control-plane) iki Rust sürecini aynı sözleşmeyle sınar. `brain-gateway` tüm [OpenAPI işlemlerini](../contracts/openapi.yaml) sunar. `brain-consumer` PostgreSQL'de kayıtlı işleri sahiplenir, yürütür ve imzalı teslimatları yeniden dener. İki kopya aynı Rust ikililerini kullanır. Birinde sıfırdan şema 014 kurulur, diğerinde [010 örneğine](fixtures/schema_010.sql) numaralı geçişler uygulanır. Testler HTTP sözleşmesini, beklenen yan etkileri ve iki kurulumun eşdeğerliğini denetler. Aynı kodda iki kurulumu da etkileyen hatalar için bağımsız beklentiler gerekir.
+[Rust geçişi](../docs/deployment/README.md#rust-control-plane) iki Rust sürecini aynı sözleşmeyle sınar. `brain-gateway` tüm [OpenAPI işlemlerini](../contracts/openapi.yaml) sunar. `brain-consumer` PostgreSQL'de kayıtlı işleri sahiplenir, yürütür ve imzalı teslimatları yeniden dener. İki kopya aynı Rust ikililerini kullanır. Birinde sıfırdan şema 015 kurulur, diğerinde [010 örneğine](fixtures/schema_010.sql) numaralı geçişler uygulanır. Testler HTTP sözleşmesini, beklenen yan etkileri ve iki kurulumun eşdeğerliğini denetler. Aynı kodda iki kurulumu da etkileyen hatalar için bağımsız beklentiler gerekir.
 
 ## Dizinler
 
@@ -50,7 +50,7 @@ tools/.venv/bin/python -m tests.performance.device --worker-port "$PILOT_PORT" -
 | Denetim | Kapsam |
 |---|---|
 | [İstek kabulü](contract/check_admission.py) | İki veritabanında da tenant uyuşmazlığı, bakım modu, bozuk sayaçlar, devre dışı özellikler, kota, seçenekler ve iş türleri için 186 ret senaryosu. İşçi çağrıları, kullanım, iş, teslimat, denetim ve kuyruk kayıtları denetlenir. |
-| [API kaydı](contract/check_contract.py) | 57 yöntem ve yol için HTTP isteği, işlem kimlikleri, Bearer, yönetici kimliği, tenant hız sınırı ve `Retry-After` |
+| [API kaydı](contract/check_contract.py) | 68 yöntem ve yol için HTTP isteği, işlem kimlikleri, Bearer, yönetici kimliği, tenant hız sınırı ve `Retry-After` |
 | [Çevrimdışı demo](e2e/check_demo.py) | Geçersiz uygulama ayarları altında Rust geçidiyle ret, düzeltilmiş kaynağın kaldırılması, etiketli sabit yanıt, gerçek kuyruk ve imzalı sonuç. İzin verilmeyen bağlantılar ağ isteği göndermeden sınanır. |
 | [Yetenek API’si](parity/check_capabilities.py) | Taslak ve kayıtlı politika kararı, veri sınıfı, katalog görünürlüğü, sürüm izni ve iptali, eşleşen kaynaklar, kota ve kullanım. Reddedilen istekte iş, sağlayıcı çağrısı veya kullanım kaydı oluşmaması |
 | [Yerel özet](parity/check_summary.py) | İzin iptali ve yeniden verilmesi, kaynak sürümü, bozuk önbellek, görev süresi, şema, kullanım ve CPU profilinde dış çağrı yapılmadan ret. Yerel işçi sentetiktir. |
@@ -62,6 +62,10 @@ tools/.venv/bin/python -m tests.performance.device --worker-port "$PILOT_PORT" -
 | [Metin](parity/check_text.py), [vektör](parity/check_embeddings.py), [görüntü](parity/check_vision.py), [ses](parity/check_audio.py) | Dil, görev, yetki, yönlendirme, zaman bütçesi, bozuk sağlayıcı yanıtı, kısmi sonuç ve faturalandırma |
 | [Yüz eşleşmesi](parity/check_vision.py), [kuyruk sonucu](e2e/check_consumer.py) ve [geçersiz eşleşme](e2e/check_failures.py) | Eşleşen yüzün `celebrity.id` değeri API yanıtında, PostgreSQL kaydında ve imzalı teslimatta korunur. Eşleşme nesnesinde kimlik eksikse dönüşüm başlamaz ve kullanım yazılmaz. |
 | [Kayıtlar](integration/check_records.py), [politikalar](integration/check_tenants.py), [platform](integration/check_platform.py), [kataloglar](integration/check_catalogs.py), [ses kataloğu](integration/check_voice_catalog.py), [günlükler](integration/check_logs.py) | Eşzamanlı yazımlar, anahtar değişimi, denetim kaydı, yapılandırma yenileme ve özel Unix soketi üzerinde SSE |
+| [Model kataloğu](integration/check_model_catalog.py) | Yedi sağlayıcının model listesi, sayfalama, yeni ve listeden kalkan modeller, hatada son listenin korunması, eşzamanlı yenileme ve yetkisiz istekte dış çağrı yapılmaması. Listelenen model kayıt olmadan yönlendirmeye giremez. |
+| [Bulut rotaları](integration/check_cloud_routes.py) | Sentetik sağlayıcılarla model değişimi. Deneme isteği, reddedilen model, geri dönüş, yeni sürümü izleme, kapanış tarihi, onaylı yedeğe geçiş, elle girilen tarih, cihaz rotası ve bulut izni olmayan tenant. |
+| [Yerel model kataloğu](integration/check_hub.py) | Sentetik Hugging Face ve motorla donanım uyumu, biçim, lisans onayı, disk ve bellek reddi, favoriler, tek indirme, iptal ve beklenmeyen dosya özeti. İsteğe bağlı vLLM sunucusunda onaylı hesap, tam paket indirme, bellek boşaltma, başlatma ve durdurma. Reddedilen istekte motora çağrı gitmez. |
+| [vLLM yöneticisi](integration/check_vllm_server.py) | Sentetik model deposu ve motorla sürdürülen indirme, dosya özeti, yönlendirme reddi, deneme isteği, metin dışı içerik reddi, çökme ve kapanış. Gerçek model veya GPU kullanmaz. |
 | [İşler](integration/check_jobs.py) ve [sahiplik](integration/check_leases.py) | Aynı anahtarlı yarış, 409, tenant sınırı, iptal, süresi dolan sahiplik ve sonuçla aynı işlemde kullanım ve teslimat |
 | [Tüketici](e2e/check_consumer.py) ve [hatalar](e2e/check_failures.py) | İki Rust geçidinden Rust tüketicisine altı etkin tür, iki kapalı tür, izin kaybı, eksik kuyruk indeksi, süreç ölümü, kurtarma |
 | [B02 iş tanılama](e2e/check_job_diagnostics.py) | Üç geçiş aşamasında hazır olma, örnek işin HTTP sonucu, 503 sonrası imzalı teslimat, aynı genel ret için iki ayrı iç neden ve [özel sayaçlar](../docs/operations/runbook.md#diagnose-job-failures) |

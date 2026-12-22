@@ -1,5 +1,5 @@
 //! Read each catalog from a single file descriptor. Atomic replacement changes the cache key.
-use crate::Error;
+use crate::{Error, cloud_routes::overlay};
 use axum::http::StatusCode;
 use serde_json::Value;
 use std::{
@@ -16,11 +16,16 @@ const MAX_BYTES: u64 = 4 * 1024 * 1024;
 #[derive(PartialEq, Eq)]
 struct Version(u64, i64, i64, u64);
 
+const ROUTING: &str = "models/routing.yaml";
+
 // Preserve source order for catalog lists without changing canonical JSON elsewhere.
 struct Catalog {
     ordered: Yaml,
     json: Arc<Value>,
 }
+
+// The packaged catalog, the routing file and their combination.
+type Extended = (Arc<Catalog>, Arc<Catalog>, Arc<Catalog>);
 
 pub struct Config {
     pub root: PathBuf,
@@ -31,6 +36,7 @@ pub struct Config {
     pub playground_daily_requests: i64,
     pub job_consumer_concurrency: i64,
     cache: Mutex<HashMap<String, (Version, Arc<Catalog>)>>,
+    extended: Mutex<HashMap<String, Extended>>,
 }
 
 fn unavailable() -> Error {
@@ -80,6 +86,7 @@ impl Config {
                 .and_then(|v| v.trim().parse().ok())
                 .unwrap_or(1),
             cache: Mutex::default(),
+            extended: Mutex::default(),
         }
     }
     pub async fn yaml(&self, relative: &str) -> Result<Value, Error> {
@@ -95,7 +102,43 @@ impl Config {
         Ok(self.catalog(relative).await?.ordered.clone())
     }
 
+    /// Every reader sees models and device routes added on this site.
     async fn catalog(&self, relative: &str) -> Result<Arc<Catalog>, Error> {
+        let extend = match relative {
+            "providers.yaml" => overlay::providers,
+            "device-profiles.yaml" => overlay::devices,
+            _ => return self.file(relative).await,
+        };
+        let base = self.file(relative).await?;
+        if !tokio::fs::try_exists(self.root.join(ROUTING))
+            .await
+            .map_err(|_| unavailable())?
+        {
+            return Ok(base);
+        }
+        let routing = self.file(ROUTING).await?;
+        if let Some((from, by, result)) = self
+            .extended
+            .lock()
+            .map_err(|_| unavailable())?
+            .get(relative)
+            && Arc::ptr_eq(from, &base)
+            && Arc::ptr_eq(by, &routing)
+        {
+            return Ok(result.clone());
+        }
+        let mut ordered = base.ordered.clone();
+        extend(&mut ordered, &routing.ordered);
+        let json = Arc::new(serde_json::to_value(&ordered).map_err(|_| unavailable())?);
+        let result = Arc::new(Catalog { ordered, json });
+        self.extended
+            .lock()
+            .map_err(|_| unavailable())?
+            .insert(relative.to_owned(), (base, routing, result.clone()));
+        Ok(result)
+    }
+
+    async fn file(&self, relative: &str) -> Result<Arc<Catalog>, Error> {
         // Callers pass catalog names defined by the service.
         let path = std::path::Path::new(relative);
         if !path.components().all(|c| matches!(c, Component::Normal(_)))
@@ -176,6 +219,31 @@ mod tests {
             assert_eq!(config.yaml(key).await.ok().unwrap()["version"], "site");
             std::fs::write(root.join(key), "[").unwrap();
             assert!(config.yaml(key).await.is_err());
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn routing_changes_refresh_the_extended_catalog() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir_all(root.join("models")).unwrap();
+        let config = Config::new(root.clone());
+        std::fs::write(
+            root.join("providers.yaml"),
+            "providers: {p: {tier: cloud, models: {a: {use: [t]}}}}",
+        )
+        .unwrap();
+        let names = async || {
+            let doc = config.yaml("providers.yaml").await.ok().unwrap();
+            let models = doc["providers"]["p"]["models"].as_object().unwrap().clone();
+            models.into_iter().map(|(name, _)| name).collect::<Vec<_>>()
+        };
+        assert_eq!(names().await, ["a"]);
+        for added in ["b", "c"] {
+            let text = format!("cloud_models: {{p: {{{added}: {{use: [t]}}}}}}");
+            std::fs::write(root.join("tmp"), text).unwrap();
+            std::fs::rename(root.join("tmp"), root.join(ROUTING)).unwrap();
+            assert_eq!(names().await, ["a", added]);
         }
         std::fs::remove_dir_all(root).unwrap();
     }

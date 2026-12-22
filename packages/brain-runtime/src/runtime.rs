@@ -79,7 +79,10 @@ impl Workers {
         mut read: impl FnMut(&'static str, &str, u16) -> Result<String, StartupError>,
     ) -> Result<Self, StartupError> {
         let mut origins = BTreeMap::new();
-        for (service, key, port) in WORKERS.into_iter().chain([("ollama", "OLLAMA_URL", 11434)]) {
+        for (service, key, port) in WORKERS.into_iter().chain([
+            ("ollama", "OLLAMA_URL", 11434),
+            ("vllm-llm", "VLLM_SERVER_URL", 8000),
+        ]) {
             origins.insert(service, read(key, service, port)?);
         }
         Ok(Self(Arc::new(origins)))

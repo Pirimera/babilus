@@ -10,19 +10,17 @@ OLLAMA_TIMEOUT = float(os.environ.get("OLLAMA_TIMEOUT", "120"))
 
 
 def resolve_model(
-    requested: str | None,
+    ollama_model: str | None,
+    model: str | None,
     *,
-    model_map: dict[str, str],
-    fallback: str,
     env_names: tuple[str, ...] = ("OLLAMA_MODEL",),
 ) -> str:
-    if requested:
-        return model_map.get(requested, requested)
-    for name in env_names:
-        value = os.environ.get(name, "").strip()
-        if value:
-            return value
-    return fallback
+    """The gateway sends the registered Ollama name. No model name is built in."""
+    names = (ollama_model, model, *(os.environ.get(name) for name in env_names))
+    for name in names:
+        if name and name.strip():
+            return name.strip()
+    raise ValueError("No model selected")
 
 
 def usage_from_ollama_payload(payload: dict[str, Any]) -> dict[str, int | str] | None:

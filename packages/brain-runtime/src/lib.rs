@@ -2,6 +2,7 @@
 mod audio;
 mod capabilities;
 mod cloud;
+mod cloud_routes;
 mod config;
 mod config_write;
 mod consumer;
@@ -9,8 +10,10 @@ mod dispatch;
 mod embedding;
 mod feedback;
 mod gpu;
+mod hub;
 mod jobs;
 mod logs;
+mod model_catalog;
 mod operations;
 mod platform;
 mod playground;
@@ -315,10 +318,17 @@ async fn serve(state: Gateway) -> Result<(), StartupError> {
         .merge(jobs::routes())
         .merge(voice_catalog::routes())
         .merge(platform::routes())
+        .merge(model_catalog::routes())
+        .merge(hub::routes())
+        .merge(cloud_routes::routes())
         .merge(text::routes())
         .merge(embedding::routes())
         .merge(feedback::routes())
         .merge(operations::routes());
+    // Isolated runs refresh on request only, which keeps their traffic deterministic.
+    if state.bind.is_some() {
+        model_catalog::schedule(state.clone());
+    }
     let app = operations::instrument(routes, &state).with_state(state);
     let listener = TcpListener::bind(bind)
         .await

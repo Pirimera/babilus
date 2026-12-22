@@ -223,7 +223,12 @@ def prepare(
         release.deploy(stage, pins, mode="check", profile=selected)
         if selected.offline:
             if profile and not selected.cpu:
-                offline.copy_weights(weights, site / "weights", selected.weights_sha256)
+                offline.copy_weights(
+                    weights,
+                    site / "weights",
+                    selected.weights_sha256,
+                    deployment.site_models(stage, selected.device),
+                )
             if current and not (current / "tools/lib/offline.py").is_file():
                 raise ReleaseError("Previous release lacks offline rollback support")
             offline.preflight(stage, deployment.resolve(stage, selected, pins))

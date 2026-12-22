@@ -19,6 +19,8 @@ from tools.ci.test_portable import PortableFixture
 from tools.lib import deployment as dp
 from tools.lib import image_archive, offline, release
 
+LOCAL_MODELS = dp.site_models(release.ROOT, dp.DGX)
+
 
 def graph(blobs: dict[str, bytes], role: str) -> str:
     """Multi-platform index, shared layers and platform-specific configs."""
@@ -222,7 +224,7 @@ class OfflineSiteTests(PortableFixture):
             if profile == "nvidia-single":
                 self.assertEqual(
                     {k: v["status"] for k, v in report["weights"].items()},
-                    dict.fromkeys(dp.GB10_MODELS, "missing"),
+                    dict.fromkeys(LOCAL_MODELS, "missing"),
                 )
             else:
                 self.assertFalse(report["weights"])
@@ -241,11 +243,11 @@ class OfflineSiteTests(PortableFixture):
         (models / "blobs" / "extra").write_bytes(b"unrelated")
         layer = {"digest": "sha256:" + digest, "size": len(blob)}
         raw = json.dumps({"config": layer, "layers": [layer]}).encode()
-        pins = dict.fromkeys(dp.GB10_MODELS, hashlib.sha256(raw).hexdigest())
+        pins = dict.fromkeys(LOCAL_MODELS, hashlib.sha256(raw).hexdigest())
         (source / "digests.json").write_text(json.dumps(pins))
         approved = hashlib.sha256((source / "digests.json").read_bytes()).hexdigest()
         with self.assertRaisesRegex(dp.ReleaseError, "unapproved"):
-            offline.copy_weights(source, self.site, "0" * 64)
+            offline.copy_weights(source, self.site, "0" * 64, LOCAL_MODELS)
         self.assertFalse(self.site.exists())
         for tag in pins:
             path = (models / "manifests/registry.ollama.ai/library").joinpath(
@@ -280,7 +282,7 @@ class OfflineSiteTests(PortableFixture):
                 portable.prepare(self.site, metadata, files, None)
             retained.unlink()
             self.assertEqual(
-                set(offline.weights(self.site / "weights", approved)[0].values()),
+                set(offline.weights(self.site / "weights", approved, pins)[0].values()),
                 {"missing"},
             )
 

@@ -32,7 +32,7 @@ task_routing:
         model: qwen3-30b-a3b
       fallback:
         tier: cloud
-        model: gpt-4.1
+        model: gpt-6-luna
         provider: openai
       default_max_ms: 45000
       stream: false

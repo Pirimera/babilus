@@ -30,6 +30,15 @@ retention rules. Use a matching gateway and consumer. Keep `BRAIN_RUN_LEDGER=0`
 until retention is configured. Review existing grants for newly supported
 capabilities and the new export requirements before enabling the timer.
 
+**Upgrading to schema 015.** This migration adds tables for provider model
+lists, favorites and model downloads. It changes no existing data. Apply it with the numbered migrations and
+replace the gateway and consumer together. An image built for 014 refuses 015,
+so an application rollback needs an image with the same migration history.
+The gateway then contacts each provider with a configured key on startup and
+every six hours to read its model list. Remove the provider key to stop that
+request. Copy `models/library.yaml` from the release defaults to the site's
+`config/` directory to show the suggested local models.
+
 **Before an upgrade that includes 009 or 010**, read the [protocol switch](#job-protocol-versions-009-and-010) before running the commands below. If the upgrade also includes 008, follow [the job key preparation steps](#job-keys-and-version-008). Keep the existing Redis instance available until the migration finishes.
 
 The gateway and job consumer require the migration history included in their image. An empty database starts from [the current schema](../../database/schema/init.sql). An existing database needs the [numbered migrations](../../database/migrations/). Run maintenance utilities from a secure checkout of the exact target revision, with Python 3.11. Supply `DATABASE_URL` through the private operator environment and load the original `JOB_SECRET_KEYS` and `JOB_SECRET_ACTIVE_VERSION`. Supply the original `REDIS_URL` for legacy secret migration and queue rebuild. Keep stores private. The service images contain only Rust binaries.
@@ -304,33 +313,46 @@ See [deployment guide](../deployment/README.md#rollback).
 
 ### vLLM migration (GB10 / single GPU)
 
-**Do not** start `vllm-llm` with the normal inference stack — unified memory + FlashInfer JIT will OOM and freeze the device.
-
-Daily operation stays on **Ollama** (`LLM_ENGINE=ollama`). vLLM is a manual, isolated cutover:
-
-```bash
-chmod +x tools/models/vllm-isolated-boot.sh tools/models/vllm-isolated-stop.sh
-./tools/models/vllm-isolated-boot.sh llm
-./tools/models/vllm-isolated-stop.sh   # rollback to Ollama-only
-```
-
-What the boot script does:
-
-1. Stops Ollama, VLM, TTS, SDXL, other vLLM servers
-2. Starts **only** `vllm-llm` with conservative flags (`gpu-memory-utilization=0.50`, `enforce-eager`, `max-model-len=4096`)
-3. Persists compile caches in Docker volumes (`vllm_torch_compile_cache`, `vllm_flashinfer_cache`)
-4. Sets `LLM_ENGINE=auto` on llm-service (vLLM when healthy, Ollama fallback)
-5. Restarts Ollama for fallback — generation profile stays **off** until manually started
-
-After first successful boot, increase steady-state limits in `.env`:
+Ollama stays the default engine. The optional `vllm-llm` service runs models that
+publishers offer only as safetensors, for example the official Bilge models. The
+release command does not start it. Enabling it on a site is a separate operator step:
 
 ```bash
-VLLM_GPU_MEMORY_UTIL=0.55
-VLLM_MAX_MODEL_LEN=8192
+docker compose -p brain-vllm --env-file .env -f deploy/compose/vllm.yaml --profile vllm up -d vllm-llm
 ```
 
-**Symptoms if ignored:** `cicc died signal 9`, SSH lag, containers exit 255.
+The pinned image is about 10 GB. The service joins the `deploy_internal` network. Set
+`VLLM_NETWORK` when the site uses another project name. It publishes no port and
+starts without a model, so this step claims no GPU memory.
 
+1. For a repository that needs approval, an authorized person accepts the license on
+   Hugging Face with the organization's account. Put a read-only token of that account
+   in `.env` as `HF_TOKEN` and repeat the command above.
+2. Open the console's catalog page. Download the model. An interrupted download
+   continues with the next attempt.
+3. Choose the model under **vLLM server** and press **start**.
+
+Starting unloads idle Ollama models and holds the text GPU until the model answers a
+short synthetic request. On a single-GPU device all local inference is unavailable
+meanwhile, and tasks use their permitted fallback. Plan several minutes for a large
+model and do it outside busy hours. The server refuses to start when too little memory
+is free. On unified memory it leaves 8 GiB for the system. It then reserves the
+weights plus a fixed context of 6 GiB. Ollama models load again in the remaining
+memory, so check that the default text model still fits.
+
+`llm-service` sends a model ID such as `vllm:publisher/name` to this server and never
+answers it with another model. Routing accepts the ID after it is added to
+`models/registry.yaml`. After a restart of the service or device, start the model again
+from the console. Until then its tasks use their fallback.
+
+To stop, press **stop** in the console. To remove the service, run the same compose
+command with `down`. Downloaded models stay in the `vllm_data` volume.
+
+`vllm-vlm` is still a manual experiment. **Do not** start it with the normal inference
+stack. `./tools/models/vllm-isolated-boot.sh vlm` stops the other GPU services first and
+`./tools/models/vllm-isolated-stop.sh` returns to Ollama.
+
+**Symptoms of too little memory:** `cicc died signal 9`, SSH lag, containers exit 255.
 ## Alerts (target)
 
 | Signal | Threshold | Action |

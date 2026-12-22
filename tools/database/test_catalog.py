@@ -61,3 +61,28 @@ def test_gpu_routing_must_identify_a_single_group(missing: bool) -> None:
     assert collect_config_issues(models_doc=candidate) == [
         "providers.local_llm: expected exactly one GPU mutex group"
     ]
+
+
+def test_services_contain_no_registered_model_names() -> None:
+    names = {
+        str(name)
+        for key, entry in load_models_bundle(config_dir=CONFIG_DIR)["registry"].items()
+        for name in (key, entry.get("ollama_tag"), entry.get("ollama_model"))
+        if name
+    }
+    assert "qwen3-30b-a3b" in names and "qwen3:30b-a3b" in names
+    sources = [
+        path
+        for folder in ("packages", "workers", "apps")
+        for pattern in ("*.py", "*.rs")
+        for path in (CONFIG_DIR.parent / folder).rglob(pattern)
+        if not {"tests", ".venv", "build", "target"} & set(path.parts)
+    ]
+    assert len(sources) > 50
+    found = [
+        f"{path.name}: {name}"
+        for path in sources
+        for name in names
+        if f'"{name}"' in path.read_text(encoding="utf-8")
+    ]
+    assert not found, found

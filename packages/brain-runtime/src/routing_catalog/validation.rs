@@ -2,9 +2,10 @@
 use super::{Settings, TEXT_TASKS, entries, invalid, local_provider};
 use crate::{
     Error,
+    cloud_routes::overlay,
     tenants::policy::{valid_override, valid_slot},
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 use yaml_serde::Value as Yaml;
 
 impl Settings {
@@ -117,8 +118,29 @@ impl Settings {
             })
     }
 
-    pub(super) fn validate(&self, doc: &Yaml) -> Result<(), Error> {
+    /// Apply the site additions of the candidate itself, not those on disk.
+    fn extended(&self, doc: &Yaml) -> Result<Self, Error> {
+        let mut providers = overlay::json(&json!({"providers":self.providers}))?;
+        let mut devices = overlay::json(&json!({"profiles":self.profiles}))?;
+        overlay::providers(&mut providers, doc);
+        overlay::devices(&mut devices, doc);
+        let plain = |yaml| serde_json::to_value::<Yaml>(yaml).map_err(|_| invalid());
+        Ok(Self {
+            providers: plain(providers)?["providers"].take(),
+            profiles: plain(devices)?["profiles"].take(),
+            ..self.clone()
+        })
+    }
+
+    pub(crate) fn validate(&self, doc: &Yaml) -> Result<(), Error> {
+        self.extended(doc)?.check(doc)
+    }
+
+    fn check(&self, doc: &Yaml) -> Result<(), Error> {
         let doc = serde_json::to_value(doc).map_err(|_| invalid())?;
+        if !overlay::valid(&doc) {
+            return Err(invalid());
+        }
         let valid_routes = ["sync", "async"].iter().all(|kind| {
             let routes = &doc["task_routing"][*kind];
             routes.as_object().is_some_and(|m| !m.is_empty())

@@ -276,7 +276,7 @@ def verify_config(
         if plan.profile.offline:
             engine = services["ollama"]["environment"]
             if (
-                vlm.get("OLLAMA_VLM_MODEL") != deployment.GB10_MODELS[1]
+                vlm.get("OLLAMA_VLM_MODEL") != plan.vision_model
                 or engine.get("OLLAMA_MODELS") != "/models"
                 or engine.get("OLLAMA_NOPRUNE") != "true"
                 or engine.get("OLLAMA_NO_CLOUD") != "true"
@@ -294,7 +294,9 @@ def verify_config(
                 for flag in ("LLM_MOCK", "VLM_MOCK")
             )
         ):
-            raise ReleaseError("GB10 requires the real Ollama Qwen3 path")
+            raise ReleaseError(
+                "GB10 requires real Ollama engines. OLLAMA_MODEL must match the device profile"
+            )
     return target
 
 

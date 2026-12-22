@@ -33,6 +33,8 @@ registry:
     mutex_group: light
     estimated_decode_toks_per_s: 35-45
     serving_stack: vllm
+    # Not in the Ollama library. An operator creates it under this name.
+    ollama_model: turkish-gemma-9b
     notes: Turkish fast path — TR rewrite/headline; vLLM weights at data/models/llm/turkish-gemma-9b-t1
   qwen3-vl-8b:
     family: vlm

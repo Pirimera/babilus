@@ -44,6 +44,25 @@ impl TryFrom<String> for Revision {
     }
 }
 
+fn conflict() -> Error {
+    Error::new(
+        StatusCode::CONFLICT,
+        "CONFIG_REVISION_CONFLICT",
+        "Catalog changed. Reload before saving.",
+    )
+}
+
+impl Revision {
+    /// Reject a stale draft early. The writer checks again under its lock.
+    pub(crate) fn check(&self, current: &str) -> Result<(), Error> {
+        if self.0 == current {
+            Ok(())
+        } else {
+            Err(conflict())
+        }
+    }
+}
+
 pub(crate) struct Snapshot {
     pub document: Yaml,
     pub revision: String,
@@ -141,15 +160,9 @@ fn update_file(
     fs::create_dir_all(parent).map_err(|_| unavailable())?;
     let directory = File::open(parent).map_err(|_| unavailable())?;
     directory.lock().map_err(|_| unavailable())?;
-    let current = || {
+    let current = || -> Result<Snapshot, Error> {
         let snapshot = read_file(path)?;
-        if snapshot.revision != revision.0 {
-            return Err(Error::new(
-                StatusCode::CONFLICT,
-                "CONFIG_REVISION_CONFLICT",
-                "Catalog changed. Reload before saving.",
-            ));
-        }
+        revision.check(&snapshot.revision)?;
         Ok(snapshot)
     };
     let mut document = current()?.document;

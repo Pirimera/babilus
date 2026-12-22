@@ -16,6 +16,12 @@ _BASE = os.environ.get("VLLM_LLM_URL", "http://vllm-llm:8000/v1").rstrip("/")
 _URL = f"{_BASE}/chat/completions"
 _TIMEOUT = float(os.environ.get("VLLM_TIMEOUT", "120"))
 NAME = "vllm"
+# Routing ID of a model on the managed server, for example vllm:publisher/name.
+_PREFIX = "vllm:"
+
+
+def owns(model: str | None) -> bool:
+    return bool(model) and str(model).startswith(_PREFIX)
 
 
 async def reachable(client: httpx.AsyncClient) -> bool:
@@ -51,15 +57,19 @@ def _usage_from_openai_payload(payload: dict[str, Any]) -> Usage:
 
 
 def _payload(request: Generation, *, stream: bool) -> dict[str, object]:
+    if not request.model:
+        raise ValueError("No model selected")
     # Let an unavailable target fail so the gateway can try the next authorized route.
     payload: dict[str, object] = {
-        "model": request.model or "qwen3-30b-a3b",
+        "model": request.model.removeprefix(_PREFIX),
         "messages": request.messages or [{"role": "user", "content": request.prompt}],
         "max_tokens": request.max_tokens,
         "temperature": request.temperature,
         "stream": stream,
         "chat_template_kwargs": {"enable_thinking": False},
     }
+    if request.json_mode:
+        payload["response_format"] = {"type": "json_object"}
     if stream:
         payload["stream_options"] = {"include_usage": True}
     return payload

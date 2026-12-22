@@ -263,6 +263,7 @@ impl Context {
             profile: &self.device,
             policy,
             registry: &self.settings.providers,
+            models: &self.settings.registry,
             task: &self.tasks[kind][task],
             production: &self.settings.defaults["llm"]["production"],
         };

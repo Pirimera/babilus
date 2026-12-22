@@ -27,7 +27,8 @@ def test_worker_failure_hides_input(exc, monkeypatch, caplog, image_base64) -> N
     monkeypatch.setattr(main, "MOCK", False)
     monkeypatch.setattr(main, "analyze", AsyncMock(side_effect=exc))
     response = TestClient(main.app).post(
-        "/infer", json={"image_base64": image_base64, "instruction": SIGNED_URL}
+        "/infer",
+        json={"model": "m", "image_base64": image_base64, "instruction": SIGNED_URL},
     )
     assert response.status_code == 200
     assert response.json()["status"] == "failed"

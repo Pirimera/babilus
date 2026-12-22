@@ -27,6 +27,11 @@ PREVIEW = "/v1/admin/routing/effective"
 TASK = "chat_completions"
 ALTERNATE = "qwen3-32b"
 FAST = "turkish-gemma-9b-t1"
+OLLAMA_NAMES = {
+    MODEL: "qwen3:30b-a3b",
+    ALTERNATE: "qwen3:32b",
+    FAST: "turkish-gemma-9b",
+}
 CLOUD = {"tier": "cloud", "provider": "anthropic", "model": "claude-sonnet-4-6"}
 
 
@@ -38,8 +43,11 @@ class ChatWorker(Worker):
     def __init__(self):
         super().__init__()
         self.budgets = []
+        self.names = dict(OLLAMA_NAMES)
 
     async def respond(self, reader, writer, first, payload, start):
+        # The registry supplies the engine name. The model ID stays unchanged.
+        assert payload["ollama_model"] == self.names.get(payload["model"])
         self.budgets.append(payload["timeout_seconds"])
         return await super().respond(reader, writer, first, payload, start)
 
@@ -49,7 +57,8 @@ async def run(role, service, keys, worker):
     root = config_root(redis)
     routing = root / "models/routing.yaml"
     devices = root / "devices/profiles.yaml"
-    original = {path: path.read_bytes() for path in (routing, devices)}
+    registry = root / "models/registry.yaml"
+    original = {path: path.read_bytes() for path in (routing, devices, registry)}
     observations = []
     charged = 0
     auth = admin(keys)
@@ -164,6 +173,17 @@ async def run(role, service, keys, worker):
                 latency_policy={"max_wait_seconds": 1.8},
             )
             await check("tenant-model", MODEL, timeout_ms=1800)
+            # A new engine name applies to the next request, without a restart.
+            changed = yaml.safe_load(original[registry])
+            changed["registry"][MODEL]["ollama_tag"] = "site:7b"
+            for doc, name in ((changed, "site:7b"), (None, OLLAMA_NAMES[MODEL])):
+                temp = registry.with_suffix(".test")
+                temp.write_bytes(
+                    yaml.safe_dump(doc).encode() if doc else original[registry]
+                )
+                temp.replace(registry)
+                worker.names[MODEL] = name
+                await check("engine-name-" + name, MODEL)
             await check("requested-over-tenant", FAST, requested=FAST, timeout_ms=1800)
 
             async def override(**spec):

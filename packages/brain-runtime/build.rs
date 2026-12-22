@@ -28,7 +28,7 @@ fn main() {
     }
     assert_eq!(
         ids.len(),
-        57,
+        71,
         "Review gateway coverage before accepting an operation set change"
     );
     code.push_str("_=>None}}\n");
@@ -43,7 +43,7 @@ fn main() {
     files.sort();
     assert_eq!(
         files.len(),
-        14,
+        15,
         "Review the runtime schema before changing its version"
     );
     code.push_str("const LEDGER:&[(&str,&str)]=&[");

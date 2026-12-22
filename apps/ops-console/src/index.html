@@ -556,7 +556,7 @@
       color: #a5f3fc;
     }
 
-    .alert.hidden { display: none !important; }
+    .alert.hidden, .panel.hidden { display: none !important; }
 
     .alert-prefix {
       color: var(--down);
@@ -1097,6 +1097,10 @@
           <span class="rail-btn-icon"><svg><use href="#icon-models"/></svg></span>
           <span class="rail-btn-label">Models</span>
         </button>
+        <button type="button" class="rail-btn" data-section="catalog" title="Catalog">
+          <span class="rail-btn-icon"><svg><use href="#icon-models"/></svg></span>
+          <span class="rail-btn-label">Catalog</span>
+        </button>
         <button type="button" class="rail-btn" data-section="routing" title="Routing">
           <span class="rail-btn-icon"><svg><use href="#icon-models"/></svg></span>
           <span class="rail-btn-label">Routing</span>
@@ -1134,6 +1138,11 @@
         <div id="incident-banner" class="alert incident hidden">
           <span class="alert-prefix">INCIDENT</span>
           <span>Maintenance mode is <strong>ON</strong> — /ready reports not ready. New work should pause. <button type="button" class="link-btn" id="goto-maintenance">open maintenance</button></span>
+        </div>
+
+        <div id="retirement-banner" class="alert incident hidden">
+          <span class="alert-prefix">MODELS</span>
+          <span><span id="retirement-text"></span> <button type="button" class="link-btn" id="goto-cloud-routes">open models</button></span>
         </div>
 
         <section id="dashboard" class="section active">
@@ -1325,6 +1334,88 @@
                 <tbody id="models-body"><tr class="empty"><td colspan="5">Loading…</td></tr></tbody>
               </table>
             </div>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <h3>Cloud models in use</h3>
+              <span class="hint">Every change is tried with a small provider request first. An approved successor takes over 14 days before a confirmed shutdown. Tenants with their own override are not changed.</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Used for</th><th>Current model</th><th>Status</th><th>Change to</th><th>Successor</th><th>Automatic change</th></tr></thead>
+                <tbody id="cloud-routes"><tr class="empty"><td colspan="6">Loading…</td></tr></tbody>
+              </table>
+            </div>
+            <datalist id="cloud-choices"></datalist>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <h3>Cloud models</h3>
+              <span class="hint" id="catalog-status">—</span>
+            </div>
+            <div class="panel-body padded">
+              <div class="action-row">
+                <input id="catalog-filter" type="text" placeholder="filter by provider or model" style="min-width: 240px;" />
+                <button id="catalog-refresh" type="button" class="primary">refresh lists</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Model</th><th>Provider</th><th>Status</th><th>In use</th><th>First seen</th></tr></thead>
+                <tbody id="catalog-body"><tr class="empty"><td colspan="5">Loading…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section id="catalog" class="section">
+          <div class="page-header">
+            <h2>// catalog</h2>
+            <p>Hugging Face models for this device. Downloads are available for compatible files only.</p>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>This device</h3><span class="hint" id="hub-hardware">—</span></div>
+            <div class="panel-body padded">
+              <form class="action-row" id="hub-form">
+                <input id="hub-query" type="text" maxlength="100" placeholder="search Hugging Face, e.g. bilge" style="min-width: 260px;" />
+                <button type="submit" class="primary">search</button>
+                <button type="button" id="hub-featured">recommended + favorites</button>
+              </form>
+            </div>
+          </div>
+          <div class="panel hidden" id="hub-server">
+            <div class="panel-head"><h3>vLLM server</h3><span class="hint" id="hub-server-memory"></span></div>
+            <div class="panel-body padded">
+              <p id="hub-server-state">—</p>
+              <div class="action-row">
+                <select id="hub-server-model" aria-label="Downloaded vLLM model"></select>
+                <button type="button" class="primary" data-hub-start="1">start</button>
+                <button type="button" class="danger" data-hub-stop="1">stop</button>
+              </div>
+              <p class="hint">Runs one model. Starting unloads idle Ollama models and pauses local inference on that GPU until the model answers. Routing does not change.</p>
+            </div>
+          </div>
+          <div class="panel hidden" id="hub-downloads">
+            <div class="panel-head"><h3>Downloads</h3><span class="hint">Installed models need registration before they serve requests.</span></div>
+            <div class="table-wrap"><table class="data-table">
+              <thead><tr><th>Model</th><th>Engine</th><th>File</th><th>Status</th><th>Progress</th><th></th></tr></thead>
+              <tbody id="hub-installs"></tbody>
+            </table></div>
+          </div>
+          <div class="panel hidden" id="hub-detail"></div>
+          <div class="panel">
+            <div class="panel-head"><h3>Compatible with this device</h3><span class="hint" id="hub-ok-count"></span></div>
+            <div class="table-wrap"><table class="data-table">
+              <thead><tr><th></th><th>Model</th><th>Size</th><th>Memory needed</th><th>License</th><th>Downloads</th><th></th></tr></thead>
+              <tbody id="hub-ok"><tr class="empty"><td colspan="7">Loading…</td></tr></tbody>
+            </table></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>Not compatible</h3><span class="hint" id="hub-no-count"></span></div>
+            <div class="table-wrap"><table class="data-table">
+              <thead><tr><th></th><th>Model</th><th>Size</th><th>Memory needed</th><th>License</th><th>Reason</th><th></th></tr></thead>
+              <tbody id="hub-no"><tr class="empty"><td colspan="7">Loading…</td></tr></tbody>
+            </table></div>
           </div>
         </section>
 
@@ -1570,6 +1661,10 @@
         <span class="bottom-nav-icon"><svg><use href="#icon-models"/></svg></span>
         <span class="bottom-nav-label">Models</span>
       </button>
+      <button type="button" class="bottom-nav-btn" data-section="catalog">
+        <span class="bottom-nav-icon"><svg><use href="#icon-models"/></svg></span>
+        <span class="bottom-nav-label">Catalog</span>
+      </button>
       <button type="button" class="bottom-nav-btn" data-section="audit">
         <span class="bottom-nav-icon"><svg><use href="#icon-audit"/></svg></span>
         <span class="bottom-nav-label">Audit</span>
@@ -1667,6 +1762,7 @@
       logs: 'logs',
       tenants: 'tenants',
       models: 'models',
+      catalog: 'catalog',
       routing: 'routing',
       providers: 'providers',
       audit: 'audit',
@@ -1695,6 +1791,9 @@
       }
       if (section === 'tenants') {
         refreshTenants().catch((e) => setError(e.message));
+      }
+      if (section === 'catalog') {
+        loadHub().catch((e) => setError(e.message));
       }
       if (section === 'routing') {
         refreshRouting().catch((e) => setError(e.message));
@@ -2305,6 +2404,343 @@
       }).join('');
     }
 
+    let modelCatalog = { providers: [], local: [] };
+
+    function catalogState(model) {
+      const used = model.in_use.platform_tasks.length || model.in_use.device || model.in_use.tenants;
+      if (model.listed === false) return used ? ['in use, not listed', 'down'] : ['not listed', 'warn'];
+      if (model.new) return ['new', 'ok'];
+      if (model.registered) return ['registered', 'ok'];
+      return [model.listed ? 'available' : 'packaged', 'warn'];
+    }
+
+    function renderModelCatalog() {
+      const filter = document.getElementById('catalog-filter').value.trim().toLowerCase();
+      const rows = modelCatalog.providers.flatMap((p) => p.models.map((m) => ({ p, m })))
+        .filter(({ p, m }) => (p.id + ' ' + m.id).toLowerCase().includes(filter));
+      const rank = ({ m }) => ['in use, not listed', 'new', 'registered'].indexOf(catalogState(m)[0]);
+      rows.sort((a, b) => ((rank(a) + 4) % 4) - ((rank(b) + 4) % 4) || a.p.id.localeCompare(b.p.id) || a.m.id.localeCompare(b.m.id));
+      document.getElementById('catalog-body').innerHTML = rows.map(({ p, m }) => {
+        const [label, kind] = catalogState(m);
+        const used = m.in_use.platform_tasks.concat(m.in_use.device ? ['device default'] : [],
+          m.in_use.tenants ? [m.in_use.tenants + ' tenant(s)'] : []);
+        return '<tr class="row-' + kind + '"><td title="' + escapeHtml(m.display_name || '') + '">' + escapeHtml(m.id) +
+          '</td><td>' + escapeHtml(p.display_name) + '</td><td>' + statusHtml(label, kind) +
+          (retirementText(m.retirement) ? '<br><span class="hint">' + escapeHtml(retirementText(m.retirement)) + '</span>' : '') + '</td><td>' +
+          escapeHtml(used.join(', ') || '—') + '</td><td>' + escapeHtml(m.first_seen || '—') + '</td></tr>';
+      }).join('') || '<tr class="empty"><td colspan="5">No matching models</td></tr>';
+      document.getElementById('catalog-status').textContent = modelCatalog.providers.map((p) =>
+        p.id + ': ' + (p.key_status !== 'configured' ? 'no key' : p.error || p.refreshed_at || 'pending') +
+        (p.key_status !== 'configured' ? '' : p.retirements_error ? ', shutdown dates ' + p.retirements_error : p.retirements_read_at ? '' : ', shutdown dates by hand')).join(' · ') || '—';
+    }
+
+    async function loadModelCatalog(refreshLists = false) {
+      const button = document.getElementById('catalog-refresh');
+      button.disabled = refreshLists;
+      try {
+        modelCatalog = refreshLists
+          ? await fetchJson('/v1/admin/catalog/refresh', { method: 'POST' })
+          : await fetchJson('/v1/admin/catalog/models');
+        renderModelCatalog();
+        await loadCloudRoutes();
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    let cloudRoutes = { revision: '', routes: [] };
+
+    const routeModes = [
+      ['notify', 'only notify me'],
+      ['successor', 'successor before shutdown'],
+      ['newest', 'also follow newer versions'],
+    ];
+
+    // Whether an approved successor is ready to take over by itself.
+    function routeCovered(r) {
+      return r.mode !== 'notify' && !!r.successor && r.successor.eligible && !r.last_failure;
+    }
+
+    function retirementText(t) {
+      if (!t || !t.retires_on) return '';
+      const days = t.days_left < 0 ? '' : ' (' + t.days_left + ' days)';
+      if (t.confirmed) return (t.days_left < 0 ? 'shut down on ' : 'shuts down on ') + t.retires_on + days;
+      return 'can shut down from ' + t.retires_on + ' on, no fixed date' + days;
+    }
+
+    function routeState(r) {
+      const t = r.retirement;
+      const near = !!t && !!t.retires_on && t.days_left <= 90;
+      if (r.key_status !== 'configured') return ['no provider key', 'warn'];
+      if (r.listed === false) return ['no longer listed', 'down'];
+      if (near && t.confirmed && !routeCovered(r)) return [r.successor ? 'shutdown needs attention' : 'shutdown, no successor', t.days_left <= 30 ? 'down' : 'warn'];
+      if (near && t.confirmed) return ['change planned', 'warn'];
+      if (near) return ['shutdown possible', 'warn'];
+      return r.newer ? ['newer version available', 'warn'] : ['ok', 'ok'];
+    }
+
+    function renderRetirementBanner() {
+      const open = cloudRoutes.routes.filter((r) => r.key_status === 'configured' && !r.overridden_by_device && routeState(r)[1] === 'down' && !(r.listed === false && routeCovered(r)));
+      document.getElementById('retirement-text').textContent = open.map((r) =>
+        r.id + ': ' + r.model + ' ' + (retirementText(r.retirement) || 'is no longer listed') + (r.successor ? '' : ', no approved successor')).join(' · ');
+      document.getElementById('retirement-banner').classList.toggle('hidden', !open.length);
+    }
+
+    function renderCloudRoutes() {
+      document.getElementById('cloud-choices').innerHTML = modelCatalog.providers
+        .filter((p) => p.key_status === 'configured')
+        .flatMap((p) => p.models.filter((m) => m.listed).map((m) => '<option value="' + escapeHtml(p.id + ':' + m.id) + '"></option>')).join('');
+      document.getElementById('cloud-routes').innerHTML = cloudRoutes.routes.map((r) => {
+        const id = escapeHtml(r.id);
+        const t = r.retirement;
+        const [label, kind] = routeState(r);
+        const notes = [retirementText(t)]
+          .concat(r.switch_on && routeCovered(r) ? ['changes to ' + r.successor.model + ' from ' + r.switch_on] : [])
+          .concat(t && t.replacement ? ['provider suggests ' + t.replacement] : [])
+          .concat(r.successor && !r.successor.eligible ? ['the successor is not available'] : [])
+          .concat(r.overridden_by_device ? ['device route applies instead'] : [])
+          .concat(r.last_failure ? ['automatic change to ' + r.last_failure.model + ' failed: ' + r.last_failure.error] : [])
+          .filter(Boolean);
+        const next = r.successor ? r.successor.provider + ':' + r.successor.model
+          : t && t.replacement ? r.provider + ':' + t.replacement : r.newer ? r.provider + ':' + r.newer : '';
+        const model = (kindName, value, text) => '<input type="text" list="cloud-choices" placeholder="provider:model" aria-label="' + text + '" data-' + kindName + '="' + id + '" value="' + escapeHtml(value) + '" />';
+        return '<tr class="row-' + kind + '"><td>' + (r.task ? id : 'all text tasks on this device (' + escapeHtml(r.slot) + ')') + '</td><td>' +
+          escapeHtml(r.provider + ':' + r.model) + '<details><summary class="hint">shutdown date</summary><div class="action-row"><input type="date" aria-label="shutdown date" data-route-date="' + id +
+          '" value="' + escapeHtml(t && t.source === 'manual' && t.retires_on || '') + '" /><button type="button" data-route-retire="' + id + '">save date</button></div></details></td><td>' +
+          statusHtml(label, kind) + (notes.length ? '<br><span class="hint">' + escapeHtml(notes.join(' · ')) + '</span>' : '') +
+          '</td><td><div class="action-row">' + model('route-model', r.newer ? r.provider + ':' + r.newer : '', 'new model') +
+          '<button type="button" class="primary" data-route-apply="' + id + '">test and change</button>' +
+          (r.previous ? '<button type="button" data-route-back="' + id + '">back to ' + escapeHtml(r.previous.model) + '</button>' : '') +
+          '</div></td><td><div class="action-row">' + model('route-next', next, 'successor') +
+          '<button type="button" data-route-approve="' + id + '">' + (r.successor ? 'approved · change' : 'test and approve') + '</button>' +
+          (r.successor ? '<button type="button" data-route-clear="' + id + '">remove</button>' : '') +
+          '</div></td><td><select aria-label="automatic change" data-route-mode="' + id + '">' + routeModes.map(([value, text]) =>
+            '<option value="' + value + '"' + (r.mode === value ? ' selected' : '') + '>' + text + '</option>').join('') + '</select></td></tr>';
+      }).join('') || '<tr class="empty"><td colspan="6">No cloud routes</td></tr>';
+      renderRetirementBanner();
+    }
+
+    async function loadCloudRoutes() {
+      cloudRoutes = await fetchJson('/v1/admin/cloud/routes');
+      renderCloudRoutes();
+    }
+
+    async function saveCloudRoutes(path, body, message) {
+      const controls = document.querySelectorAll('#cloud-routes button, #cloud-routes input, #cloud-routes select');
+      controls.forEach((c) => { c.disabled = true; });
+      try {
+        cloudRoutes = await fetchJson(path, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        setInfo(message);
+      } catch (e) {
+        await loadCloudRoutes().catch(() => {});
+        throw e;
+      } finally {
+        renderCloudRoutes();
+      }
+    }
+
+    function changeCloudRoute(route, change, message) {
+      const next = route.successor && { provider: route.successor.provider, model: route.successor.model };
+      return saveCloudRoutes('/v1/admin/cloud/routes/' + encodeURIComponent(route.id),
+        { revision: cloudRoutes.revision, provider: route.provider, model: route.model, mode: route.mode, successor: next, ...change },
+        route.id + ' ' + message);
+    }
+
+    function chosenModel(target) {
+      const value = target.parentElement.querySelector('input').value.trim();
+      const split = value.indexOf(':');
+      if (split < 1) throw new Error('Choose a model as provider:model');
+      return { provider: value.slice(0, split), model: value.slice(split + 1) };
+    }
+
+    async function cloudRouteAction(event) {
+      const data = event.target.dataset;
+      const route = cloudRoutes.routes.find((r) => [data.routeApply, data.routeBack, data.routeMode, data.routeApprove, data.routeClear, data.routeRetire].includes(r.id));
+      if (!route) return;
+      if (data.routeMode) {
+        await changeCloudRoute(route, { mode: event.target.value }, 'saved');
+      } else if (data.routeBack) {
+        // Following newer versions would undo the return at the next refresh.
+        await changeCloudRoute(route, { ...route.previous, mode: route.mode === 'newest' ? 'successor' : route.mode }, 'uses ' + route.previous.model);
+      } else if (data.routeApprove) {
+        const next = chosenModel(event.target);
+        await changeCloudRoute(route, { successor: next }, 'has the approved successor ' + next.model);
+      } else if (data.routeClear) {
+        await changeCloudRoute(route, { successor: null }, 'has no successor');
+      } else if (data.routeRetire) {
+        await saveCloudRoutes('/v1/admin/cloud/retirements', { provider: route.provider, model: route.model,
+          retires_on: event.target.parentElement.querySelector('input').value || null }, 'shutdown date of ' + route.model + ' saved');
+      } else {
+        const next = chosenModel(event.target);
+        await changeCloudRoute(route, next, 'uses ' + next.provider + ':' + next.model);
+      }
+    }
+    const hubReasons = {
+      no_local_engine: 'this installation has no local model engine',
+      memory_unknown: 'device memory could not be read',
+      disk_unknown: 'free disk space could not be read',
+      unsupported_format: 'no GGUF or safetensors weights',
+      model_server_unavailable: 'needs the optional vLLM server',
+      access_token_required: 'needs a Hugging Face token on the vLLM server',
+      no_chat_template: 'cannot answer chat requests',
+      custom_code: 'needs unreviewed Python code',
+      unsupported_task: 'not a text or vision-language model',
+      license_approval_required: 'publisher approval required on Hugging Face',
+      insufficient_memory: 'not enough memory',
+      insufficient_disk: 'not enough disk space',
+      unsupported_file: 'incomplete, split or nested files',
+      hub_unavailable: 'Hugging Face is not reachable',
+      not_found: 'no longer on Hugging Face',
+    };
+    let hub = { models: [], open: null, timer: null, serverTimer: null };
+
+    function gib(bytes) {
+      return bytes == null ? '—' : (bytes / 1073741824).toFixed(1) + ' GiB';
+    }
+
+    function hubReasonText(reasons) {
+      return reasons.map((r) => hubReasons[r] || r).join(', ');
+    }
+
+    function hubPath(kind, id) {
+      return '/v1/admin/hub/' + kind + '/' + id.split('/').map(encodeURIComponent).join('/');
+    }
+
+    function renderHub(data) {
+      hub.models = data.models;
+      const hw = data.hardware;
+      document.getElementById('hub-hardware').textContent = hw.label + ' · memory ' + gib(hw.memory_bytes) + ' (' + hw.memory_source +
+        '), up to ' + gib(hw.usable_memory_bytes) + ' per model · free disk ' + gib(hw.free_disk_bytes);
+      const row = (m) => {
+        const c = m.compatibility;
+        const good = c.status === 'compatible';
+        const tags = (m.recommended ? ' <span class="hint">recommended</span>' : '') + (m.kind ? ' <span class="hint">' + escapeHtml(m.kind) + '</span>' : '');
+        return '<tr class="row-' + (good ? 'ok' : 'down') + '"><td><button type="button" class="link-btn" data-hub-favorite="' + escapeHtml(m.id) +
+          '" aria-pressed="' + m.favorite + '" title="favorite">' + (m.favorite ? '★' : '☆') + '</button></td><td title="' + escapeHtml(m.notes || '') + '">' +
+          escapeHtml(m.id) + tags + '</td><td>' + (m.parameters ? (m.parameters / 1e9).toFixed(1) + 'B' : '—') + '</td><td>' +
+          (c.estimated && c.required_memory_bytes ? '~' : '') + gib(c.required_memory_bytes) + '</td><td>' + escapeHtml(m.license || 'not stated') + '</td><td>' +
+          escapeHtml(good ? (m.downloads ?? '—') : hubReasonText(c.reasons) || 'open the model to check') + '</td><td><button type="button" data-hub-open="' + escapeHtml(m.id) +
+          '">' + (good ? 'files' : 'details') + '</button></td></tr>';
+      };
+      for (const [name, good] of [['ok', true], ['no', false]]) {
+        const list = data.models.filter((m) => (m.compatibility.status === 'compatible') === good);
+        document.getElementById('hub-' + name).innerHTML = list.map(row).join('') || '<tr class="empty"><td colspan="7">No models</td></tr>';
+        document.getElementById('hub-' + name + '-count').textContent = list.length + ' model(s)';
+      }
+    }
+
+    async function loadHub() {
+      const query = document.getElementById('hub-query').value.trim();
+      renderHub(await fetchJson('/v1/admin/hub/models' + (query ? '?query=' + encodeURIComponent(query) : '')));
+      await Promise.all([loadInstalls(), loadModelServer()]);
+    }
+
+    function renderModelServer(server) {
+      const models = document.getElementById('hub-server-model');
+      const chosen = models.value || server.repository;
+      const kind = server.state === 'running' ? 'ok' : server.state === 'starting' ? 'warn' : 'down';
+      document.getElementById('hub-server').classList.toggle('hidden', server.state === 'unavailable');
+      document.getElementById('hub-server-memory').textContent = 'free memory ' + gib(server.free_memory_bytes) + ' of ' + gib(server.memory_bytes) +
+        ' · Hugging Face token ' + (server.access_token ? 'configured' : 'not configured');
+      document.getElementById('hub-server-state').innerHTML = statusHtml(server.state + (server.error ? ': ' + server.error : ''), kind) + ' ' + escapeHtml(server.repository || '');
+      models.innerHTML = server.models.map((m) => '<option value="' + escapeHtml(m.repository) + '"' + (m.fits ? '' : ' disabled') + (m.repository === chosen ? ' selected' : '') + '>' +
+        escapeHtml(m.repository) + ' · ' + gib(m.required_memory_bytes) + (m.fits ? '' : ' · not enough memory') + '</option>').join('') || '<option value="">no downloaded model</option>';
+      document.querySelector('[data-hub-start]').disabled = server.state === 'starting' || !server.models.some((m) => m.fits);
+      document.querySelector('[data-hub-stop]').disabled = server.state === 'stopped';
+      clearTimeout(hub.serverTimer);
+      if (activeSection === 'catalog' && server.state === 'starting') {
+        hub.serverTimer = setTimeout(() => loadModelServer().catch((e) => setError(e.message)), 3000);
+      }
+    }
+
+    async function loadModelServer() {
+      renderModelServer(await fetchJson('/v1/admin/hub/server'));
+    }
+
+    async function changeModelServer(repository) {
+      const buttons = [...document.querySelectorAll('[data-hub-start],[data-hub-stop]')];
+      buttons.forEach((b) => { b.disabled = true; });
+      try {
+        renderModelServer(await fetchJson('/v1/admin/hub/server', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ repository }) }));
+      } catch (error) {
+        await loadModelServer();
+        throw error;
+      }
+    }
+
+    function renderHubDetail(model) {
+      hub.open = model;
+      const panel = document.getElementById('hub-detail');
+      const usable = model.variants.some((v) => v.installable);
+      panel.classList.remove('hidden');
+      panel.innerHTML = '<div class="panel-head"><h3>' + escapeHtml(model.id) + '</h3><a class="hint" target="_blank" rel="noopener noreferrer" href="' +
+        escapeHtml(model.url) + '">model card and license</a></div><div class="panel-body padded">' +
+        (model.notes ? '<p>' + escapeHtml(model.notes) + '</p>' : '') +
+        (usable ? '<label><input type="checkbox" id="hub-license" /> I reviewed and accept the license: ' + escapeHtml(model.license || 'not stated') + '</label>'
+          : '<p>' + escapeHtml(hubReasonText(model.compatibility.reasons)) + '</p>') +
+        '</div><div class="table-wrap"><table class="data-table"><thead><tr><th>File</th><th>Engine</th><th>Download</th><th>Memory needed</th><th>Compatibility</th><th></th></tr></thead><tbody>' +
+        (model.variants.map((v) => '<tr class="row-' + (v.installable ? 'ok' : 'down') + '"><td>' + escapeHtml(v.engine === 'vllm' ? 'all safetensors files' : v.file) + '</td><td>' + escapeHtml(v.engine) + '</td><td>' + gib(v.size_bytes) + '</td><td>~' +
+          gib(v.required_memory_bytes) + '</td><td>' + escapeHtml(v.installable ? 'compatible' : hubReasonText(v.reasons)) + '</td><td><button type="button" class="primary" data-hub-install="' +
+          escapeHtml(v.file) + '" disabled>download</button></td></tr>').join('') || '<tr class="empty"><td colspan="6">No downloadable files</td></tr>') + '</tbody></table></div>';
+    }
+
+    function updateHubButtons() {
+      const accepted = !!document.getElementById('hub-license')?.checked;
+      document.querySelectorAll('[data-hub-install]').forEach((button) => {
+        const variant = hub.open.variants.find((v) => v.file === button.dataset.hubInstall);
+        button.disabled = !(accepted && variant?.installable);
+      });
+    }
+
+    async function loadInstalls() {
+      const { installs } = await fetchJson('/v1/admin/hub/installs');
+      document.getElementById('hub-downloads').classList.toggle('hidden', !installs.length);
+      document.getElementById('hub-installs').innerHTML = installs.map((i) => {
+        const kind = i.state === 'installed' ? 'ok' : i.state === 'downloading' ? 'warn' : 'down';
+        return '<tr class="row-' + kind + '"><td>' + escapeHtml(i.repository) + '</td><td>' + escapeHtml(i.engine) + '</td><td>' + escapeHtml(i.file) + '</td><td>' +
+          statusHtml(i.state + (i.error ? ': ' + i.error : ''), kind) + '</td><td>' + Math.floor(100 * i.completed_bytes / i.size_bytes) + '% of ' + gib(i.size_bytes) +
+          '</td><td>' + (i.state === 'downloading' ? '<button type="button" class="danger" data-hub-cancel="' + escapeHtml(i.id) + '">cancel</button>' : '') + '</td></tr>';
+      }).join('');
+      clearTimeout(hub.timer);
+      const busy = installs.some((i) => i.state === 'downloading');
+      // A finished vLLM download becomes a startable model.
+      if (hub.downloading && !busy) await loadModelServer();
+      hub.downloading = busy;
+      if (activeSection === 'catalog' && busy) {
+        hub.timer = setTimeout(() => loadInstalls().catch((e) => setError(e.message)), 3000);
+      }
+    }
+
+    async function hubAction(event) {
+      const data = event.target.dataset;
+      if (data.hubOpen) {
+        renderHubDetail((await fetchJson(hubPath('models', data.hubOpen))).model);
+      } else if (data.hubFavorite) {
+        const model = hub.models.find((m) => m.id === data.hubFavorite);
+        await fetchJson(hubPath('favorites', model.id), { method: model.favorite ? 'DELETE' : 'PUT' });
+        model.favorite = !model.favorite;
+        event.target.textContent = model.favorite ? '★' : '☆';
+        event.target.setAttribute('aria-pressed', String(model.favorite));
+      } else if (data.hubInstall) {
+        event.target.disabled = true;
+        try {
+          await fetchJson('/v1/admin/hub/installs', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ repository: hub.open.id, file: data.hubInstall, accept_license: true }) });
+          await loadInstalls();
+        } finally {
+          updateHubButtons();
+        }
+      } else if (data.hubStart) {
+        await changeModelServer(document.getElementById('hub-server-model').value || null);
+      } else if (data.hubStop) {
+        await changeModelServer(null);
+      } else if (data.hubCancel) {
+        await fetchJson('/v1/admin/hub/installs/' + encodeURIComponent(data.hubCancel), { method: 'DELETE' });
+        await loadInstalls();
+      }
+    }
+
     function formatRouteSlot(slot) {
       if (!slot || typeof slot !== 'object') return '—';
       const tier = slot.tier || '?';
@@ -2456,6 +2892,7 @@
 
       const models = await fetchJson('/v1/admin/models');
       renderModels(models.models || []);
+      await loadModelCatalog();
 
       await refreshRouting();
       await refreshProviders();
@@ -2514,6 +2951,24 @@
     });
 
     document.getElementById('refresh-now').addEventListener('click', refresh);
+    document.getElementById('catalog-refresh').addEventListener('click', () => loadModelCatalog(true).catch((e) => setError(e.message)));
+    document.getElementById('hub-form').addEventListener('submit', (event) => {
+      event.preventDefault();
+      loadHub().catch((e) => setError(e.message));
+    });
+    document.getElementById('hub-featured').addEventListener('click', () => {
+      document.getElementById('hub-query').value = '';
+      loadHub().catch((e) => setError(e.message));
+    });
+    document.getElementById('catalog').addEventListener('click', (event) => hubAction(event).catch((e) => setError(e.message)));
+    document.getElementById('catalog').addEventListener('change', updateHubButtons);
+    document.getElementById('cloud-routes').addEventListener('click', (event) => {
+      if (event.target.tagName === 'BUTTON') cloudRouteAction(event).catch((e) => setError(e.message));
+    });
+    document.getElementById('cloud-routes').addEventListener('change', (event) => {
+      if (event.target.dataset.routeMode) cloudRouteAction(event).catch((e) => setError(e.message));
+    });
+    document.getElementById('catalog-filter').addEventListener('input', renderModelCatalog);
     document.getElementById('maint-on').addEventListener('click', () => setMaintenance(true).catch((e) => setError(e.message)));
     document.getElementById('maint-off').addEventListener('click', () => setMaintenance(false).catch((e) => setError(e.message)));
     document.getElementById('drain-queue').addEventListener('click', () => drainQueue().catch((e) => setError(e.message)));
@@ -2524,6 +2979,7 @@
     document.getElementById('audit-apply').addEventListener('click', () => refreshAudit(100).catch((e) => setError(e.message)));
     document.getElementById('audit-export').addEventListener('click', exportAuditCsv);
     document.getElementById('goto-maintenance').addEventListener('click', () => navigateToSection('maintenance'));
+    document.getElementById('goto-cloud-routes').addEventListener('click', () => navigateToSection('models'));
 
     document.querySelectorAll('.rail-btn, .bottom-nav-btn').forEach((btn) => {
       btn.addEventListener('click', () => navigateToSection(btn.dataset.section));

@@ -13,7 +13,7 @@ from tests.parity.environment import gateways
 
 def operations():
     validate(SPEC)
-    assert len(OPERATIONS) == sum(len(item) for item in SPEC["paths"].values()) == 57
+    assert len(OPERATIONS) == sum(len(item) for item in SPEC["paths"].values()) == 71
     return {
         name: (method.upper(), path) for name, (method, path, _) in OPERATIONS.items()
     }
@@ -148,7 +148,7 @@ async def main():
                                 ), table
                             assert not await redis.keys("queue:jobs:*")
         assert not worker.calls
-    print("57 HTTP operations, route labels, identity and per-tenant rate limits OK")
+    print("71 HTTP operations, route labels, identity and per-tenant rate limits OK")
 
 
 if __name__ == "__main__":

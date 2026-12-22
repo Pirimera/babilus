@@ -18,7 +18,7 @@ use std::time::Duration;
 use tokio::time::{Instant, timeout, timeout_at};
 
 use crate::playground::{Access, PLAYGROUND, default_locale, supplied_tenant};
-pub(crate) use plan::{Routing, Target, instruction, render, timeout_ms};
+pub(crate) use plan::{Routing, Target, instruction, ollama_model, render, timeout_ms};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -256,6 +256,7 @@ async fn infer(
     }
     let mut payload = plan.payload.clone();
     payload["model"] = json!(target.model);
+    payload["ollama_model"] = json!(target.ollama_model);
     payload["timeout_seconds"] = json!(remaining.as_secs_f64());
     let request = app
         .http
@@ -305,7 +306,7 @@ async fn run_chain(
         }
         if timeout_at(
             plan.deadline,
-            app.stores.circuit_open(target.tier(), target.circuit_id()),
+            app.stores.circuit_open(target.tier(), &target.label()),
         )
         .await
         .map_err(|_| Error::backend())?
@@ -338,7 +339,7 @@ async fn run_chain(
             let _ = timeout_at(
                 plan.deadline,
                 app.stores
-                    .finish_attempt(target.tier(), target.circuit_id(), true),
+                    .finish_attempt(target.tier(), &target.label(), true),
             )
             .await;
             attempt["status"] = json!("ok");

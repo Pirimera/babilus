@@ -29,6 +29,9 @@ class DeploymentTests(unittest.TestCase):
         self.catalog = Path("config/devices/profiles.yaml")
         (self.root / self.catalog.parent).mkdir(parents=True)
         shutil.copyfile(release.ROOT / self.catalog, self.root / self.catalog)
+        self.registry = self.root / "config/models/registry.yaml"
+        self.registry.parent.mkdir()
+        shutil.copyfile(release.ROOT / "config/models/registry.yaml", self.registry)
         shutil.copytree(release.ROOT / "deploy/compose", self.root / "deploy/compose")
         (self.root / ".release-source").write_text("a" * 40)
         env = patch.dict(
@@ -251,6 +254,27 @@ class DeploymentTests(unittest.TestCase):
         path.write_text("profiles: [")
         with self.assertRaises(dp.ReleaseError):
             dp.resolve(self.root, self.target(), {})
+
+    def test_local_models_come_from_the_device_profile_and_registry(self) -> None:
+        models = dp.site_models(self.root, dp.DGX)
+        self.assertEqual(list(models), ["qwen3:30b-a3b", "qwen3-vl:8b-instruct"])
+        self.assertEqual(set(models.values()), {"apache-2.0"})
+        catalog = self.root / self.catalog
+        original = catalog.read_text()
+        catalog.write_text(original.replace("llm: qwen3-30b-a3b", "llm: qwen3-32b"))
+        plan = dp.resolve(self.root, dp.LEGACY, {})
+        self.assertEqual(plan.model, "qwen3:32b")
+        self.assertEqual(plan.vision_model, "qwen3-vl:8b-instruct")
+        for model in ("missing", "qwen3-vl-8b", "turkish-gemma-9b-t1"):
+            catalog.write_text(original.replace("llm: qwen3-30b-a3b", f"llm: {model}"))
+            with self.subTest(model=model), self.assertRaises(dp.ReleaseError):
+                dp.resolve(self.root, dp.LEGACY, {})
+        catalog.write_text(original)
+        registry = self.registry.read_text()
+        for tag in ("../escape:1b", "library/x:1b", "no-tag", "7"):
+            self.registry.write_text(registry.replace("qwen3:30b-a3b", tag))
+            with self.subTest(tag=tag), self.assertRaises(dp.ReleaseError):
+                dp.resolve(self.root, dp.LEGACY, {})
 
     def test_rejects_exposure_digest_and_device_drift(self) -> None:
         profile = self.target()

@@ -18,9 +18,9 @@ use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use yaml_serde::Value as Yaml;
 
-const FILE: &str = "models/routing.yaml";
+pub(crate) const FILE: &str = "models/routing.yaml";
 
-const TEXT_TASKS: [&str; 6] = [
+pub(crate) const TEXT_TASKS: [&str; 6] = [
     "chat_completions",
     "content_enrich",
     "text_generate",
@@ -44,7 +44,8 @@ fn invalid() -> Error {
     )
 }
 
-struct Settings {
+#[derive(Clone)]
+pub(crate) struct Settings {
     profile_id: String,
     profiles: Value,
     defaults: Value,
@@ -76,6 +77,11 @@ pub(crate) fn local_provider<'a>(providers: &'a Value, capability: &str) -> Opti
 pub(crate) async fn preflight(app: &Gateway) -> Result<(), Error> {
     let settings = Settings::load(app).await?;
     settings.validate(&app.config.ordered_yaml(FILE).await?)
+}
+
+/// Catalogs a routing candidate must agree with.
+pub(crate) async fn references(app: &Gateway) -> Result<Settings, Error> {
+    Settings::load(app).await
 }
 
 impl Settings {

@@ -116,7 +116,7 @@ cd /opt/brain
 ./tools/release/production-stack-up.sh compose ps
 ```
 
-DGX Spark GB10 uses Ollama with `qwen3:30b-a3b`. Production Compose defaults `LLM_MOCK` and `VLM_MOCK` to `false` on both application roles and their workers. GB10 preflight rejects a mock on any of these services. The startup command checks existing weights. For a new device, provision weights explicitly before normal startup. The following preparation uses only the Ollama service and its persistent volume.
+DGX Spark GB10 uses Ollama. The text and vision models come from the device profile and their `ollama_tag` in `config/models/registry.yaml`, by default `qwen3:30b-a3b` and `qwen3-vl:8b-instruct`. After selecting another text model, set the matching `OLLAMA_MODEL` in `.env`. Production Compose defaults `LLM_MOCK` and `VLM_MOCK` to `false` on both application roles and their workers. GB10 preflight rejects a mock on any of these services. The startup command checks existing weights. For a new device, provision weights explicitly before normal startup. The following preparation uses only the Ollama service and its persistent volume.
 
 ```bash
 ./tools/release/production-stack-up.sh compose up -d --no-build ollama
@@ -124,7 +124,7 @@ DGX Spark GB10 uses Ollama with `qwen3:30b-a3b`. Production Compose defaults `LL
 ./tools/release/production-stack-up.sh compose exec -T ollama ollama pull qwen3-vl:8b-instruct
 ```
 
-No model is removed on startup. Keep vLLM under the [manual isolated procedure](../operations/runbook.md#vllm-migration-gb10--single-gpu). Image generation, speech, training and cloud credits are outside normal startup. For CPU-only development use the [local stack](../../README.md#quick-start-local-dev).
+No model is removed on startup. vLLM is an [optional service](../operations/runbook.md#vllm-migration-gb10--single-gpu). Image generation, speech, training and cloud credits are outside normal startup. For CPU-only development use the [local stack](../../README.md#quick-start-local-dev).
 
 ## Device layout
 
@@ -266,8 +266,10 @@ families, task capabilities and model-specific `use` lists with
 `espeak-ng` engine. Remove the old `audio_tts.primary` selection. Move the
 optional labels and moderation fallback into `vision_analyze.fallback`.
 Omit it if cloud fallback was disabled. Review any duplicate rewrite and
-generation targets. On Ollama, a selection of `qwen3-32b` requires
-`qwen3:32b`. On vLLM, the served name must match the selected model ID.
+generation targets. On Ollama, the registry entry of a selected model names
+the required tag, such as `qwen3:32b` for `qwen3-32b`. Copy the
+[added registry fields](../../config/README.md#models-split-bundle) for models your site uses. On vLLM, the
+served name must match the selected model ID.
 
 Upgrade the admin client, its proxy, the gateway, the job consumer and workers
 together. All three catalog PUTs require the `revision` from the draft's GET.

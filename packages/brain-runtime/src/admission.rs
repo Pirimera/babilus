@@ -345,7 +345,7 @@ impl Stores {
     pub async fn fail_attempt(&self, target: &Target) {
         let _ = tokio::time::timeout(
             Duration::from_millis(100),
-            self.finish_attempt(target.tier(), target.circuit_id(), false),
+            self.finish_attempt(target.tier(), &target.label(), false),
         )
         .await;
     }
@@ -405,20 +405,21 @@ mod tests {
     #[test]
     fn override_takes_precedence_and_null_suppresses_inheritance() {
         let mut policy = json!({"models":{},"task_overrides":{"chat_completions":{
-            "primary":{"tier":"local","model":"qwen3-32b"},
-            "fallback":{"tier":"local","model":"qwen3:32b"},"max_ms":80}}});
+            "primary":{"tier":"local","model":"first"},
+            "fallback":{"tier":"local","model":"first:7b"},"max_ms":80}}});
         prepare_chat(&mut policy, Some("ignored"));
         let route = Routing {
             overrides: &policy["task_overrides"]["chat_completions"],
             profile: &Value::Null,
             registry: &Value::Null,
+            models: &json!({"first":{"ollama_tag":"first:7b"}}),
             task: &Value::Null,
             production: &Value::Null,
             policy: &policy,
         };
         let targets = route.targets(None);
         assert_eq!(targets.len(), 1);
-        assert_eq!(targets[0].model, "qwen3-32b");
+        assert_eq!(targets[0].model, "first");
         assert_eq!(route.max_ms(), 80);
         let route = Routing {
             overrides: &json!({"primary":null,"fallback":null}),

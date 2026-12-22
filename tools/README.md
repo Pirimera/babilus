@@ -193,8 +193,8 @@ Repo `.env` is loaded by Python smoke scripts via `brain_cli.load_repo_env()` an
 |--------|---------|
 | [`install-model.sh`](models/install-model.sh) | Install one registry model (plan from `config/models/registry.yaml`) |
 | [`install-all-models.sh`](models/install-all-models.sh) | Install all models in registry order |
-| [`vllm-isolated-boot.sh`](models/vllm-isolated-boot.sh) | Isolated vLLM boot on single-GPU hosts |
-| [`vllm-isolated-stop.sh`](models/vllm-isolated-stop.sh) | Roll back to Ollama-only inference |
+| [`vllm-isolated-boot.sh`](models/vllm-isolated-boot.sh) | Isolated boot of the experimental vLLM vision server on single-GPU hosts |
+| [`vllm-isolated-stop.sh`](models/vllm-isolated-stop.sh) | Stop both vLLM services and return to Ollama |
 | [`production-stack-up.sh`](release/production-stack-up.sh) | [Verified GB10 release](../docs/deployment/README.md#production-release) with Ollama and independent gateway and consumer images |
 | [`build-tr-face-index.py`](models/build-tr-face-index.py) | Build TR celebrity FAISS index |
 

@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -52,12 +53,12 @@ def weight_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def weights(
-    directory: Path | None, approved: str | None
+    directory: Path | None, approved: str | None, tags: Iterable[str]
 ) -> tuple[dict[str, str], set[Path]]:
     """Report every missing or invalid model, including any missing referenced blob."""
     statuses = {}
     paths: set[Path] = set()
-    for tag in dp.GB10_MODELS:
+    for tag in tags:
         if directory is None:
             statuses[tag] = "missing"
             continue
@@ -84,8 +85,10 @@ def weights(
     return statuses, paths
 
 
-def require_weights(directory: Path | None, approved: str | None) -> set[Path]:
-    statuses, paths = weights(directory, approved)
+def require_weights(
+    directory: Path | None, approved: str | None, tags: Iterable[str]
+) -> set[Path]:
+    statuses, paths = weights(directory, approved, tags)
     failed = [
         f"{name} ({state})" for name, state in statuses.items() if state != "verified"
     ]
@@ -94,8 +97,10 @@ def require_weights(directory: Path | None, approved: str | None) -> set[Path]:
     return paths
 
 
-def copy_weights(source: Path | None, destination: Path, approved: str | None) -> None:
-    paths = require_weights(source, approved)
+def copy_weights(
+    source: Path | None, destination: Path, approved: str | None, tags: Iterable[str]
+) -> None:
+    paths = require_weights(source, approved, tags)
     assert source is not None
     if shutil.disk_usage(destination.parent).free < sum(
         p.stat().st_size for p in paths
@@ -159,8 +164,12 @@ def cached(images: list[str], platform: str) -> None:
 def preflight(root: Path, plan: dp.Plan) -> None:
     if not plan.portable:
         raise ReleaseError("Offline deployment requires a signed portable installation")
-    if plan.model:
-        require_weights(root.parents[1] / "weights", plan.profile.weights_sha256)
+    if plan.model and plan.vision_model:
+        require_weights(
+            root.parents[1] / "weights",
+            plan.profile.weights_sha256,
+            (plan.model, plan.vision_model),
+        )
     cached([str(ref) for ref in plan.images.values()], plan.profile.platform)
 
 
@@ -213,9 +222,14 @@ def transfer(
             raise ReleaseError("CPU profiles use external inference")
         report["weights"] = {}
         if local:
-            states, _ = weights(args.weights, args.weights_sha256)
+            models = dp.local_models(
+                files["config/devices/profiles.yaml"].decode(),
+                files["config/models/registry.yaml"].decode(),
+                profile.device,
+            )
+            states, _ = weights(args.weights, args.weights_sha256, models)
             report["weights"] = {
-                tag: {"license": "Apache-2.0", "status": state}
+                tag: {"license": models[tag], "status": state}
                 for tag, state in states.items()
             }
         return report

@@ -52,4 +52,5 @@ deploy/compose/generation.yaml
 deploy/compose/training.yaml
 deploy/compose/gpu.yaml
 deploy/compose/vllm.yaml
+deploy/vllm/server.py
 deploy/compose/cloud.yaml

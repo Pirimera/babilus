@@ -140,6 +140,8 @@ struct Payload<'a> {
     locale: &'a str,
     model: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
+    ollama_model: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     instruction: Option<&'a str>,
 }
 
@@ -186,6 +188,7 @@ pub(crate) fn fallback<'a>(
 struct Route<'a> {
     task: Task,
     local: Option<&'a str>,
+    ollama_model: Option<&'a str>,
     google: Option<&'a str>,
 }
 
@@ -220,6 +223,7 @@ impl Route<'_> {
                 task,
                 locale,
                 model,
+                ollama_model: self.ollama_model,
                 instruction,
                 tenant_id: tenant,
                 image_base64: &image.data,
@@ -274,10 +278,11 @@ async fn analyze(
 ) -> Result<Value, Error> {
     let start = Instant::now();
     let cfg = &app.config;
-    let (routing, providers, catalog) = tokio::try_join!(
+    let (routing, providers, catalog, models) = tokio::try_join!(
         cfg.yaml("models/routing.yaml"),
         cfg.yaml("providers.yaml"),
-        cfg.yaml("prompts/catalog.yaml")
+        cfg.yaml("prompts/catalog.yaml"),
+        cfg.shared_yaml("models/registry.yaml")
     )?;
     let route = &routing["task_routing"]["sync"][TASK];
     let ms = text::timeout_ms(&policy["task_overrides"][TASK], policy, route);
@@ -300,6 +305,7 @@ async fn analyze(
             Route {
                 task,
                 local: model.filter(|_| task.supported(providers, mocked)),
+                ollama_model: model.and_then(|id| text::ollama_model(&models["registry"], id)),
                 google: google.filter(|_| task.multimodal() && model.is_some()),
             }
         })

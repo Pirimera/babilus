@@ -105,7 +105,8 @@ def test_stream_uses_real_deltas_and_one_http_pool(
 
     monkeypatch.setattr(httpx, "AsyncClient", pooled)
     body = {
-        "model": "qwen3-32b",
+        "model": "registered-id",
+        "ollama_model": "registered:7b",
         "options": {
             "max_tokens": 45,
             "temperature": 0.25,
@@ -125,7 +126,7 @@ def test_stream_uses_real_deltas_and_one_http_pool(
             {"content": "!"},
             {
                 "done": True,
-                "model": "qwen3-32b",
+                "model": "registered-id",
                 "finish_reason": "length",
                 "usage": {
                     "input_tokens": 2,
@@ -142,13 +143,13 @@ def test_stream_uses_real_deltas_and_one_http_pool(
     assert sync.pop("stream") is False
     assert streamed.pop("stream") is True
     if mode == "ollama":
-        assert sync["model"] == "qwen3:32b"
+        assert sync["model"] == "registered:7b"
         assert sync["prompt"] == "system\n\nhello"
         assert sync["options"]["num_predict"] == 45
         assert sync["format"] == "json"
     else:
         assert streamed.pop("stream_options") == {"include_usage": True}
-        assert sync["model"] == "qwen3-32b"
+        assert sync["model"] == "registered-id"
         assert sync["temperature"] == 0.25
         assert sync["messages"] == body["options"]["messages"]
     assert sync == streamed
@@ -210,7 +211,7 @@ def test_stream_failure_never_emits_done_or_internals(
         lambda **kwargs: async_client(transport=httpx.MockTransport(serve), **kwargs),
     )
     with TestClient(main.app) as worker:
-        response = worker.post("/infer/stream", json={"input": "private"})
+        response = worker.post("/infer/stream", json={"input": "private", "model": "m"})
         output = frames(response)
         assert output[-1] == {"error": "INFERENCE_FAILED"}
         assert all("done" not in frame for frame in output)
@@ -231,8 +232,8 @@ def test_unexpected_engine_error_is_private_in_both_transports(
     monkeypatch.setattr(main, "MOCK", False)
     monkeypatch.setattr(main, "resolve_engine", fail)
     with TestClient(main.app) as worker:
-        sync = worker.post("/infer", json={"input": "private"})
-        stream = worker.post("/infer/stream", json={"input": "private"})
+        sync = worker.post("/infer", json={"input": "private", "model": "m"})
+        stream = worker.post("/infer/stream", json={"input": "private", "model": "m"})
     assert sync.json() == {
         "service": main.SERVICE,
         "status": "failed",
@@ -289,7 +290,10 @@ def test_stream_releases_upstream_during_generation(
         async with httpx.AsyncClient(transport=transport) as client:
             monkeypatch.setattr(main.app.state, "client", client, raising=False)
             response = await main.infer_stream(
-                {"timeout_seconds": 0.03 if stop.startswith("timeout") else 5}
+                {
+                    "model": "m",
+                    "timeout_seconds": 0.03 if stop.startswith("timeout") else 5,
+                }
             )
             task = asyncio.create_task(
                 response(

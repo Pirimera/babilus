@@ -75,7 +75,7 @@ providers:
     tier: cloud
     display_name: OpenAI
     base_url: https://api.openai.com/v1
-    default_model: gpt-4.1
+    default_model: gpt-6-luna
     api_key_env: OPENAI_API_KEY
     capabilities:
       - text_rewrite
@@ -84,7 +84,11 @@ providers:
       - text_translate
       - chat_completions
       - content_enrich
+    # effort: lowest reasoning setting the model accepts. Omit for its default.
     models:
+      gpt-6-luna:
+        use: [text_rewrite, text_summarize, text_generate, text_translate, chat_completions, content_enrich]
+        effort: none
       gpt-5.5:
         use: [text_rewrite, text_generate, text_translate, chat_completions, content_enrich]
       gpt-5.4-mini:

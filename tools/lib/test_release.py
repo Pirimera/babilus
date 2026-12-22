@@ -19,7 +19,8 @@ class ReleaseTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
-        shutil.copytree(deploy.ROOT / "config/devices", self.root / "config/devices")
+        for name in ("devices", "models"):
+            shutil.copytree(deploy.ROOT / "config" / name, self.root / "config" / name)
         shutil.copytree(deploy.ROOT / "deploy/compose", self.root / "deploy/compose")
         self.commit = "a" * 40
         self.manifest = self._manifest(self.commit)

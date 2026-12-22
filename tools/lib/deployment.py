@@ -24,7 +24,7 @@ PROFILES = ("core", "inference")
 RUST = {"job-consumer": "consumer", "gateway": "gateway"}
 DIGEST = r"sha256:[0-9a-f]{64}"
 DGX = "dgx-spark-gb10"
-GB10_MODELS = ("qwen3:30b-a3b", "qwen3-vl:8b-instruct")
+OLLAMA_TAG = r"[A-Za-z0-9][A-Za-z0-9._-]*:[A-Za-z0-9][A-Za-z0-9._-]*"
 CPU = ("cpu-cloud", "cpu-remote")
 ARCHES = {"amd64": "amd64", "x86_64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
 PLATFORMS = ("linux/amd64", "linux/arm64")
@@ -383,11 +383,47 @@ def _device(root: Path, profile: Profile | DemoProfile) -> None:
             or gpu["memory_gb"] != 128
             or gpu["memory_type"] != "unified"
             or device["serving"] != "ollama"
-            or device["models"]["llm"] != "qwen3-30b-a3b"
         ):
-            raise ReleaseError("Incompatible GB10 device or local model")
+            raise ReleaseError("Incompatible GB10 device")
     except (OSError, yaml.YAMLError, KeyError, TypeError, AttributeError) as exc:
         raise ReleaseError("Missing or malformed device catalog entry") from exc
+
+
+def local_models(devices: str, registry: str, device: str) -> dict[str, str]:
+    """Ollama tag and license of the device's text model, then its vision model."""
+    try:
+        import yaml
+    except ImportError:
+        raise ReleaseError("Profile resolution requires PyYAML") from None
+    models = {}
+    try:
+        selected = yaml.safe_load(devices)["profiles"][device]["models"]
+        registered = yaml.safe_load(registry)["registry"]
+        for family in ("llm", "vlm"):
+            entry = registered[selected[family]]
+            tag = entry["ollama_tag"]
+            if entry["family"] != family or not re.fullmatch(OLLAMA_TAG, tag):
+                raise ReleaseError(f"Device {family} model has no usable Ollama tag")
+            models[tag] = str(entry["license"])
+    except (yaml.YAMLError, KeyError, TypeError) as exc:
+        raise ReleaseError("Missing or malformed local model registration") from exc
+    if len(models) != 2:
+        raise ReleaseError("Expected separate text and vision models")
+    return models
+
+
+def site_models(root: Path, device: str) -> dict[str, str]:
+    catalog = root / "config/device-profiles.yaml"
+    if not catalog.exists():
+        catalog = root / "config/devices/profiles.yaml"
+    try:
+        return local_models(
+            catalog.read_text(encoding="utf-8"),
+            (root / "config/models/registry.yaml").read_text(encoding="utf-8"),
+            device,
+        )
+    except OSError as exc:
+        raise ReleaseError("Missing model registry or device catalog") from exc
 
 
 @dataclass(frozen=True)
@@ -398,6 +434,7 @@ class Plan:
     gpu: dict[str, int]
     model: str | None
     portable: bool = False
+    vision_model: str | None = None
 
     def summary(self, commit: str | None) -> dict[str, Any]:
         p = self.profile
@@ -530,13 +567,15 @@ def resolve(root: Path, profile: Profile, pins: dict[str, str]) -> Plan:
             raise ReleaseError("Missing or malformed model registry") from exc
         return Plan(profile, profile.layers(), images, {"ollama": spec.count}, tag)
     local = not profile.cpu and not profile.native
+    model, vision = site_models(root, profile.device) if local else (None, None)
     return Plan(
         profile,
         profile.layers(),
         images,
         {"ollama": 1, "vlm-service": 1} if local else {},
-        GB10_MODELS[0] if local else None,
+        model,
         (root / "portable.json").exists(),
+        vision,
     )
 
 

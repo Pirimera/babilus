@@ -575,7 +575,10 @@ async def test_run_upgrade(postgres_pool: asyncpg.Pool, tmp_path: Path) -> None:
         await conn.execute("""
            DROP FUNCTION finish_capability, delivery_allowed, record_run_outcome,
                          evaluation_events, purge_capability_history;
-           DROP TABLE capability_attempts, capability_runs, run_outcomes;
+           DROP TABLE capability_attempts, capability_runs, run_outcomes,
+                      model_catalog, model_catalog_sources,
+                      model_favorites, model_installs,
+                      cloud_route_attempts, model_retirements;
            ALTER TABLE feedback DROP COLUMN training_until;
            DELETE FROM schema_migrations WHERE version>=11;
         """)

@@ -28,7 +28,7 @@ DATABASE_ERRORS = (
     ValueError,
 )
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 DEPLOY_DIR = Path(__file__).resolve().parents[2] / "database"
 
 

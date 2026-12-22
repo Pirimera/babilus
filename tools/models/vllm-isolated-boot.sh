@@ -1,20 +1,19 @@
 #!/usr/bin/env bash
-# Isolated vLLM boot for single-GPU / unified-memory hosts (GB10).
+# Isolated boot of the experimental vLLM vision server on single-GPU /
+# unified-memory hosts (GB10). The text server is managed from the console.
 #
-# Problem: vLLM first boot compiles FlashInfer MoE kernels + loads ~57GB weights.
+# Problem: vLLM first boot compiles kernels and loads large weights.
 # Running Ollama, TTS, SDXL, VLM concurrently causes GPU/RAM OOM and device freeze.
 #
 # Solution:
 #   1. Stop all GPU-heavy services (Ollama, generation, other vLLM servers)
-#   2. Start ONLY vllm-llm (or vllm-vlm) with conservative memory flags
+#   2. Start ONLY vllm-vlm with conservative memory flags
 #   3. Persist compile caches in Docker volumes (second boot is much faster)
-#   4. Promote llm-service to LLM_ENGINE=auto only after /health OK
-#   5. Restart Ollama for fallback; generation stays stopped until manually started
+#   4. Promote vlm-service to VLM_ENGINE=auto only after /health OK
+#   5. Restart Ollama. Generation stays stopped until manually started
 #
 # Usage:
-#   ./tools/models/vllm-isolated-boot.sh llm          # boot LLM vLLM + promote worker
-#   ./tools/models/vllm-isolated-boot.sh llm --no-promote
-#   ./tools/models/vllm-isolated-boot.sh vlm
+#   ./tools/models/vllm-isolated-boot.sh vlm [--no-promote]
 #   ./tools/models/vllm-isolated-boot.sh status
 #
 set -euo pipefail
@@ -26,7 +25,7 @@ ROOT="$(brain_repo_root "${BASH_SOURCE[0]}")"
 COMPOSE_PROJECT="${COMPOSE_PROJECT:-deploy}"
 ENV_FILE="$(brain_env_file "$ROOT")"
 
-TARGET="${1:-llm}"
+TARGET="${1:-status}"
 PROMOTE=true
 if [[ "${2:-}" == "--no-promote" ]]; then
   PROMOTE=false
@@ -93,10 +92,7 @@ urllib.request.urlopen('http://127.0.0.1:${port}/health', timeout=5)
   return 1
 }
 
-promote_llm_engine() {
-  log "Promoting llm-service → LLM_ENGINE=auto (uses vLLM when healthy, else Ollama)"
-  LLM_ENGINE=auto VLLM_LLM_URL=http://vllm-llm:8000/v1 \
-    "${COMPOSE[@]}" --profile inference up -d --force-recreate llm-service
+restore_ollama() {
   docker start "$(container_name ollama)" >/dev/null 2>&1 || \
     "${COMPOSE[@]}" --profile inference up -d ollama
 }
@@ -125,15 +121,15 @@ case "$TARGET" in
     exit 0
     ;;
   llm)
-    VLLM_SERVICE=vllm-llm
-    VLLM_PORT=8000
+    echo "The text server is managed from the console. See docs/operations/runbook.md, section vLLM." >&2
+    exit 2
     ;;
   vlm)
     VLLM_SERVICE=vllm-vlm
     VLLM_PORT=8001
     ;;
   *)
-    echo "Usage: $0 {llm|vlm|status} [--no-promote]" >&2
+    echo "Usage: $0 {vlm|status} [--no-promote]" >&2
     exit 2
     ;;
 esac
@@ -157,15 +153,12 @@ if ! wait_vllm_health "$VLLM_SERVICE" "$VLLM_PORT"; then
 fi
 
 if [[ "$PROMOTE" == true ]]; then
-  if [[ "$TARGET" == llm ]]; then
-    promote_llm_engine
-  else
-    promote_vlm_engine
-  fi
+  promote_vlm_engine
+  restore_ollama
 fi
 
 log "=== Done ==="
 log "Generation (TTS/SDXL) remains stopped — start on demand:"
 log "  docker compose ... --profile generation up -d tts-service image-gen-service"
-log "Ollama restarted as fallback for LLM_ENGINE=auto"
+log "Ollama serves text and is the fallback for VLM_ENGINE=auto"
 show_status
