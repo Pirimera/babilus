@@ -1,6 +1,6 @@
 # 0005 · Give console administrators their own accounts
 
-**Status**. Accepted. The gateway serves the console listener. The console application has sign-in and account setup screens. It is not in a release image yet.
+**Status**. Accepted. The gateway serves the console listener. The console application has sign-in and account setup screens. Its image is an optional release role.
 
 ## Context
 

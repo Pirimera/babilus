@@ -7,6 +7,7 @@ const gateway = process.env.CONSOLE_API ?? "http://127.0.0.1:3082";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  build: { license: { fileName: "licenses.md" } },
   server: {
     host: "127.0.0.1",
     // CONSOLE_ORIGIN names this exact port.

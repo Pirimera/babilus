@@ -50,6 +50,7 @@ deploy/images/valkey/open-snapshot.sh
 deploy/compose/base.yaml
 deploy/compose/control.yaml
 deploy/compose/console.yaml
+deploy/compose/web-console.yaml
 deploy/compose/prod.yaml
 deploy/compose/inference.yaml
 deploy/compose/generation.yaml

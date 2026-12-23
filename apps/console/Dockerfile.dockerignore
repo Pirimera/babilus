@@ -1,0 +1,11 @@
+**
+!LICENSE
+!NOTICE
+!package.json
+!bun.lock
+!bunfig.toml
+!apps/console/**
+!packages/publikit/**
+**/node_modules
+**/dist
+**/.env*

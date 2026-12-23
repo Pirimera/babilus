@@ -74,6 +74,7 @@ class PythonImageTests(unittest.TestCase):
                 "gateway": "gateway",
                 "job-consumer": "job-consumer",
                 "ops-console": "ops-console",
+                "console": "console",
                 "postgres": "postgres",
                 "valkey": "valkey",
             }.get(role, f"{role}-service")

@@ -123,6 +123,7 @@ class Profile:
     weights_sha256: str | None = None
     vision_engine: str = "ollama"
     speech: bool = False
+    web_console_port: int | None = None
 
     @property
     def qualification(self) -> bool:
@@ -159,11 +160,17 @@ class Profile:
     def roles(self) -> dict[str, str]:
         if self.qualification:
             return {"llm": "llm-service"}
+        console = {"console": "console"} if self.web_console_port else {}
         if not self.cpu:
-            return {**SERVICES, **({"tts": "tts-service"} if self.speech else {})}
+            return {
+                **SERVICES,
+                **({"tts": "tts-service"} if self.speech else {}),
+                **console,
+            }
         return {
             **CONTROL,
             **({"ops-console": "ops-console"} if self.console_port else {}),
+            **console,
         }
 
     @property
@@ -180,6 +187,8 @@ class Profile:
         ports = {"gateway": (self.gateway_port, 3080)}
         if self.console_port:
             ports["ops-console"] = (self.console_port, 3090)
+        if self.web_console_port:
+            ports["console"] = (self.web_console_port, 3091)
         return ports
 
     @property
@@ -203,6 +212,8 @@ class Profile:
                 layers.append("vision-vllm")
             if self.speech:
                 layers.append("speech")
+        if self.web_console_port:
+            layers.append("web-console")
         return layers
 
 
@@ -271,6 +282,7 @@ def _profile_fields(data: dict[str, Any]) -> set[str]:
             "weights_sha256",
             "vision_engine",
             "speech",
+            "web_console_port",
         }
     ):
         raise ReleaseError("Invalid deployment profile fields")
@@ -336,9 +348,12 @@ def parse_profile(data: dict[str, Any]) -> Profile:
     ports = [gateway]
     if console is not None or name not in CPU:
         ports.append(console)
+    web_console = data.get("web_console_port")
+    if web_console is not None:
+        ports.append(web_console)
     if any(type(port) is not int or not 1 <= port <= 65535 for port in ports):
         raise ReleaseError("Invalid published port")
-    if gateway == console:
+    if len(set(ports)) != len(ports):
         raise ReleaseError("Published ports conflict")
     approval = data.get("weights_sha256")
     if data["offline"] and name == LEGACY.name:
@@ -351,6 +366,8 @@ def parse_profile(data: dict[str, Any]) -> Profile:
         raise ReleaseError("Invalid vision engine or speech setting")
     if (vision != "ollama" or speech) and (name != LEGACY.name or data["offline"]):
         raise ReleaseError("vLLM vision and speech require an online GB10 deployment")
+    if web_console is not None and data["offline"]:
+        raise ReleaseError("The web console requires an online deployment")
     return Profile(
         name,
         device,
@@ -361,6 +378,7 @@ def parse_profile(data: dict[str, Any]) -> Profile:
         approval,
         vision,
         speech,
+        web_console,
     )
 
 
@@ -532,6 +550,11 @@ class Plan:
                 "PLATFORM_ADMIN_KEY",
                 "JOB_SECRET_KEYS",
                 *(
+                    ["CONSOLE_ORIGIN", "CONSOLE_SECRET_KEYS"]
+                    if p.web_console_port
+                    else []
+                ),
+                *(
                     [
                         "BRAIN_REMOTE_" + field
                         for field in (
@@ -614,6 +637,9 @@ def resolve(root: Path, profile: Profile, pins: dict[str, str]) -> Plan:
     if portable and (profile.vision_engine != "ollama" or profile.speech):
         # The signed package neither lists these images nor rehearses their switch.
         raise ReleaseError("Portable sites support neither vLLM vision nor speech")
+    if portable and profile.web_console_port:
+        # A new release directory would not receive the console key file.
+        raise ReleaseError("Portable sites do not support the web console")
     local = not profile.cpu and not profile.native
     model, vision = site_models(root, profile.device) if local else (None, None)
     return Plan(

@@ -1,6 +1,8 @@
 # Console
 
-React successor to the [ops console](../ops-console/). It signs people in with their own [console account](../../docs/operations/runbook.md#console-accounts), sets up new accounts and shows gateway readiness. It is not part of any release image. Keep using the ops console for administration.
+React successor to the [ops console](../ops-console/). It signs people in with their own [console account](../../docs/operations/runbook.md#console-accounts), sets up new accounts and shows gateway readiness. Keep using the ops console for administration.
+
+The [image](Dockerfile) serves the built files with Nginx and forwards `/v1/admin`, `/v1/console` and `/ready` to the gateway's console listener. It holds no credentials. Follow [Console accounts](../../docs/operations/runbook.md#console-accounts) to run it.
 
 Use Bun 1.5.0. From the repository root, run
 

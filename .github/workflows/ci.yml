@@ -169,6 +169,11 @@ jobs:
           bun run typecheck
           bun run test
           bun run build
+      - name: Check the console proxy
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends nginx
+          python3 tools/ci/check_console_proxy.py
       - name: Test the Publikit copy
         run: |
           for package in utils hooks ui; do

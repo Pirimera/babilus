@@ -106,6 +106,20 @@ class ReleaseTests(unittest.TestCase):
                 )
             )
 
+    def test_release_before_the_web_console_is_archival_only(self) -> None:
+        former = self._manifest("b" * 40)
+        former.write_text(
+            "".join(
+                line
+                for line in former.read_text().splitlines(keepends=True)
+                if not line.startswith("CONSOLE_IMAGE=")
+            )
+        )
+        deploy.verify_release(self.commit, self.manifest, former)
+        deploy.release(self.root, self.manifest, ("gateway", former))
+        with self.assertRaises(deploy.ReleaseError):
+            deploy.parse_manifest(former.read_text())
+
     def test_former_store_name_is_archival_only(self) -> None:
         former = (
             self._manifest("b" * 40)

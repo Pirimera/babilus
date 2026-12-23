@@ -33,7 +33,7 @@ RUST = deployment.RUST
 SERVICES = deployment.SERVICES
 STORES = deployment.STORES
 REQUIRED = deployment.LEGACY.required
-ROLES = (*SERVICES, "training", "image-gen", "tts")
+ROLES = (*SERVICES, "training", "image-gen", "tts", "console")
 TEXT_ENGINES = ("LOCAL_TEXT_TRANSPORT", "LLM_ENGINE", "OLLAMA_URL", "VLLM_SERVER_URL")
 
 
@@ -82,6 +82,9 @@ def parse_manifest(
         roles = tuple(preview.roles)
     if previous and all(variable(role) not in values for role in STORES):
         roles = tuple(role for role in ROLES if role not in STORES)
+    # Releases before the new console have no image for it.
+    if previous and variable("console") not in values:
+        roles = tuple(role for role in roles if role != "console")
     # Releases before the rename published the same store as "redis".
     if previous and "REDIS_IMAGE" in values:
         roles = tuple("redis" if role == "valkey" else role for role in roles)
@@ -253,6 +256,19 @@ def verify_config(
     if profiles != {plan.profile.device}:
         raise ReleaseError("Device profiles differ from the deployment plan")
     verify_text_engines(services, offline=plan.profile.offline)
+    if any(
+        "CONSOLE_SECRET_KEYS" in spec.get("environment", {})
+        for role, spec in services.items()
+        if role != "gateway"
+    ):
+        raise ReleaseError("Console keys exposed to another service")
+    if plan.profile.web_console_port and not all(
+        services["gateway"]["environment"].get(key)
+        for key in ("CONSOLE_ORIGIN", "CONSOLE_SECRET_KEYS")
+    ):
+        raise ReleaseError(
+            "The web console requires CONSOLE_ORIGIN and .console-keys.env"
+        )
     target = None
     for role in ("gateway", "job-consumer"):
         env = services[role]["environment"]
@@ -471,6 +487,8 @@ def compose_context(
         env["HOST_GPU_METRICS"] = "false"
     if profile.console_port:
         env["OPS_CONSOLE_PORT"] = str(profile.console_port)
+    if profile.web_console_port:
+        env["WEB_CONSOLE_PORT"] = str(profile.web_console_port)
     base = [
         "docker",
         "compose",

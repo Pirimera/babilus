@@ -1,0 +1,23 @@
+# The React console with personal accounts. Selected by "web_console_port" in the
+# deployment profile. It receives no site secrets.
+
+services:
+  console:
+    image: ${CONSOLE_IMAGE:?CONSOLE_IMAGE required}
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "127.0.0.1:${WEB_CONSOLE_PORT:-3091}:3091"
+    depends_on:
+      gateway:
+        condition: service_healthy
+    networks: [internal]
+    healthcheck:
+      # The image has no HTTP client.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3091 && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ' 204 ' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
