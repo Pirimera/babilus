@@ -13,8 +13,8 @@ use tokio::sync::{Semaphore, SemaphorePermit};
 
 mod avif;
 
-const MAX_IMAGE_BYTES: usize = 16 * 1024 * 1024;
-// Keep equal to the MAX_IMAGE_PIXELS default of the workers.
+// Keep both equal to the MAX_IMAGE_BYTES and MAX_IMAGE_PIXELS defaults of the workers.
+const MAX_IMAGE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_PIXELS: u64 = 50_000_000;
 static SLOTS: Semaphore = Semaphore::const_new(2);
 
@@ -305,8 +305,12 @@ mod tests {
 
     #[tokio::test]
     async fn service_media_enforces_size_and_encoding_limits() {
+        let largest = "x".repeat(MAX_IMAGE_BYTES);
+        let response = format!("HTTP/1.1 200 OK\r\nContent-Length: 33554432\r\n\r\n{largest}");
+        let body = fetch(&[("/start", &response)]).await.unwrap();
+        assert_eq!(body.len(), 32 * 1024 * 1024);
         for response in [
-            "HTTP/1.1 200 OK\r\nContent-Length: 16777217\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nContent-Length: 33554433\r\n\r\n",
             "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 3\r\n\r\nimg",
         ] {
             assert_eq!(fetch(&[("/start", response)]).await, Err(Failure::Failed));

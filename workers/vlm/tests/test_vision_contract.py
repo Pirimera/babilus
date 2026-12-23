@@ -1,5 +1,6 @@
 """The worker must never infer safety from malformed, missing or simulated output."""
 
+import base64
 import io
 import json
 from unittest.mock import AsyncMock, patch
@@ -213,6 +214,35 @@ def test_camera_photos_fit_the_default_pixel_limit() -> None:
     assert media.validate_image(photo(8256, 5504)) == "image/jpeg"
     with pytest.raises(media.MediaTooLargeError):
         media.validate_image(photo(10001, 5000))
+
+
+def test_embedded_previews_do_not_count_as_pixels() -> None:
+    def photo(width: int, height: int) -> bytes:
+        previews = [Image.new("L", (1620, 1080)), Image.new("L", (160, 120))]
+        with io.BytesIO() as out:
+            Image.new("L", (width, height)).save(
+                out, "MPO", save_all=True, append_images=previews
+            )
+            return out.getvalue()
+
+    data = photo(8256, 5504)
+    with Image.open(io.BytesIO(data)) as image:
+        assert (image.format, image.n_frames) == ("MPO", 3)
+    assert media.validate_image(data) == "image/jpeg"
+    with pytest.raises(media.MediaTooLargeError):
+        media.validate_image(photo(10001, 5000))
+
+
+def test_default_byte_limit_is_32_mib() -> None:
+    with io.BytesIO() as out:
+        Image.new("L", (8, 8)).save(out, "JPEG")
+        data = out.getvalue()
+    # Decoders ignore bytes after the end of the image.
+    data = data.ljust(32 * 1024 * 1024, b"\0")
+    encoded = base64.b64encode(data).decode()
+    assert media.decode_image_base64(encoded) == data
+    with pytest.raises(media.MediaTooLargeError):
+        media.validate_image(data + b"\0")
 
 
 @pytest.mark.parametrize("invalid", ["url", "base64", "pdf", "pixels", "size"])

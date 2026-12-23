@@ -34,7 +34,7 @@ def _limit(name: str, default: int) -> int:
 
 
 MAX_DOWNLOAD_BYTES = _limit("MAX_DOWNLOAD_BYTES", DEFAULT_MAX_DOWNLOAD_BYTES)
-MAX_IMAGE_BYTES = min(MAX_DOWNLOAD_BYTES, _limit("MAX_IMAGE_BYTES", 16 * 1024 * 1024))
+MAX_IMAGE_BYTES = min(MAX_DOWNLOAD_BYTES, _limit("MAX_IMAGE_BYTES", 32 * 1024 * 1024))
 MAX_IMAGE_PIXELS = _limit("MAX_IMAGE_PIXELS", 50_000_000)
 MEDIA_DOWNLOAD_CONCURRENCY = _limit("MEDIA_DOWNLOAD_CONCURRENCY", 2)
 MAX_MEDIA_REDIRECTS = _limit("MAX_MEDIA_REDIRECTS", 5)
@@ -139,6 +139,11 @@ def validate_image(data: bytes, *, allow_pdf: bool = False) -> str:
                     pixels += image.width * image.height
                     if pixels > MAX_IMAGE_PIXELS:
                         raise MediaTooLargeError("Image exceeds pixel limit")
+            elif image.format == "MPO":
+                # Cameras embed previews after the main photo in a JPEG file.
+                # Workers decode only the main photo.
+                image.verify()
+                return "image/jpeg"
             elif pixels * getattr(image, "n_frames", 1) > MAX_IMAGE_PIXELS:
                 raise MediaTooLargeError("Image exceeds pixel limit")
             image.verify()
