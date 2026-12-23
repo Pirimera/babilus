@@ -52,7 +52,8 @@ class RolloutTests(PortableFixture):
                 console = json.loads(result)["services"].get("ops-console")
                 if console:
                     self.assertEqual(
-                        set(console["environment"]), {"PLATFORM_ADMIN_KEY"}
+                        set(console["environment"]),
+                        {"PLATFORM_ADMIN_KEY", "OPS_REQUIRE_TAILSCALE"},
                     )
                 return result
             self.commands.append(args)
