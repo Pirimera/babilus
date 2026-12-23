@@ -19,6 +19,7 @@ tools/diagnostics/audit-device-security.sh
 tools/models/build-tr-face-index.py
 tools/README.md
 # The image checks and their tests only run from the checkout.
+tools/database/upgrade-postgres.sh
 tools/lib/common.sh
 tools/lib/release.py
 tools/lib/deployment.py
@@ -42,6 +43,7 @@ apps/training/
 database/schema/
 database/migrations/
 deploy/images/postgres/Dockerfile
+deploy/images/postgres/check-data.sh
 deploy/images/redis/Dockerfile
 deploy/images/redis/open-snapshot.sh
 deploy/compose/base.yaml

@@ -17,7 +17,7 @@ Komutları depo kökünden çalıştırın. Tek bir senaryoyu çalıştırmak i�
 
 ## Çalıştırma
 
-Linux’ta normal kullanıcı hesabı, Rust 1.100.1, rustfmt ve Clippy, PostgreSQL 16, Valkey ve Python 3.11 araç ortamı gerekir. `PG_BIN`, `initdb` ile `pg_ctl` dizinini gösterir. Betikler önce `valkey-server`, yoksa `redis-server` arar. İkisi de kabuk yolunda değilse `REDIS_SERVER` değerini çalıştırılabilir dosyanın tam yoluna ayarlayın. Geçici paketlerin ek kitaplıkları için `PILOT_LIB` yalnız depo süreçlerine uygulanır.
+Linux’ta normal kullanıcı hesabı, Rust 1.100.1, rustfmt ve Clippy, PostgreSQL 19, Valkey ve Python 3.11 araç ortamı gerekir. `PG_BIN`, `initdb` ile `pg_ctl` dizinini gösterir. Betikler önce `valkey-server`, yoksa `redis-server` arar. İkisi de kabuk yolunda değilse `REDIS_SERVER` değerini çalıştırılabilir dosyanın tam yoluna ayarlayın. Geçici paketlerin ek kitaplıkları için `PILOT_LIB` yalnız depo süreçlerine uygulanır.
 
 Depo kökünde [CI'ın](../.github/workflows/ci.yml) kullandığı komutları çalıştırın. Geliştirme ortamının konumunu değiştirdiyseniz `PILOT_PYTHON` değerine Python çalıştırıcısının tam yolunu verin.
 

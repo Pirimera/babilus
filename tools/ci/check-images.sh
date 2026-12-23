@@ -22,6 +22,7 @@ done
 umask 077
 tmp="$(mktemp -d)"
 network=""
+volume=""
 stores=()
 services=()
 cleanup() {
@@ -32,6 +33,9 @@ cleanup() {
     if (( ${#stores[@]} )); then
         docker container stop --time 5 "${stores[@]}" >/dev/null || true
         docker container rm --volumes "${stores[@]}" >/dev/null || true
+    fi
+    if [[ -n "$volume" ]]; then
+        docker volume rm "$volume" >/dev/null || true
     fi
     if [[ -n "$network" ]]; then
         docker network rm "$network" >/dev/null || true
@@ -76,6 +80,33 @@ db="$("${run[@]}" --network-alias postgres --env-file "$tmp/db.env" \
     --health-cmd 'pg_isready -h 127.0.0.1 -U runner -d runner' \
     --pull never brain-ci-postgres:test)"
 stores+=("$db")
+# Upgrade a synthetic PostgreSQL 16 volume, as an existing site does.
+postgres16=postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+docker pull --quiet "$postgres16" >/dev/null
+volume="$(docker volume create)"
+older="$("${run[@]}" --env-file "$tmp/db.env" --mount "type=volume,src=$volume,dst=/var/lib/postgresql/data" \
+    --mount "type=bind,src=$fixtures/init.sql,dst=/docker-entrypoint-initdb.d/init.sql,readonly" \
+    --health-cmd 'pg_isready -h 127.0.0.1 -U runner -d runner' "$postgres16")"
+stores+=("$older")
+wait_healthy "$older" 'postgres 16'
+docker exec "$older" psql -qU runner -c "INSERT INTO jobs(id,tenant_id,job_type,payload_json)
+    SELECT 'job_'||n, 'synthetic', 'recognize', '{\"name\":\"örnek\"}' FROM generate_series(1,500) n"
+newer=("${run[@]}" --env-file "$tmp/db.env" --mount "type=volume,src=$volume,dst=/var/lib/postgresql/data" \
+    --health-cmd 'pg_isready -h 127.0.0.1 -U runner -d runner' --pull never brain-ci-postgres:test)
+# An unprepared volume must stop the new server instead of starting an empty database.
+refused="$("${newer[@]}")"
+stores+=("$refused")
+test "$(docker wait "$refused")" = 1
+bash tools/database/upgrade-postgres.sh "$older" brain-ci-postgres:test
+docker stop "$older" >/dev/null
+upgraded="$("${newer[@]}")"
+stores+=("$upgraded")
+wait_healthy "$upgraded" 'upgraded postgres'
+test "$(docker exec "$upgraded" psql -XqAtU runner -c 'SELECT count(*) FROM jobs')" = 500
+docker stop "$upgraded" >/dev/null
+docker start "$older" >/dev/null
+wait_healthy "$older" 'postgres 16 after rollback'
+
 # Start on synthetic data written by Redis 7.4, as an upgraded site does.
 cache="$(docker create --network "$network" --health-interval 1s --health-timeout 4s \
     --network-alias redis --health-cmd 'redis-cli ping' --pull never brain-ci-redis:test)"

@@ -24,7 +24,7 @@ class PythonImageTests(unittest.TestCase):
         # Later Valkey lines write snapshots that a rollback to Redis cannot open.
         for name, base in (
             ("redis", "valkey/valkey:8.1-alpine"),
-            ("postgres", "postgres:16-alpine"),
+            ("postgres", "postgres:19-alpine"),
         ):
             service = compose["services"][name]
             self.assertEqual(service["image"], f"brain-ci-{name}:test")

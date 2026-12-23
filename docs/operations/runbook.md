@@ -14,7 +14,7 @@ For [signed portable cutovers](../deployment/portable.md#upgrade-a-portable-site
 
 ## PostgreSQL and Redis image upgrades
 
-The [release manifest](../deployment/README.md#deploy-flow) selects both store images. The first release with these fields keeps PostgreSQL 16, Redis 7.4, the existing data paths and the same Compose project. It updates Alpine packages and uses Alpine's `su-exec` to start the PostgreSQL server as `postgres`.
+The [release manifest](../deployment/README.md#deploy-flow) selects both store images. The first release with these fields kept PostgreSQL 16, Redis 7.4, the existing data paths and the same Compose project. It updated Alpine packages and used Alpine's `su-exec` to start the PostgreSQL server as `postgres`.
 
 1. Before changing store digests, retain the matching previous bundle, manifest, image digests, Compose project name and volume identities. Check access to the two new packages and review changes to the server versions, UID, locale and persistence settings.
 2. With admission paused and running jobs drained, take a PostgreSQL backup and a consistent Redis snapshot. Protect the existing job keyring separately. Record the migration history, collation, pending job IDs and queue order privately. Preserve the Redis data volume across container recreation.
@@ -32,6 +32,25 @@ The `redis` service runs [Valkey](../decisions/0003-valkey.md) from this release
 4. Verify that `redis-cli INFO server` reports `valkey_version`, the volume name is unchanged and `platform:maintenance_mode` is still `true`. Compare queued jobs with PostgreSQL.
 5. To roll back, save a snapshot and start the previous image on the same volume. Redis 7.4 opens the Valkey 8.1 snapshot directly, so writes made in between are kept. Do not copy `dump.rdb.redis-7.4` back, because it lacks those writes.
 6. After acceptance, delete `dump.rdb.redis-7.4` once the rollback window has closed. It contains the same private state as the backup.
+
+### From PostgreSQL 16 to 19
+
+[PostgreSQL 19](../decisions/0004-postgresql-19.md) keeps its files in `19/docker` on the existing volume. The PostgreSQL 16 files stay unchanged beside them. The new image refuses to start until the data has been copied. Follow the steps above and rehearse on a copy of the volume first.
+
+1. Free at least twice the database size on the Docker disk. Take a tested backup on a separate volume.
+2. Close ingress, enable maintenance, drain jobs and stop the gateway and consumer. Leave PostgreSQL 16 running. Nothing may write to it from here on.
+3. Pull the new image by digest and run the copy from the release checkout. The script needs only access to Docker.
+
+   ```bash
+   bash tools/database/upgrade-postgres.sh OLD_CONTAINER NEW_POSTGRES_IMAGE
+   ```
+
+   It restores roles, grants and data and compares every row on both servers. If it fails, the old files are unchanged. Fix the cause and run it again. A 12 GB database took about three minutes on a DGX Spark.
+4. Start the new release's `postgres` service on the same volume. Check `SHOW server_version`, the schema version, grants and collation. Then start the other services.
+5. To roll back, stop the new server and start the previous release. PostgreSQL 16 opens its original files. Jobs, policies and usage written after step 2 are missing there, so decide before reopening admission.
+6. After acceptance and a new tested backup, the PostgreSQL 16 files can be removed. Delete only the old entries at the volume root and keep `19/`.
+
+The guarded portable rollout replaces containers and does not copy data. Prepare the volume first with admission closed.
 
 ## PostgreSQL schema and policy upgrades
 

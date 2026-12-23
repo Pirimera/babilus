@@ -204,7 +204,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      PG_BIN: /usr/lib/postgresql/16/bin
+      PG_BIN: /usr/lib/postgresql/19/bin
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -220,8 +220,11 @@ jobs:
           key: cargo-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
       - name: Prepare local database tools and Rust
         run: |
+          # Ubuntu 24.04 packages PostgreSQL 16. Use the project's own repository.
           sudo apt-get update
-          sudo apt-get install --yes postgresql-16 valkey-server
+          sudo apt-get install --yes postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install --yes postgresql-19 valkey-server
           rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
           rustup override set 1.100.1
       - name: Prepare isolated test tools

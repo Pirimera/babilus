@@ -11,7 +11,7 @@ Use the [Rust guide](../../../apps/gateway/README.md). The same binaries run aga
 - Reproduce a mismatch with a synthetic case in [tests/](../../../tests/). Compare success, denial, cancellation and relevant side effects. For asynchronous work check ownership, duplicate execution, audit state, recovery, usage, and signed callbacks. Normalize only fields whose variability the contract permits.
 - Resolve ambiguity against the contract. Avoid reproducing an implementation bug as desired behavior. Fail closed for unsupported operations. Keep the previous release and rollback path usable.
 
-For focused work use `(cargo test --locked)`. For full parity, use a non-root Linux account, PostgreSQL 16 server tools, Redis, and the toolchain from the [CI parity job](../../../.github/workflows/ci.yml). Set `PG_BIN` if `pg_config --bindir` selects the wrong installation.
+For focused work use `(cargo test --locked)`. For full parity, use a non-root Linux account, PostgreSQL 19 server tools, Redis, and the toolchain from the [CI parity job](../../../.github/workflows/ci.yml). Set `PG_BIN` if `pg_config --bindir` selects the wrong installation.
 
 ```bash
 python3 tools/dev/sync-python.py tools --dev

@@ -1,13 +1,21 @@
-# Keep the upstream server, data directory, user IDs and initialization scripts.
-FROM postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+# Keep the upstream server, user IDs and initialization scripts.
+FROM postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
 
-# The upstream su-exec alias points to gosu. Replace both with Alpine's helper.
-# Fail if a new base changes the privilege drop or the alias.
+# Replace the upstream gosu binary with Alpine's helper. Fail if a new base changes
+# the privilege drop.
 RUN apk --no-cache upgrade \
     && apk add --no-cache su-exec \
     && test -x /sbin/su-exec \
-    && test "$(readlink /usr/local/bin/su-exec)" = gosu \
+    && test ! -e /usr/local/bin/su-exec \
     && grep -q 'exec gosu postgres ' /usr/local/bin/docker-entrypoint.sh \
     && sed -i 's|exec gosu postgres |exec /sbin/su-exec postgres |' /usr/local/bin/docker-entrypoint.sh \
-    && rm /usr/local/bin/su-exec /usr/local/bin/gosu \
-    && ! grep -w gosu /usr/local/bin/docker-entrypoint.sh
+    && rm /usr/local/bin/gosu \
+    && ! grep -w gosu /usr/local/bin/docker-entrypoint.sh \
+    && test "$PG_MAJOR" = 19
+
+# The volume stays mounted at /var/lib/postgresql/data. Each major version has its
+# own directory there, so the previous release can still open its files.
+ENV PGDATA=/var/lib/postgresql/data/19/docker
+COPY --chmod=0555 check-data.sh /usr/local/bin/
+ENTRYPOINT ["check-data.sh"]
+CMD ["postgres"]

@@ -1,7 +1,7 @@
 # Verify a source correction offline
 
 [Turkish guide](README.md) · Run from the checkout root on Linux or WSL as
-a non-root user. Install Rust 1.100.1, Python 3.11, PostgreSQL 16 server tools and Valkey (or Redis).
+a non-root user. Install Rust 1.100.1, Python 3.11, PostgreSQL 19 server tools and Valkey (or Redis).
 The first command may download locked dependencies. The demo uses temporary
 stores and keys, and closes its loopback listener on exit.
 
