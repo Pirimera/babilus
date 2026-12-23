@@ -74,7 +74,8 @@ def plan(paths: list[str] | None, mode: str) -> dict[str, object]:
             roles.add("console")
         elif path.startswith(("deploy/images/postgres/", "deploy/images/valkey/")):
             roles.add(path.split("/")[2])
-            gateway = True
+            # The Rust image check also starts both stores and upgrades older data.
+            gateway = native = True
         elif path.startswith(
             (
                 "contracts/",
