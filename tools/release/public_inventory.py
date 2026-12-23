@@ -148,6 +148,7 @@ def category(path: str, entry: Entry) -> str:
         # Requires an authenticated client. Keep outside the frozen offline readers.
         "examples/python/report_outcome.py",
         ".env.example",
+        ".gitleaksignore",
         ".trivyignore",
         ".gitignore",
         ".dockerignore",
