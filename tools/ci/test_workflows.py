@@ -94,9 +94,10 @@ class ScopeTests(unittest.TestCase):
         rust = plan(["packages/brain-runtime/src/lib.rs"], "pr")
         self.assertTrue(rust["gateway"] and rust["rust_images"])
         self.assertFalse(rust["builds"])
-        self.assertEqual(
-            names(plan(["deploy/images/valkey/Dockerfile"], "pr")["builds"]), {"valkey"}
-        )
+        for store in ("postgres", "valkey"):
+            pr = plan([f"deploy/images/{store}/Dockerfile"], "pr")
+            self.assertEqual(names(pr["builds"]), {store})
+            self.assertTrue(pr["gateway"] and pr["rust_images"])
 
     def test_release_and_missing_base(self) -> None:
         self.assertIsNone(changed_paths("0" * 40))
