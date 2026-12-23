@@ -45,7 +45,7 @@ class ProbeTests(unittest.IsolatedAsyncioTestCase):
             patch.object(gpu_probe, "infer", side_effect=[(1, 2, 5), (3, 4, 6)]),
             self.assertRaisesRegex(ValueError, "concurrent"),
         ):
-            gpu_probe.load(MODEL)
+            gpu_probe.load(MODEL, TAG)
 
     async def test_worker_propagates_disconnect_and_accepts_new_inference(self) -> None:
         stopped = asyncio.Event()

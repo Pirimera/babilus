@@ -50,12 +50,17 @@ def model_info(tag: str, digest: str, quantization: str, *, loaded: bool) -> int
 
 
 def infer(
-    model: str, *, disconnect: bool = False, start: threading.Barrier | None = None
+    model: str,
+    tag: str,
+    *,
+    disconnect: bool = False,
+    start: threading.Barrier | None = None,
 ) -> tuple[int, int, int]:
     stream = disconnect or start is not None
     payload = json.dumps(
         {
             "model": model,
+            "ollama_model": tag,
             "input": "List positive integers in order from 1 to 1000, one per line."
             if stream
             else "Reply with the word READY.",
@@ -114,21 +119,23 @@ def infer(
         connection.close()
 
 
-def load(model: str) -> dict[str, int]:
+def load(model: str, tag: str) -> dict[str, int]:
     barrier = threading.Barrier(2)
     started = time.monotonic_ns()
     with ThreadPoolExecutor(max_workers=2) as workers:
         left, right = [
             f.result()
-            for f in [workers.submit(infer, model, start=barrier) for _ in range(2)]
+            for f in [
+                workers.submit(infer, model, tag, start=barrier) for _ in range(2)
+            ]
         ]
     overlap = min(left[1], right[1]) - max(left[0], right[0])
     if overlap <= 0:
         raise ValueError("No concurrent token delivery")
     duration = time.monotonic_ns() - started
-    infer(model, disconnect=True)
+    infer(model, tag, disconnect=True)
     recovery = time.monotonic_ns()
-    infer(model)
+    infer(model, tag)
     return {
         "parallel_tokens": left[2] + right[2],
         "overlap_ns": overlap,
@@ -150,10 +157,10 @@ def probe(
                 raise
             time.sleep(1)
     if phase == "load":
-        metrics = load(model)
+        metrics = load(model, tag)
     else:
         started = time.monotonic_ns()
-        infer(model)
+        infer(model, tag)
         metrics = {"inference_ms": (time.monotonic_ns() - started) // 1_000_000}
     metrics["vram_bytes"] = model_info(tag, digest, quantization, loaded=True)
     return metrics
