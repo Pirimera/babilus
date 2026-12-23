@@ -7,7 +7,7 @@ import wave
 from unittest.mock import AsyncMock
 
 import pytest
-from brain_shared import async_process
+from babilus_shared import async_process
 from src import main
 
 

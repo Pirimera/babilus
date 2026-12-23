@@ -80,7 +80,7 @@ if [[ $mode == cargo ]]; then
     scan fs /scan/Cargo.lock
 elif [[ $mode == stores ]]; then
     for store in valkey postgres; do
-        docker image save --output "$tmp/scan/$store.tar" "brain-ci-$store:test"
+        docker image save --output "$tmp/scan/$store.tar" "babilus-ci-$store:test"
         scan image --input "/scan/$store.tar" || status=1
     done
 elif [[ $mode != rust ]]; then

@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Annotated, Any, TypeVar
 
 import yaml
-from brain_shared.config_loader import clear_config_yaml_cache
+from babilus_shared.config_loader import clear_config_yaml_cache
 from pydantic import Field
 
 logger = logging.getLogger(__name__)

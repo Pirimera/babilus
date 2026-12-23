@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from brain_shared import responses
-from brain_shared.app_factory import create_worker_app
+from babilus_shared import responses
+from babilus_shared.app_factory import create_worker_app
 
 SERVICE = "image-gen-service"
 app, MOCK = create_worker_app(

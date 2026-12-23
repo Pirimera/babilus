@@ -20,7 +20,7 @@ _LIB = Path(__file__).resolve().parents[1] / "lib"
 if str(_LIB) not in sys.path:
     sys.path.insert(0, str(_LIB))
 
-from brain_cli import load_repo_env, request_json, tenant_key_is_valid  # noqa: E402
+from babilus_cli import load_repo_env, request_json, tenant_key_is_valid  # noqa: E402
 
 
 def check(name: str, ok: bool, detail: str = "") -> bool:
@@ -115,7 +115,7 @@ def main() -> int:
     output = rewrite.get("output", "") if isinstance(rewrite, dict) else ""
     run("POST /v1/text/rewrite", code == 200 and bool(str(output).strip()), str(output)[:80])
 
-    sample_image = "https://picsum.photos/seed/brain-smoke/640/480"
+    sample_image = "https://picsum.photos/seed/babilus-smoke/640/480"
     callback_url = os.environ.get("SMOKE_CALLBACK_URL", "https://httpbin.org/post")
     job_body = {
         "tenant_id": args.tenant_id,

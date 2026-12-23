@@ -1,10 +1,10 @@
-# Runtime paths copied to BRAIN_ROOT by deploy/install/bootstrap.sh (one per line).
+# Runtime paths copied to BABILUS_ROOT by deploy/install/bootstrap.sh (one per line).
 # Directories must end with /. Comments and blank lines are ignored.
 
 LICENSE
 NOTICE
 DEPENDENCIES.md
-packages/brain-runtime/THIRD_PARTY.md
+packages/babilus-runtime/THIRD_PARTY.md
 deploy/install/init-job-keys.py
 deploy/install/init-console-keys.py
 tools/diagnostics/sample-gpu.py
@@ -25,8 +25,8 @@ tools/lib/common.sh
 tools/lib/release.py
 tools/lib/deployment.py
 tools/lib/gpu_qualification.py
-packages/brain-shared/src/brain_shared/__init__.py
-packages/brain-shared/src/brain_shared/remote.py
+packages/babilus-shared/src/babilus_shared/__init__.py
+packages/babilus-shared/src/babilus_shared/remote.py
 deploy/profiles/schema.json
 deploy/profiles/nvidia-single.json
 deploy/profiles/nvidia-workstation.json
@@ -34,7 +34,7 @@ deploy/profiles/nvidia-rented.json
 deploy/profiles/nvidia-multi.json
 deploy/profiles/cpu-cloud.json
 deploy/profiles/cpu-remote.json
-tools/lib/brain_cli.py
+tools/lib/babilus_cli.py
 tools/lib/install-runtime-bundle.sh
 tools/lib/load_registry.py
 tools/lib/model_install_plan.py

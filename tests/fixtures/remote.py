@@ -67,13 +67,13 @@ def certificate(directory: Path) -> tuple[ssl.SSLContext, dict[str, str]]:
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(directory / "server.pem", directory / "server.key")
     return context, {
-        "BRAIN_REMOTE_ID": "lab",
-        "BRAIN_REMOTE_IP": "127.0.0.1",
-        "BRAIN_REMOTE_HOST": "model.test",
-        "BRAIN_REMOTE_PORT": "4443",
-        "BRAIN_REMOTE_MODEL": "org/fixture",
-        "BRAIN_REMOTE_CA_DER": base64.b64encode(
+        "BABILUS_REMOTE_ID": "lab",
+        "BABILUS_REMOTE_IP": "127.0.0.1",
+        "BABILUS_REMOTE_HOST": "model.test",
+        "BABILUS_REMOTE_PORT": "4443",
+        "BABILUS_REMOTE_MODEL": "org/fixture",
+        "BABILUS_REMOTE_CA_DER": base64.b64encode(
             run("x509", "-in", "ca.pem", "-outform", "DER")
         ).decode(),
-        "BRAIN_REMOTE_TOKEN": "synthetic-remote-token",
+        "BABILUS_REMOTE_TOKEN": "synthetic-remote-token",
     }

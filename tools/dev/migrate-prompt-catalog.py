@@ -15,7 +15,7 @@ def main() -> None:
     )
     root = parser.parse_args().prompts_dir
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from brain_shared.prompt_loader import (
+    from babilus_shared.prompt_loader import (
         PROMPT_CATALOG_FILE,
         SUPPORTED_LOCALES,
         validate_prompt_catalog,

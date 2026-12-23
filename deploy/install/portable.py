@@ -98,7 +98,7 @@ def initialize(
             f"DEVICE_PROFILE={profile['device_profile']}\n"
             f"PLATFORM_ADMIN_KEY={secrets.token_hex(32)}\n"
             f"POSTGRES_PASSWORD={secrets.token_hex(32)}\n"
-            "HOST_DISK_PATHS=/host/root/opt/brain\n"
+            "HOST_DISK_PATHS=/host/root/opt/babilus\n"
             "LLM_MOCK=false\nVLM_MOCK=false\nEMBED_MOCK=false\n"
         )
         if profile["profile"] == "cpu-remote":

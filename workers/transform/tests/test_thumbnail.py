@@ -6,8 +6,8 @@ import io
 from unittest.mock import AsyncMock
 
 import pytest
-from brain_shared import ffmpeg_frames
-from brain_shared.media import primary_url
+from babilus_shared import ffmpeg_frames
+from babilus_shared.media import primary_url
 from PIL import Image
 from src import main
 from src.thumbnail import _thumbnail_size, render_thumbnail

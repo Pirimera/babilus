@@ -258,7 +258,7 @@ async def main():
     hub, port, engine = Hub(), free_port(), free_port()
     listener = await asyncio.start_server(hub.serve, "127.0.0.1", 0)
     origin = f"http://127.0.0.1:{listener.sockets[0].getsockname()[1]}"
-    with TemporaryDirectory(prefix="brain-vllm-") as temp:
+    with TemporaryDirectory(prefix="babilus-vllm-") as temp:
         async with listener:
             manager = await asyncio.create_subprocess_exec(
                 *(sys.executable, "-c", LAUNCH, str(ROOT / "deploy/vllm"), origin),

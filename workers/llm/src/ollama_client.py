@@ -6,13 +6,13 @@ import json
 from contextlib import aclosing
 
 import httpx
-from brain_shared.ollama_base import (
+from babilus_shared.ollama_base import (
     OLLAMA_TIMEOUT,
     OLLAMA_URL,
     resolve_model,
     usage_from_ollama_payload,
 )
-from brain_shared.stream_frames import ndjson_lines
+from babilus_shared.stream_frames import ndjson_lines
 
 from src.generation import Completion, Emit, Generation, Usage
 

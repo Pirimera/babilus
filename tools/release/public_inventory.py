@@ -251,7 +251,7 @@ def dependencies(files: dict[str, bytes]) -> dict[str, list[str]]:
             source = package.get("source")
             if language == "python":
                 local = "editable" in source or (
-                    source == {"virtual": "tools"} and package["name"] == "brain-tools"
+                    source == {"virtual": "tools"} and package["name"] == "babilus-tools"
                 )
                 registry = source.get("registry") == "https://pypi.org/simple"
             else:

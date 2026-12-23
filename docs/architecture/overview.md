@@ -4,7 +4,7 @@ Applications call the [HTTP API](../../contracts/openapi.yaml) with a tenant key
 
 ## Routing
 
-The gateway and [job consumer](../../apps/job-consumer/) share [brain-runtime](../../packages/brain-runtime/). The runtime combines the tenant policy, requested task, provider registry, model catalog and device profile. [Provider selection](provider-routing.md) must preserve every restriction on retries and fallback. The CPU remote profile accepts one operator-configured TLS endpoint and requires explicit tenant grants.
+The gateway and [job consumer](../../apps/job-consumer/) share [babilus-runtime](../../packages/babilus-runtime/). The runtime combines the tenant policy, requested task, provider registry, model catalog and device profile. [Provider selection](provider-routing.md) must preserve every restriction on retries and fallback. The CPU remote profile accepts one operator-configured TLS endpoint and requires explicit tenant grants.
 
 ## Delivery
 

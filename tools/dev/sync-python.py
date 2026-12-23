@@ -25,9 +25,9 @@ def check_wheel(command: list[str], project: str) -> None:
             env=env,
             check=True,
         )
-        env["BRAIN_CONFIG_DIR"] = str(ROOT / "config")
+        env["BABILUS_CONFIG_DIR"] = str(ROOT / "config")
         python = [str(target / "bin" / "python"), "-I"]
-        test = ROOT / "packages" / "brain-shared" / "tests" / "test_install.py"
+        test = ROOT / "packages" / "babilus-shared" / "tests" / "test_install.py"
         subprocess.run([*python, str(test)], cwd=temp, env=env, check=True)
         entry = (
             "from training.fine_tune.runner import run_training"

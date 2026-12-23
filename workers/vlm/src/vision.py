@@ -7,10 +7,10 @@ from pathlib import Path
 from types import ModuleType
 
 import httpx
-from brain_shared.media import run_media_sync
-from brain_shared.prompt_loader import resolve_vision_prompt
-from brain_shared.vision_schema import parse_vision_json
-from brain_shared.worker_json import decode_worker_document
+from babilus_shared.media import run_media_sync
+from babilus_shared.prompt_loader import resolve_vision_prompt
+from babilus_shared.vision_schema import parse_vision_json
+from babilus_shared.worker_json import decode_worker_document
 
 from src import ollama_client, vllm_client
 from src.label_utils import normalize_labels

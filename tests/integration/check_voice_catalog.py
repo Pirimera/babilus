@@ -15,14 +15,14 @@ from tests.fixtures.fixture import fixed_worker
 from tests.parity.environment import gateways
 
 CATALOG = "/v1/admin/voice/catalog"
-CHANNEL = "brain:config_invalidate"
+CHANNEL = "babilus:config_invalidate"
 BASE = b"version: 4\nprofiles: []\noperator_note: keep\n"
 PROFILE = {"name": "  Deniz  ", "locale": "TR-tr", "description": "  deneme "}
 
 
 def config_root(redis):
     root = Path(redis.connection_pool.connection_kwargs["path"]).resolve().parent.parent
-    assert root.parent == Path("/tmp") and root.name.startswith("brain-chat-")
+    assert root.parent == Path("/tmp") and root.name.startswith("babilus-chat-")
     return root / "config"
 
 

@@ -1,5 +1,7 @@
 # Deploy Guide
 
+**Existing sites** — Complete the [namespace transition](namespace.md) before you install a newer release on a site from v0.1.0 or earlier.
+
 For a new CPU or GB10 site, see the [signed portable installer](portable.md), [offline archives and mirrors](offline.md) and [maintenance procedure](portable.md#maintenance-window). It saves the site's profile, creates a private project and keeps site data outside versioned releases. The checkout, bootstrap and manual deployment instructions below apply to the existing layout.
 
 ## Repository layout compatibility
@@ -13,7 +15,7 @@ Before upgrading, read the [catalog precedence rules](../../config/README.md#exi
 > **Sıfırdan kurulum (DGX Spark örneği):** `docs/deployment/fresh-install.md`
 > **Cihaz bağımsızlığı:** `config/devices/profiles.yaml` + `DEVICE_PROFILE` env
 
-The default release targets a single Linux DGX Spark with Ollama. The CPU cloud and remote profiles start the control plane on Linux AMD64 or ARM64. The default installation path is `/opt/brain/`. See [technology decisions](../decisions/technology-stack.md) and [hardware qualification](../deployment/gpu-qualification.md) for hardware acceptance criteria.
+The default release targets a single Linux DGX Spark with Ollama. The CPU cloud and remote profiles start the control plane on Linux AMD64 or ARM64. The default installation path is `/opt/babilus/`. See [technology decisions](../decisions/technology-stack.md) and [hardware qualification](../deployment/gpu-qualification.md) for hardware acceptance criteria.
 
 The [Rust service images](../../apps/gateway/README.md) provide both roles. See the [upgrade procedure](#rust-control-plane) before replacing an older installation.
 
@@ -41,7 +43,7 @@ The [portable installer](portable.md) handles steps 1 and 2 and saves the profil
 4. Run the commands below from the prepared installation. Review the plan and validate the bindings before starting. The launcher pulls only selected roles and checks the schema before recreating applications.
 
 ```bash
-export COMPOSE_PROJECT=brain-cpu
+export COMPOSE_PROJECT=babilus-cpu
 ./tools/release/production-stack-up.sh plan --profile cpu.json
 ./tools/release/production-stack-up.sh check --profile cpu.json
 ./tools/release/production-stack-up.sh up --profile cpu.json
@@ -56,16 +58,16 @@ CPU cloud supports the four commands above. Staged replacement and single-role r
 
 ## CPU remote
 
-Use [cpu-remote.json](../../deploy/profiles/cpu-remote.json) for a single operator-managed text model on a private network. It uses the same CPU services, device, ports and four launcher commands as [CPU cloud](#cpu-cloud). The sample enables the console. For a checkout, use steps 1, 2 and 4 above with the remote profile and add the registration below to the site's protected `.env`. For a [portable installation](portable.md#prepare-a-fresh-site) provide these seven settings in a separate file with mode `0600`, one unquoted assignment per line. The launcher sets `BRAIN_DEPLOYMENT_PROFILE` for both application roles.
+Use [cpu-remote.json](../../deploy/profiles/cpu-remote.json) for a single operator-managed text model on a private network. It uses the same CPU services, device, ports and four launcher commands as [CPU cloud](#cpu-cloud). The sample enables the console. For a checkout, use steps 1, 2 and 4 above with the remote profile and add the registration below to the site's protected `.env`. For a [portable installation](portable.md#prepare-a-fresh-site) provide these seven settings in a separate file with mode `0600`, one unquoted assignment per line. The launcher sets `BABILUS_DEPLOYMENT_PROFILE` for both application roles.
 
 ```dotenv
-BRAIN_REMOTE_ID=lab
-BRAIN_REMOTE_MODEL=org/text-v1
-BRAIN_REMOTE_HOST=model.lab.example
-BRAIN_REMOTE_IP=10.20.30.40
-BRAIN_REMOTE_PORT=8443
-BRAIN_REMOTE_CA_DER=<base64-encoded-DER-certificate>
-BRAIN_REMOTE_TOKEN=<dedicated-bearer-token>
+BABILUS_REMOTE_ID=lab
+BABILUS_REMOTE_MODEL=org/text-v1
+BABILUS_REMOTE_HOST=model.lab.example
+BABILUS_REMOTE_IP=10.20.30.40
+BABILUS_REMOTE_PORT=8443
+BABILUS_REMOTE_CA_DER=<base64-encoded-DER-certificate>
+BABILUS_REMOTE_TOKEN=<dedicated-bearer-token>
 ```
 
 - Replace the sample values. Use a stable lowercase endpoint ID and a versioned model ID. Assign a new ID when changing the trust boundary. Keep credentials out of the catalog, profile, logs and tenant policies. Give the token access only to model listing and the approved text model.
@@ -111,7 +113,7 @@ The [startup command](../../tools/release/production-stack-up.sh) uses the insta
 The normal device profile enables `core` and `inference`. All twelve services must be present, running, and pinned by digest. The [release verifier](../../tools/lib/release.py) checks the resolved configuration in memory. Avoid logging resolved Compose output. Preflight is read-only.
 
 ```bash
-cd /opt/brain
+cd /opt/babilus
 ./tools/release/production-stack-up.sh check
 ./tools/release/production-stack-up.sh compose ps
 ```
@@ -131,7 +133,7 @@ No model is removed on startup. vLLM is an [optional service](../operations/runb
 After `deploy/install/bootstrap.sh` (see `docs/deployment/fresh-install.md`):
 
 ```
-/opt/brain/
+/opt/babilus/
 ├── release.env               # Release artifact for this source commit
 ├── .release-source
 ├── releases/
@@ -169,14 +171,14 @@ Validate config cross-references after edits in the source checkout.
 
 ## First install
 
-Download `release.env` from the approved versioned GitHub Release. Use a clean checkout of that exact commit. Bootstrap verifies the artifact before installing the device bundle. Prefix the bootstrap command with `BRAIN_INSTALL_TRAINING=true` only for hosts running weekly dataset preparation.
+Download `release.env` from the approved versioned GitHub Release. Use a clean checkout of that exact commit. Bootstrap verifies the artifact before installing the device bundle. Prefix the bootstrap command with `BABILUS_INSTALL_TRAINING=true` only for hosts running weekly dataset preparation.
 
 ```bash
 git clone https://github.com/Pirimera/babilus.git /tmp/babilus-setup
 cd /tmp/babilus-setup
 git checkout --detach "$RELEASE_SHA"
 ./deploy/install/bootstrap.sh /path/to/release.env
-cd /opt/brain
+cd /opt/babilus
 install -m 600 .env.example .env
 # Set strong POSTGRES_PASSWORD and PLATFORM_ADMIN_KEY values.
 # Configure the device profile, then provision weights as described above.
@@ -194,10 +196,10 @@ Bootstrap and the deployment workflow refresh an existing training environment a
 
 ```bash
 python3 tools/dev/sync-python.py training --environment "$TARGET/apps/training/.venv"
-"$TARGET/apps/training/.venv/bin/python" -I -c 'import asyncpg, yaml, brain_shared.models_bundle'
+"$TARGET/apps/training/.venv/bin/python" -I -c 'import asyncpg, yaml, babilus_shared.models_bundle'
 ```
 
-The bundle excludes local virtual environments and caches. The installer builds `brain-shared` from the same checkout and installs it into `apps/training/.venv`. Repeat the sync after shared code changes, even if `uv.lock` is unchanged. Keep the weekly script and its environment on the same release. The [locked environment guide](../../tools/README.md#locked-python-environments) describes updates to the dependency set.
+The bundle excludes local virtual environments and caches. The installer builds `babilus-shared` from the same checkout and installs it into `apps/training/.venv`. Repeat the sync after shared code changes, even if `uv.lock` is unchanged. Keep the weekly script and its environment on the same release. The [locked environment guide](../../tools/README.md#locked-python-environments) describes updates to the dependency set.
 
 ## Upgrade an existing prompt catalog
 
@@ -254,8 +256,8 @@ catalog together. Enable `task_routing.sync.chat_completions.stream` and set
 Disable response buffering on the chat proxy. Test with a streaming client
 that displays data events immediately. Verify a content delta arrives before
 generation finishes, then cancel another request and check the worker connection
-and the GPU lease. Track `brain_chat_first_content_ms` and
-`brain_chat_stream_duration_ms` separately. A missing `[DONE]` means the
+and the GPU lease. Track `babilus_chat_first_content_ms` and
+`babilus_chat_stream_duration_ms` separately. A missing `[DONE]` means the
 stream was interrupted. Roll back the gateway, worker and catalog together.
 
 ## Upgrade routing and administration
@@ -293,13 +295,13 @@ previous preview unchanged before reopening catalog edits.
 2. Native startup jobs verify the published images and a portable CPU installation on AMD64 and ARM64 with temporary credentials, fresh databases and no GPU reservation. Wait for the entire Release run to succeed and record its numeric run ID. [Portable signing](portable.md) is optional. Publication alone gives no device approval.
 3. Download the signed assets on an operator-controlled host. Follow the [portable procedure](portable.md) for a new site. For an existing checkout, verify the matching commit and manifest before using the [production commands](#production-release). The following checks describe the NVIDIA stack.
 4. The device checks the full service set and pulls exact images. It starts PostgreSQL without recreating it and checks the schema before switching application roles. Follow the [migration runbook](../operations/runbook.md#postgresql-schema-and-policy-upgrades) on a pending version.
-5. The device checks all required services, a boolean `ready=true`, the local Ollama model and one synthetic request through [the local worker](../../packages/brain-runtime/src/lib.rs) under its normal GPU lock. A mock, missing output or cloud response fails verification. Diagnose a failed release before reopening traffic.
+5. The device checks all required services, a boolean `ready=true`, the local Ollama model and one synthetic request through [the local worker](../../packages/babilus-runtime/src/lib.rs) under its normal GPU lock. A mock, missing output or cloud response fails verification. Diagnose a failed release before reopening traffic.
 
 The production command leaves unrelated services in place. Ollama is pinned in Compose. The release manifest pins 14 image roles, including `POSTGRES_IMAGE` and `VALKEY_IMAGE`. The release verifier checks the resolved references and inspects the running stores alongside the gateway and consumer. An older manifest without both store fields is accepted only as an installed reference for upgrade checks or as the source of a single application role rollback.
 
 The [PostgreSQL](../../deploy/images/postgres/Dockerfile) and [Valkey](../../deploy/images/valkey/Dockerfile) recipes start from pinned upstream images. The [CI stores](../../tools/ci/stores/compose.yml) build disposable copies. CI separately scans both architectures of each release image before publication. Verify anonymous access to the digest-pinned store images. A changed image digest can recreate a store during a full update. Follow the [store upgrade and rollback procedure](../operations/runbook.md#postgresql-and-valkey-image-upgrades) before deploying store updates.
 
-The ops console uses the Ubuntu Nginx package and runs as `www-data`. Its entrypoint accepts a nonempty bearer token made of letters, digits and `_ . / + = ~ -`. The documented hexadecimal admin key format works unchanged. A missing or unsafe value stops startup. The generated configuration stays under `/run/brain` and must be writable by that user.
+The ops console uses the Ubuntu Nginx package and runs as `www-data`. Its entrypoint accepts a nonempty bearer token made of letters, digits and `_ . / + = ~ -`. The documented hexadecimal admin key format works unchanged. A missing or unsafe value stops startup. The generated configuration stays under `/run/babilus` and must be writable by that user.
 
 The console removes `Tailscale-User-Login`, `Tailscale-User-Name` and `X-Tailscale-User-Login` from client requests, so audit records use the client address. With `OPS_REQUIRE_TAILSCALE=true` it forwards them. Enable that setting only when a trusted reverse proxy sets these headers and is the only route to the console. Update the console image together with its Compose file. If the setting does not reach the container, a gateway that requires an identity rejects console requests.
 
@@ -326,7 +328,7 @@ Rerun the full workflow if a failed job needs expired artifacts.
 
 ## Rust control plane
 
-The release manifest pins `brain-rust-gateway` and `brain-rust-job-consumer` from the same source. Both use [control.yaml](../../deploy/compose/control.yaml). The service entrypoints enforce the device profile, keyring and schema history. A historical manifest can be inventoried. Automatic updates reject a change from a Python role to Rust.
+The release manifest pins `babilus-rust-gateway` and `babilus-rust-job-consumer` from the same source. Both use [control.yaml](../../deploy/compose/control.yaml). The service entrypoints enforce the device profile, keyring and schema history. A historical manifest can be inventoried. Automatic updates reject a change from a Python role to Rust.
 
 For an existing Python installation, plan an approved maintenance window. Inventory the actual roles and archive the matching release bundle, image digests, configuration, database backup and original job keyring. Rehearse the upgrade against restored copies first. Keep ingress closed, drain jobs and pending callbacks and stop both old writers. Follow the [schema procedure](../operations/runbook.md#postgresql-schema-and-policy-upgrades) from the matching source checkout. Preserve the project, storage and tenant configuration. Under the approved installation procedure, replace both roles together using the complete new bundle. Never mix entrypoints from different bundles.
 
@@ -346,10 +348,12 @@ The [release workflow](../../.github/workflows/release.yml) checks anonymous acc
 
 ## Rollback
 
+This command cannot select an image from before the [namespace change](namespace.md#roll-back).
+
 Drain the role first. Select an archived Rust release verified against the current schema and protocol. Restore exactly one role at a time. The command validates that image against the current database, starts it with `--no-deps` and repeats the readiness and inference checks. The sibling role remains on its current image.
 
 ```bash
-cd /opt/brain
+cd /opt/babilus
 ./tools/release/production-stack-up.sh rollback job-consumer "releases/$PREVIOUS_SHA.env"
 ```
 

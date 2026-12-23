@@ -35,7 +35,7 @@ async def check(root):
                 "--locked",
                 "--offline",
                 "-p",
-                "brain-jobs",
+                "babilus-jobs",
                 "--test",
                 "leases",
                 "--",
@@ -44,7 +44,7 @@ async def check(root):
                 "private_lease_contract",
             ],
             cwd=ROOT,
-            env={**os.environ, "BRAIN_LEASE_TEST_ROOT": str(root)},
+            env={**os.environ, "BABILUS_LEASE_TEST_ROOT": str(root)},
             check=True,
         )
         rows = await db.fetch(
@@ -89,7 +89,7 @@ async def check(root):
 
 if __name__ == "__main__":
     with (
-        TemporaryDirectory(dir="/tmp", prefix="brain-leases-") as temp,
+        TemporaryDirectory(dir="/tmp", prefix="babilus-leases-") as temp,
         ExitStack() as stack,
     ):
         path = Path(temp)

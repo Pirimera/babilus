@@ -71,7 +71,7 @@ The guarded portable rollout replaces containers and does not copy data. Prepare
 
 **Upgrading from schema 010.** Read the [014 compatibility rehearsal](../deployment/README.md#schema-014-compatibility-rehearsal).
 Versions 011–014 add run records, per-attempt delivery checks, outcome events and
-retention rules. Use a matching gateway and consumer. Keep `BRAIN_RUN_LEDGER=0`
+retention rules. Use a matching gateway and consumer. Keep `BABILUS_RUN_LEDGER=0`
 until retention is configured. Review existing grants for newly supported
 capabilities and the new export requirements before enabling the timer.
 
@@ -139,7 +139,7 @@ The console listener is optional and uses its own port, 3082 on the Compose netw
 3. Create the first administrator. The token works once and expires after 24 hours. Treat it like a password.
 
    ```bash
-   ./tools/release/production-stack-up.sh compose exec gateway brain-gateway console-setup USERNAME
+   ./tools/release/production-stack-up.sh compose exec gateway babilus-gateway console-setup USERNAME
    ```
 
 4. Open the console, choose **Set up an account with a token** and paste the token. A link ending in `#setup=TOKEN` opens the same page. Add the account to an authenticator app, choose a password, then sign in with the next code.
@@ -193,18 +193,18 @@ Scrape each running replica directly with `GET /metrics`. Use the platform admin
 
 A standalone consumer or development container listens on its own loopback interface by default. Use a different `JOB_METRICS_PORT` for each process sharing a network namespace. Production Compose binds inside the private container network. The target must be reachable from the collector in that network. With multiple replicas, configure target discovery per instance so successive samples come from the same process.
 
-Verify HTTP 401 without credentials, then HTTP 200 and `brain_process_info` with the expected label. Counters reset when a process restarts. The gateway omits the scrape operation from request timings. See [timing boundaries](../architecture/overview.md#süre-ölçümleri). A successful scrape reports the exporter's availability. Monitor `/ready` on the gateway and queue progress separately.
+Verify HTTP 401 without credentials, then HTTP 200 and `babilus_process_info` with the expected label. Counters reset when a process restarts. The gateway omits the scrape operation from request timings. See [timing boundaries](../architecture/overview.md#süre-ölçümleri). A successful scrape reports the exporter's availability. Monitor `/ready` on the gateway and queue progress separately.
 
 For either runtime on schema 010, run the [read-only latency report](../../deploy/diagnostics/job-latency.sql) in a read-only database session. Use comparable 24-hour windows and report both sample counts. It measures successful jobs with valid timestamps and completed deliveries including retries. A requeued job retains only its latest timestamps. Check failed jobs separately. A null percentile means no eligible sample. The oldest queued job and pending delivery include earlier windows. Investigate a nonzero count with missing or negative age as a timestamp problem.
 
-The [Rust rehearsal](../../apps/gateway/README.md) exposes the same chat workload counters. Its consumer also exports `brain_delivery_attempt_ms` for individual delivery attempts. Use the SQL report for total delivery time including backoff.
+The [Rust rehearsal](../../apps/gateway/README.md) exposes the same chat workload counters. Its consumer also exports `babilus_delivery_attempt_ms` for individual delivery attempts. Use the SQL report for total delivery time including backoff.
 
 ### Diagnose job failures
 
-The Rust services expose `brain_job_failures_total` on their private metrics endpoints. Check the change in each counter over the incident window. For example, this query separates gateway rejections, execution failures and delivery attempts.
+The Rust services expose `babilus_job_failures_total` on their private metrics endpoints. Check the change in each counter over the incident window. For example, this query separates gateway rejections, execution failures and delivery attempts.
 
 ```promql
-sum by (component, phase, category) (increase(brain_job_failures_total[15m]))
+sum by (component, phase, category) (increase(babilus_job_failures_total[15m]))
 ```
 
 | Phase | What increments the counter |
@@ -212,7 +212,7 @@ sum by (component, phase, category) (increase(brain_job_failures_total[15m]))
 | `submit` | A rejected `POST /v1/jobs/submit`. Authentication and request parsing are included. An accepted job awaiting queue repair keeps its 202. |
 | `retry` | The consumer committed a failed attempt back to the queue. |
 | `failed` | The consumer committed a terminal execution failure. A stale lease cannot report either committed transition. |
-| `callback` | One failed send attempt, including a missing signing key. An exhausted delivery contributes once for its last attempt. Check `brain_callback_deliveries_total` for exhaustion. |
+| `callback` | One failed send attempt, including a missing signing key. An exhausted delivery contributes once for its last attempt. Check `babilus_callback_deliveries_total` for exhaustion. |
 
 | Category | First check |
 |---|---|
@@ -232,14 +232,14 @@ These are per-process observations. A single job can have several attempts. Use 
 Collect seven uninterrupted days from the Rust gateways. Keep one time series per replica. Check target coverage and process restarts before aggregating. Use these PromQL queries over the same window. Retain only aggregated values. The measurements require no prompts, responses, URLs, credentials, tenant IDs or request IDs.
 
 ```promql
-sum by (mode, result) (increase(brain_chat_requests_total[7d]))
-sum by (mode, upper) (increase(brain_chat_concurrency_total[7d]))
-sum by (mode, part, upper) (increase(brain_chat_token_lengths_total[7d]))
-sum by (status) (increase(brain_gateway_duration_ms_count{operation="chatCompletions"}[7d]))
-histogram_quantile(0.95, sum by (le) (increase(brain_gateway_application_ms_bucket{operation="chatCompletions",status="2xx"}[7d])))
+sum by (mode, result) (increase(babilus_chat_requests_total[7d]))
+sum by (mode, upper) (increase(babilus_chat_concurrency_total[7d]))
+sum by (mode, part, upper) (increase(babilus_chat_token_lengths_total[7d]))
+sum by (status) (increase(babilus_gateway_duration_ms_count{operation="chatCompletions"}[7d]))
+histogram_quantile(0.95, sum by (le) (increase(babilus_gateway_application_ms_bucket{operation="chatCompletions",status="2xx"}[7d])))
 ```
 
-The [chat counters](../../packages/brain-runtime/src/operations.rs) start after access checks. The HTTP histogram also includes early rejections. A streamed HTTP 200 can end with an application error. Use the result counter for completion and cancellation rates. Token bands cover reported or estimated counts when available. Each `upper` band is exclusive of the previous band and inclusive of its upper bound. `more` includes larger values. Concurrency is sampled on entry per process across both modes. Do not sum per-process peaks or treat a band as an exact peak. Inspect the busiest periods by instance and validate peak load separately before sizing the [device comparison](../../tests/performance/device.py). Incomplete coverage leaves production sizing and traffic cutover open. The [Rust upgrade](../deployment/README.md#rust-control-plane) allows isolated development to proceed.
+The [chat counters](../../packages/babilus-runtime/src/operations.rs) start after access checks. The HTTP histogram also includes early rejections. A streamed HTTP 200 can end with an application error. Use the result counter for completion and cancellation rates. Token bands cover reported or estimated counts when available. Each `upper` band is exclusive of the previous band and inclusive of its upper bound. `more` includes larger values. Concurrency is sampled on entry per process across both modes. Do not sum per-process peaks or treat a band as an exact peak. Inspect the busiest periods by instance and validate peak load separately before sizing the [device comparison](../../tests/performance/device.py). Incomplete coverage leaves production sizing and traffic cutover open. The [Rust upgrade](../deployment/README.md#rust-control-plane) allows isolated development to proceed.
 
 #### Offline seven-day report
 
@@ -308,7 +308,7 @@ tools/.venv/bin/python -m tests.e2e.check_job_diagnostics
 
 ### Check configuration
 
-Config cross-reference validation (repo or `/opt/brain` after bootstrap):
+Config cross-reference validation (repo or `/opt/babilus` after bootstrap):
 
 ```bash
 ./tools/ci/validate-config.sh
@@ -326,14 +326,14 @@ Config cross-reference validation (repo or `/opt/brain` after bootstrap):
 
 1. Ops console → Queue tab
 2. Check the actual physical device for each group against `gpu_mutex.device_by_group` in [the active profile](../../config/devices/profiles.yaml). Use separate ordinals only after pinning workers accordingly. `single_heavy` serializes all heavy groups.
-3. New heavy work requires Valkey and a PostgreSQL session advisory lock. Use session affinity for this connection. A missing Valkey key alone cannot release a live session. Check `brain_gpu_mutex_wait_ms` and `brain_gpu_lease_events_total` before restarting anything.
+3. New heavy work requires Valkey and a PostgreSQL session advisory lock. Use session affinity for this connection. A missing Valkey key alone cannot release a live session. Check `babilus_gpu_mutex_wait_ms` and `babilus_gpu_lease_events_total` before restarting anything.
 4. A simultaneous loss of both stores or inference that continues after its caller dies can outlive these locks. Confirm the device and workers are idle before reopening traffic. Never clear a live owner's key manually.
 
 ### Stuck queued jobs (DB queued, Valkey empty)
 
 Jobs remain `queued` in PostgreSQL while the consumer is idle and clients time out.
 
-1. Check both stores. Startup and periodic [repair](../../packages/brain-runtime/src/consumer.rs) add missing sorted-set members in admission order. Periodic repair defaults to a 60-second interval and a minimum job age of 300 seconds.
+1. Check both stores. Startup and periodic [repair](../../packages/babilus-runtime/src/consumer.rs) add missing sorted-set members in admission order. Periodic repair defaults to a 60-second interval and a minimum job age of 300 seconds.
 2. To repair a single queued job immediately, call `POST /v1/jobs/{job_id}/ensure-enqueued` with its tenant API key.
 3. Review `./tools/release/production-stack-up.sh compose logs --tail 50 job-consumer` and check for recovered jobs. If inference already finished, follow [callback recovery](#callback-recovery).
 
@@ -415,7 +415,7 @@ publishers offer only as safetensors, for example the official Bilge models. The
 release command does not start it. Enabling it on a site is a separate operator step:
 
 ```bash
-docker compose -p brain-vllm --env-file .env -f deploy/compose/vllm.yaml --profile vllm up -d vllm-llm
+docker compose -p babilus-vllm --env-file .env -f deploy/compose/vllm.yaml --profile vllm up -d vllm-llm
 ```
 
 The pinned image is about 10 GB. The service joins the `deploy_internal` network. Set
@@ -502,7 +502,7 @@ no engine and training only prepares datasets, so neither has a profile setting.
 ## Log locations
 
 - Container logs: `./tools/release/production-stack-up.sh compose logs <service>`
-- Device: `/opt/brain/logs/`
+- Device: `/opt/babilus/logs/`
 
 ## Security
 

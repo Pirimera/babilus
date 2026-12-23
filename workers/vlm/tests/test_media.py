@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 
 import httpx
 import pytest
-from brain_shared.media import (
+from babilus_shared.media import (
     MediaTooLargeError,
     download_source,
     read_bounded_response,

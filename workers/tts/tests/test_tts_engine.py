@@ -6,7 +6,7 @@ import subprocess
 from unittest.mock import AsyncMock
 
 import pytest
-from brain_shared.tts_audio import MAX_TEXT_BYTES, speech_duration
+from babilus_shared.tts_audio import MAX_TEXT_BYTES, speech_duration
 from src import main
 from src.tts_engine import resolve_voice, synthesize_wav
 

@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
-from brain_shared import media
+from babilus_shared import media
 from fastapi.testclient import TestClient
 from PIL import Image
 from src import main, vision, vllm_client
@@ -173,7 +173,7 @@ def test_worker_sends_only_checked_image_to_model(
         encoding="utf-8",
     )
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("BRAIN_CONFIG_DIR", raising=False)
+    monkeypatch.delenv("BABILUS_CONFIG_DIR", raising=False)
     monkeypatch.setattr(vision, "__file__", str(worker / "src" / "vision.py"))
     monkeypatch.setattr(main, "MOCK", False)
     response = httpx.Response(

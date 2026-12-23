@@ -6,7 +6,7 @@ from typing import Any
 
 import httpx
 import pytest
-from brain_shared.ollama_base import resolve_model
+from babilus_shared.ollama_base import resolve_model
 from fastapi.testclient import TestClient
 from src import main
 from src.main import app

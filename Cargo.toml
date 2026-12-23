@@ -2,9 +2,9 @@
 members = [
     "apps/gateway",
     "apps/job-consumer",
-    "packages/brain-core",
-    "packages/brain-jobs",
-    "packages/brain-runtime",
+    "packages/babilus-core",
+    "packages/babilus-jobs",
+    "packages/babilus-runtime",
 ]
 resolver = "3"
 

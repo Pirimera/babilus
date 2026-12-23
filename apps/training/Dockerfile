@@ -8,7 +8,7 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     sh /runtime.sh 10001 10001
 
 WORKDIR /app
-COPY LICENSE NOTICE /usr/share/doc/brain/
+COPY LICENSE NOTICE /usr/share/doc/babilus/
 
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=type=bind,target=/source \

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from brain_shared import responses
-from brain_shared.app_factory import create_worker_app
-from brain_shared.async_process import InferenceGuard
-from brain_shared.media import download_source, resolve_input_url
+from babilus_shared import responses
+from babilus_shared.app_factory import create_worker_app
+from babilus_shared.async_process import InferenceGuard
+from babilus_shared.media import download_source, resolve_input_url
 
 from src.keyframe import _keyframe_settings, extract_keyframes
 

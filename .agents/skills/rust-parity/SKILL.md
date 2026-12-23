@@ -7,7 +7,7 @@ description: Verify the Rust gateway and job consumer against the HTTP contract,
 
 Use the [Rust guide](../../../apps/gateway/README.md). The same binaries run against fresh and upgraded stores. Only the installed manifest and observed containers identify a live runtime.
 
-- Trace the operation from [OpenAPI](../../../contracts/openapi.yaml) through the [Rust gateway](../../../packages/brain-runtime/src/). Shared logic lives in [core](../../../packages/brain-core/) and [jobs](../../../packages/brain-jobs/). Include the [consumer binary](../../../apps/job-consumer/src/main.rs) when queue behavior changes.
+- Trace the operation from [OpenAPI](../../../contracts/openapi.yaml) through the [Rust gateway](../../../packages/babilus-runtime/src/). Shared logic lives in [core](../../../packages/babilus-core/) and [jobs](../../../packages/babilus-jobs/). Include the [consumer binary](../../../apps/job-consumer/src/main.rs) when queue behavior changes.
 - Reproduce a mismatch with a synthetic case in [tests/](../../../tests/). Compare success, denial, cancellation and relevant side effects. For asynchronous work check ownership, duplicate execution, audit state, recovery, usage, and signed callbacks. Normalize only fields whose variability the contract permits.
 - Resolve ambiguity against the contract. Avoid reproducing an implementation bug as desired behavior. Fail closed for unsupported operations. Keep the previous release and rollback path usable.
 

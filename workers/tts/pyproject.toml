@@ -1,9 +1,9 @@
 [project]
 license = "Apache-2.0"
-name = "brain-tts"
+name = "babilus-tts"
 version = "0.1.0"
 requires-python = ">=3.11"
-dependencies = ["brain-shared[web]==0.1.0", "fastapi>=0.115.0", "uvicorn[standard]>=0.32.0"]
+dependencies = ["babilus-shared[web]==0.1.0", "fastapi>=0.115.0", "uvicorn[standard]>=0.32.0"]
 
 [build-system]
 requires = ["hatchling"]

@@ -107,7 +107,7 @@ async def probe(client, keys, ops, role):
     assert response.status_code == 200
     actual = set(
         re.findall(
-            r'brain_gateway_duration_ms_count\{component="gateway",operation="([^"]+)"',
+            r'babilus_gateway_duration_ms_count\{component="gateway",operation="([^"]+)"',
             response.text,
         )
     )

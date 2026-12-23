@@ -23,6 +23,6 @@ awk -v prefix="$prefix" '{
     gsub(/\$\{TAILSCALE_USER_NAME\}/, prefix ? prefix "tailscale_user_name" : "")
     print
 }' \
-    /etc/nginx/default.conf.template > /run/brain/default.conf
+    /etc/nginx/default.conf.template > /run/babilus/default.conf
 unset PLATFORM_ADMIN_KEY
 exec "$@"

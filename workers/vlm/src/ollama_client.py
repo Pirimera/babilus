@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import json
 
-from brain_shared.media import decode_image_base64
-from brain_shared.ollama_base import OLLAMA_TIMEOUT, OLLAMA_URL, resolve_model
+from babilus_shared.media import decode_image_base64
+from babilus_shared.ollama_base import OLLAMA_TIMEOUT, OLLAMA_URL, resolve_model
 
 NAME = "ollama"
 URL = f"{OLLAMA_URL.rstrip('/')}/api/chat"

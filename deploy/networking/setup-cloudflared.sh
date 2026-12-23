@@ -3,18 +3,18 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$(realpath "$0")")/../.." && pwd)"
-BRAIN_ROOT="${BRAIN_ROOT:-/opt/brain}"
-CF_DIR="${BRAIN_ROOT}/cloudflared"
+BABILUS_ROOT="${BABILUS_ROOT:-/opt/babilus}"
+CF_DIR="${BABILUS_ROOT}/cloudflared"
 CONFIG="${CF_DIR}/config.yml"
 CREDS="${CF_DIR}/credentials.json"
 TEMPLATE="${REPO_ROOT}/deploy/networking/cloudflared/config.yml.example"
 
 echo "==> Babilus cloudflared setup"
-echo "    Root: ${BRAIN_ROOT}"
+echo "    Root: ${BABILUS_ROOT}"
 echo "    Template: ${TEMPLATE}"
 
 if [[ ! -f "$TEMPLATE" ]]; then
-  echo "ERROR: missing ${TEMPLATE} — run from a full brain checkout" >&2
+  echo "ERROR: missing ${TEMPLATE} — run from a full babilus checkout" >&2
   exit 1
 fi
 
@@ -51,8 +51,8 @@ fi
 echo ""
 echo "==> Manual steps (Cloudflare Zero Trust dashboard):"
 echo "  1. cloudflared tunnel login"
-echo "  2. cloudflared tunnel create brain"
-echo "  3. cloudflared tunnel route dns brain babilus-api.example.com"
+echo "  2. cloudflared tunnel create babilus"
+echo "  3. cloudflared tunnel route dns babilus babilus-api.example.com"
 echo "  4. Copy tunnel credentials to ${CREDS}"
 echo "  5. Update ${CONFIG} with tunnel ID and hostname"
 echo "  6. Configure Cloudflare Access policy (SSO + MFA)"
@@ -63,5 +63,5 @@ echo "  sudo cp ${REPO_ROOT}/deploy/systemd/cloudflared.service /etc/systemd/sys
 echo "  sudo systemctl daemon-reload"
 echo "  sudo systemctl enable --now cloudflared"
 echo ""
-echo "Do not create cloudflared/ under the git clone — config lives only under ${BRAIN_ROOT}."
+echo "Do not create cloudflared/ under the git clone — config lives only under ${BABILUS_ROOT}."
 echo "See deploy/networking/cloudflared/README.md for full guide."

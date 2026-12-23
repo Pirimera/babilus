@@ -48,12 +48,12 @@ Run `python3 deploy/install/init-job-keys.py` for a fresh development database. 
 
 Run [sync-python.py](dev/sync-python.py) from the repository root with Python 3.11 or newer. The [root manifest](../pyproject.toml) pins uv. The installer reuses that version or installs it temporarily using pip. It selects a 3.11 interpreter for each service. The [lockfile](../uv.lock) contains the resolved versions and hashes for eight workers, training and check tools. The installer stops if a manifest no longer matches the lock.
 
-Each service owns a dedicated `.venv`. Sync can replace the interpreter and remove undeclared packages in that directory. Use `--environment /path/to/dedicated/venv` to target a separate deployment directory. Worker modules currently share the top-level name `src`. Run them from their own directories. The installer uses `--no-install-project` for the selected service. It installs [brain-shared](../packages/brain-shared/) as a wheel with `--no-editable`. After changing shared code, sync each affected environment again and restart the service. Omit `--dev` for a runtime-only environment.
+Each service owns a dedicated `.venv`. Sync can replace the interpreter and remove undeclared packages in that directory. Use `--environment /path/to/dedicated/venv` to target a separate deployment directory. Worker modules currently share the top-level name `src`. Run them from their own directories. The installer uses `--no-install-project` for the selected service. It installs [babilus-shared](../packages/babilus-shared/) as a wheel with `--no-editable`. After changing shared code, sync each affected environment again and restart the service. Omit `--dev` for a runtime-only environment.
 
 ```bash
 python3 tools/dev/sync-python.py tools --dev
-tools/.venv/bin/ruff check tools/ci tools/database workers apps/training packages/brain-shared
-tools/.venv/bin/mypy --strict packages/brain-shared/src
+tools/.venv/bin/ruff check tools/ci tools/database workers apps/training packages/babilus-shared
+tools/.venv/bin/mypy --strict packages/babilus-shared/src
 bash tests/verify.sh
 
 python3 tools/dev/sync-python.py workers/llm --dev
@@ -120,13 +120,13 @@ Development, [disposable CI stores](ci/stores/compose.yml) and release builds sh
 
 | Module | Role |
 |--------|------|
-| [`common.sh`](lib/common.sh) | `brain_repo_root`, `brain_env_file`, `brain_load_env_file` |
+| [`common.sh`](lib/common.sh) | `babilus_repo_root`, `babilus_env_file`, `babilus_load_env_file` |
 | [`load_registry.py`](lib/load_registry.py) | Read `config/models/registry.yaml` (split or legacy monolith) |
 | [`model_install_plan.py`](lib/model_install_plan.py) | Registry-driven install plans + executor for `install-model.sh` |
-| [`brain_cli.py`](lib/brain_cli.py) | Dev/smoke helpers: `load_repo_env`, `hash_key`, `request_json` |
+| [`babilus_cli.py`](lib/babilus_cli.py) | Dev/smoke helpers: `load_repo_env`, `hash_key`, `request_json` |
 | [`install-runtime-bundle.sh`](lib/install-runtime-bundle.sh) | Copy device runtime paths from [`runtime-bundle.txt`](../deploy/releases/runtime-bundle.txt) |
 
-[`bootstrap.sh`](../deploy/install/bootstrap.sh) copies the checkout bundle to `BRAIN_ROOT` (default `/opt/brain`), including `tools/`, `apps/training/` and Compose files. Set `BRAIN_INSTALL_TRAINING=true` for a new [training environment](../docs/deployment/README.md#upgrade-the-weekly-dataset-environment). Existing environments are refreshed automatically.
+[`bootstrap.sh`](../deploy/install/bootstrap.sh) copies the checkout bundle to `BABILUS_ROOT` (default `/opt/babilus`), including `tools/`, `apps/training/` and Compose files. Set `BABILUS_INSTALL_TRAINING=true` for a new [training environment](../docs/deployment/README.md#upgrade-the-weekly-dataset-environment). Existing environments are refreshed automatically.
 
 **Shell usage:**
 
@@ -134,8 +134,8 @@ Development, [disposable CI stores](ci/stores/compose.yml) and release builds sh
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
 source "${SCRIPT_DIR}/lib/common.sh"
-ROOT="$(brain_repo_root "${BASH_SOURCE[0]}")"
-brain_load_env_file "$ROOT"   # optional
+ROOT="$(babilus_repo_root "${BASH_SOURCE[0]}")"
+babilus_load_env_file "$ROOT"   # optional
 ```
 
 **Registry CLI:**
@@ -149,8 +149,8 @@ python3 tools/lib/load_registry.py field qwen3-30b-a3b huggingface
 
 | Variable | Used by | Default |
 |----------|---------|---------|
-| `BRAIN_ROOT` | bootstrap, setup-cloudflared | `/opt/brain` |
-| `BRAIN_DATA` | install-model | `/opt/brain/data/models` or repo `data/models` |
+| `BABILUS_ROOT` | bootstrap, setup-cloudflared | `/opt/babilus` |
+| `BABILUS_DATA` | install-model | `/opt/babilus/data/models` or repo `data/models` |
 | `COMPOSE_PROJECT` | docker compose wrappers | `deploy` |
 | `GATEWAY_URL` | smoke | `http://127.0.0.1:3080` |
 | `PLATFORM_ADMIN_KEY` | admin smoke, seed | from `.env` |
@@ -159,7 +159,7 @@ python3 tools/lib/load_registry.py field qwen3-30b-a3b huggingface
 | `OLLAMA_CONTAINER` | install-model | `deploy-ollama-1` |
 | `IMAGE_TAG` | redeploy-inference-ui | `local` |
 
-Repo `.env` is loaded by Python smoke scripts via `brain_cli.load_repo_env()` and by bash via `brain_load_env_file`.
+Repo `.env` is loaded by Python smoke scripts via `babilus_cli.load_repo_env()` and by bash via `babilus_load_env_file`.
 
 ## Script catalog
 
@@ -171,7 +171,7 @@ Repo `.env` is loaded by Python smoke scripts via `brain_cli.load_repo_env()` an
 | [`check-images.sh`](ci/check-images.sh) | Start the native Rust services with [disposable catalogs and schema](ci/stage-image-fixtures.sh) and check health and maintenance mode |
 | [`python_images.py`](ci/python_images.py) | Build the clean image tests and emit the CI matrices |
 | [`scan-images.sh`](ci/scan-images.sh) | Check runtime images and locked Rust dependencies with Trivy |
-| [`test_install.py`](../packages/brain-shared/tests/test_install.py) | Check installed files and package location in each service environment |
+| [`test_install.py`](../packages/babilus-shared/tests/test_install.py) | Check installed files and package location in each service environment |
 | [`validate-config.sh`](ci/validate-config.sh) | Cross-reference `config/models/*` ↔ `providers/registry.yaml` |
 
 ### Device setup & security
@@ -179,7 +179,7 @@ Repo `.env` is loaded by Python smoke scripts via `brain_cli.load_repo_env()` an
 | Script | Purpose | Docs |
 |--------|---------|------|
 | [`install-base-system.sh`](../deploy/install/install-base-system.sh) | Docker, NVIDIA toolkit, base packages | [FRESH-INSTALL](../docs/deployment/fresh-install.md) |
-| [`bootstrap.sh`](../deploy/install/bootstrap.sh) | Create `/opt/brain` layout + copy config/compose | [FRESH-INSTALL](../docs/deployment/fresh-install.md) |
+| [`bootstrap.sh`](../deploy/install/bootstrap.sh) | Create `/opt/babilus` layout + copy config/compose | [FRESH-INSTALL](../docs/deployment/fresh-install.md) |
 | [`setup-tailscale.sh`](../deploy/networking/setup-tailscale.sh) | Admin ZTNA SSH | [deploy/networking/tailscale](../deploy/networking/tailscale/README.md) |
 | [`setup-cloudflared.sh`](../deploy/networking/setup-cloudflared.sh) | Public API tunnel (device path only) | [deploy/networking/cloudflared](../deploy/networking/cloudflared/README.md) |
 | [`harden-host.sh`](../deploy/install/harden-host.sh) | UFW + SSH hardening | [DEVICE-SECURITY](../docs/operations/device-security.md) |
@@ -204,7 +204,7 @@ Repo `.env` is loaded by Python smoke scripts via `brain_cli.load_repo_env()` an
 | [`run-training-pipeline.py`](models/run-training-pipeline.py) | Export task feedback, prepare a dataset and report historical metrics |
 | [`weekly-train.sh`](models/weekly-train.sh) | Prepare a dataset with heavy-mode thresholds. No maintenance or promotion. |
 
-Systemd unit: [`deploy/systemd/brain-weekly-train.service`](../deploy/systemd/brain-weekly-train.service) runs `/opt/brain/tools/models/weekly-train.sh` — installed by [`bootstrap.sh`](../deploy/install/bootstrap.sh) via [`runtime-bundle.txt`](../deploy/releases/runtime-bundle.txt).
+Systemd unit: [`deploy/systemd/babilus-weekly-train.service`](../deploy/systemd/babilus-weekly-train.service) runs `/opt/babilus/tools/models/weekly-train.sh` — installed by [`bootstrap.sh`](../deploy/install/bootstrap.sh) via [`runtime-bundle.txt`](../deploy/releases/runtime-bundle.txt).
 
 ### Development & smoke tests
 
@@ -214,7 +214,7 @@ Systemd unit: [`deploy/systemd/brain-weekly-train.service`](../deploy/systemd/br
 | [`sync-publikit.py`](dev/sync-publikit.py) | Update or verify the [Publikit copy](../packages/publikit/README.md) |
 | [`sync-smoke-tenant.py`](dev/sync-smoke-tenant.py) | Re-sync consumer tenant policy to local Valkey |
 | [`smoke-test-stack.py`](diagnostics/smoke-test-stack.py) | Platform smoke (health, text, jobs, F2 admin checks) |
-| [`smoke-editor-brain.py`](diagnostics/smoke-editor-brain.py) | Editor/proxy payload smoke (proofread, SEO, vision) |
+| [`smoke-editor-babilus.py`](diagnostics/smoke-editor-babilus.py) | Editor/proxy payload smoke (proofread, SEO, vision) |
 | [`scaffold-worker.sh`](dev/scaffold-worker.sh) | Scaffold a new inference worker |
 
 ### Manual / local only (not in CI)
@@ -226,10 +226,10 @@ Systemd unit: [`deploy/systemd/brain-weekly-train.service`](../deploy/systemd/br
 
 ## Conventions
 
-1. **Repo root resolution** — use `tools/lib/common.sh` or `brain_cli.repo_root_for_script`, not hardcoded paths.
-2. **Secrets** — never commit `.env`, tunnel credentials, or model weights. Cloudflare config lives under `BRAIN_ROOT/cloudflared/`, not repo-root `cloudflared/` (see [deploy/networking/cloudflared/README.md](../deploy/networking/cloudflared/README.md)).
+1. **Repo root resolution** — use `tools/lib/common.sh` or `babilus_cli.repo_root_for_script`, not hardcoded paths.
+2. **Secrets** — never commit `.env`, tunnel credentials, or model weights. Cloudflare config lives under `BABILUS_ROOT/cloudflared/`, not repo-root `cloudflared/` (see [deploy/networking/cloudflared/README.md](../deploy/networking/cloudflared/README.md)).
 3. **Config reads** — use `load_registry.py` / `model_install_plan.py`; add `ollama_tag`, `huggingface`, `base`, `embedder` to registry — not hardcoded model IDs in install scripts.
-4. **Python smoke tools** — stdlib + `tools/lib/brain_cli.py` only; no gateway package install required.
+4. **Python smoke tools** — stdlib + `tools/lib/babilus_cli.py` only; no gateway package install required.
 5. **New scripts** — add a row to this README and wire CI if the script is a guard.
 
 ## Quick commands

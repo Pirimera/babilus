@@ -267,8 +267,8 @@ jobs:
           # This disposable signer exercises the verifier and never signs a release for distribution.
           signer="$RUNNER_TEMP/ci-test-key"
           ssh-keygen -q -t ed25519 -N '' -f "$signer"
-          printf 'brain-release %s\n' "$(cat "$signer.pub")" > "$signer.allowed"
-          ssh-keygen -Y sign -f "$signer" -n brain-release-v1 babilus.pyz
+          printf 'babilus-release %s\n' "$(cat "$signer.pub")" > "$signer.allowed"
+          ssh-keygen -Y sign -f "$signer" -n babilus-release-v1 babilus.pyz
           python3 -I ../deploy/install/babilusctl.py --signers "$signer.allowed" --revision "$GITHUB_SHA" install --profile cpu-cloud "$site"
           test "$(cat "$site/current/.release-source")" = "$GITHUB_SHA"
           # The native smoke stack still owns 3080 on this ephemeral runner.
@@ -284,7 +284,7 @@ jobs:
     needs: native-startup
     if: >-
       !cancelled() && needs.native-startup.result == 'success' &&
-      github.repository == 'Pirimera/babilus' && github.event.repository.visibility == 'public' && vars.BRAIN_SIGN_PORTABLE == 'true'
+      github.repository == 'Pirimera/babilus' && github.event.repository.visibility == 'public' && vars.BABILUS_SIGN_PORTABLE == 'true'
     runs-on: ubuntu-24.04
     environment: portable-signing
     permissions:
@@ -296,8 +296,8 @@ jobs:
           path: portable
       - name: Sign only the candidate tested on both architectures
         env:
-          SIGNING_KEY: ${{ secrets.BRAIN_RELEASE_SIGNING_KEY }}
-          PUBLIC_KEY: ${{ vars.BRAIN_RELEASE_PUBLIC_KEY }}
+          SIGNING_KEY: ${{ secrets.BABILUS_RELEASE_SIGNING_KEY }}
+          PUBLIC_KEY: ${{ vars.BABILUS_RELEASE_PUBLIC_KEY }}
         run: |
           set -euo pipefail
           umask 077
@@ -307,9 +307,9 @@ jobs:
           trap 'rm -f -- "$key"' EXIT
           printf '%s\n' "$SIGNING_KEY" > "$key"
           unset SIGNING_KEY
-          printf 'brain-release %s\n' "$PUBLIC_KEY" > "$RUNNER_TEMP/signers"
-          ssh-keygen -Y sign -f "$key" -n brain-release-v1 babilus.pyz
-          ssh-keygen -Y verify -f "$RUNNER_TEMP/signers" -I brain-release -n brain-release-v1 -s babilus.pyz.sig < babilus.pyz
+          printf 'babilus-release %s\n' "$PUBLIC_KEY" > "$RUNNER_TEMP/signers"
+          ssh-keygen -Y sign -f "$key" -n babilus-release-v1 babilus.pyz
+          ssh-keygen -Y verify -f "$RUNNER_TEMP/signers" -I babilus-release -n babilus-release-v1 -s babilus.pyz.sig < babilus.pyz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-portable-${{ github.sha }}

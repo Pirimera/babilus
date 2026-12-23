@@ -1,6 +1,6 @@
 # Babilus platform config
 
-Runtime configuration for the gateway, workers, and training pipeline. All paths are relative to the config directory, resolved via `BRAIN_CONFIG_DIR` (see below).
+Runtime configuration for the gateway, workers, and training pipeline. All paths are relative to the config directory, resolved via `BABILUS_CONFIG_DIR` (see below).
 
 ## Existing installations
 
@@ -16,7 +16,7 @@ The provider and device catalogs live at `providers/registry.yaml` and `devices/
 
 Consumers sync tenant policy through `PUT /v1/admin/tenants/{tenant_id}/policy`. For [CPU remote](../docs/deployment/README.md#cpu-remote), the site owner registers one TLS endpoint outside the catalog. Tenant policy grants access by endpoint ID, model and task.
 
-Effective routing at runtime: **tenant policy + device profile + platform defaults** (see `packages/brain-runtime/src/routing_catalog.rs`).
+Effective routing at runtime: **tenant policy + device profile + platform defaults** (see `packages/babilus-runtime/src/routing_catalog.rs`).
 
 ## Directory layout
 
@@ -45,7 +45,7 @@ config/
 
 ## Models split bundle
 
-Gateway and training load a **merged** document via `packages/brain-shared/src/brain_shared/models_bundle.py`:
+Gateway and training load a **merged** document via `packages/babilus-shared/src/babilus_shared/models_bundle.py`:
 
 1. If `models/routing.yaml` exists → merge all `models/*.yaml` fragments.
 2. Otherwise → fall back to monolithic `models.yaml` (legacy installs only).
@@ -162,7 +162,7 @@ before routing accepts it. The ID of a vLLM model is `vllm:publisher/name`. The 
 - `null` → no inherit for that key
 - Key omitted → inherit `models.{family}.{slot}`
 
-The Rust runtime reads model and device catalogs via [config.rs](../packages/brain-runtime/src/config.rs).
+The Rust runtime reads model and device catalogs via [config.rs](../packages/babilus-runtime/src/config.rs).
 
 Set active profile with `DEVICE_PROFILE` in `.env` (default: `dgx-spark-gb10`).
 
@@ -186,25 +186,25 @@ and confirm the inference backends are idle before resuming.
 
 ## Config resolution
 
-Priority for `BRAIN_CONFIG_DIR`:
+Priority for `BABILUS_CONFIG_DIR`:
 
 1. Explicit `override` argument (tests)
-2. `BRAIN_CONFIG_DIR` environment variable
+2. `BABILUS_CONFIG_DIR` environment variable
 3. Look for `config/` at the caller’s anchor and its ancestors. Without an anchor, start in the working directory.
 4. `/app/config` (container default)
 
 ### Loaders
 
-The gateway, VLM and training import the [installed package](../packages/brain-shared/). A process shares one YAML cache across its model and prompt readers.
+The gateway, VLM and training import the [installed package](../packages/babilus-shared/). A process shares one YAML cache across its model and prompt readers.
 
 | Module | Role |
 |--------|------|
-| `packages/brain-shared/src/brain_shared/config_loader.py` | Single YAML load + cache; `resolve_config_dir`, `load_config_yaml` |
-| `packages/brain-shared/src/brain_shared/models_bundle.py` | Merge `models/*` or legacy monolith |
-| `packages/brain-shared/src/brain_shared/prompt_loader.py` | Prompt YAML + locale overlay |
-| `packages/brain-runtime/src/config.rs` | `model catalog`, routing admin persist |
-| `packages/brain-runtime/src/config.rs` | `providers/registry.yaml` |
-| `packages/brain-runtime/src/config.rs` | `devices/profiles.yaml` |
+| `packages/babilus-shared/src/babilus_shared/config_loader.py` | Single YAML load + cache; `resolve_config_dir`, `load_config_yaml` |
+| `packages/babilus-shared/src/babilus_shared/models_bundle.py` | Merge `models/*` or legacy monolith |
+| `packages/babilus-shared/src/babilus_shared/prompt_loader.py` | Prompt YAML + locale overlay |
+| `packages/babilus-runtime/src/config.rs` | `model catalog`, routing admin persist |
+| `packages/babilus-runtime/src/config.rs` | `providers/registry.yaml` |
+| `packages/babilus-runtime/src/config.rs` | `devices/profiles.yaml` |
 | `apps/training/config.py` | Training targets from merged models bundle |
 
 Call `clear_config_yaml_cache()` (or gateway `clear_config_cache()`) after writes in tests.
@@ -229,7 +229,7 @@ Both run in CI (`.github/workflows/ci.yml`).
 
 ## Writable paths in production
 
-Mount `BRAIN_CONFIG_DIR` writable for the gateway when using admin APIs:
+Mount `BABILUS_CONFIG_DIR` writable for the gateway when using admin APIs:
 
 | Path | Written by |
 |------|------------|
@@ -264,7 +264,7 @@ Other fragments are normally edited in git and deployed with the release.
 
 ## Prompts and schemas
 
-- **Prompts:** Task instructions with locale overlays. Gateway adds tenant-specific merges in `packages/brain-runtime/src/prompt_catalog.rs`; workers use `_shared/prompt_loader.py` for platform-only resolution.
+- **Prompts:** Task instructions with locale overlays. Gateway adds tenant-specific merges in `packages/babilus-runtime/src/prompt_catalog.rs`; workers use `_shared/prompt_loader.py` for platform-only resolution.
 - **Schemas:** JSON documents under `schemas/`. Check the Rust handlers against [OpenAPI](../contracts/openapi.yaml).
 
 ## Voices and tenants

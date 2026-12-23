@@ -18,12 +18,12 @@ Geri almak için aynı politikada bu izni kaldırın veya `false` yapıp tekrar 
 
 ## Yönetici önizlemesi
 
-Örneğin bir yönetici, `demo` kurumuna bu sürümü açmadan önce önerilen değişikliğin etkisini inceleyebilir. Aşağıdaki komutları özel yönetim ortamında, test geçidinin `BRAIN_URL` adresi ve ayrı `ADMIN_TOKEN` anahtarıyla çalıştırın. İlk istek yalnızca taslağı değerlendirir. İkincisi kurumun PostgreSQL’de kayıtlı politikasını okur. İki istek de politika kaydetmez, kullanım kotası ayırmaz, sağlayıcı çağırmaz veya iş oluşturmaz.
+Örneğin bir yönetici, `demo` kurumuna bu sürümü açmadan önce önerilen değişikliğin etkisini inceleyebilir. Aşağıdaki komutları özel yönetim ortamında, test geçidinin `BABILUS_URL` adresi ve ayrı `ADMIN_TOKEN` anahtarıyla çalıştırın. İlk istek yalnızca taslağı değerlendirir. İkincisi kurumun PostgreSQL’de kayıtlı politikasını okur. İki istek de politika kaydetmez, kullanım kotası ayırmaz, sağlayıcı çağırmaz veya iş oluşturmaz.
 
 ```bash
 task='capability.evidence.quote@1.0.0'
 curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
-  "$BRAIN_URL/v1/admin/routing/validate?task=$task" --data-binary @- <<'JSON'
+  "$BABILUS_URL/v1/admin/routing/validate?task=$task" --data-binary @- <<'JSON'
 {
   "tenant_id": "demo",
   "features": {"capability.evidence.quote@1.0.0": true},
@@ -31,7 +31,7 @@ curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/
 }
 JSON
 curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" \
-  "$BRAIN_URL/v1/admin/routing/effective?tenant_id=demo&task=$task"
+  "$BABILUS_URL/v1/admin/routing/effective?tenant_id=demo&task=$task"
 ```
 
 Taslakta `capability_decision.allowed` değeri `true`, yürütme yeri `local` olur. Kayıtlı politikada izin yoksa ikinci istek `GRANT_REQUIRED` döndürür. Kurum hiç eşitlenmemişse HTTP 404 ile `TENANT_NOT_SYNCED` gelir. Örnek gövdeyi tam kurum politikasının yerine yazmayın.
@@ -52,10 +52,10 @@ Bu sürümde `external_allowed` her zaman `false` değerindedir. `external_reaso
 
 ## Keşif ve çalıştırma
 
-`BRAIN_URL` test geçidinin temel adresi, `TENANT_TOKEN` kurumun servis anahtarıdır. Yönetici anahtarını uygulamaya vermeyin. Geçit kurumu kimlik doğrulamadan belirler. Sorguda yalnızca isteğe bağlı `tenant_id` desteklenir. Gövdede veya sorguda belirtilen kurum doğrulanmış kimlikle uyuşmalıdır.
+`BABILUS_URL` test geçidinin temel adresi, `TENANT_TOKEN` kurumun servis anahtarıdır. Yönetici anahtarını uygulamaya vermeyin. Geçit kurumu kimlik doğrulamadan belirler. Sorguda yalnızca isteğe bağlı `tenant_id` desteklenir. Gövdede veya sorguda belirtilen kurum doğrulanmış kimlikle uyuşmalıdır.
 
 ```bash
-api="$BRAIN_URL/v1/capabilities"
+api="$BABILUS_URL/v1/capabilities"
 auth="Authorization: Bearer $TENANT_TOKEN"
 curl -fsS -H "$auth" "$api"
 curl -fsS -H "$auth" "$api/evidence.quote/versions/1.0.0"
@@ -90,7 +90,7 @@ Son çağrının `output` alanı `{"status":"matched","source_refs":["notice@2"]
 ```bash
 curl -fsS -H "Authorization: Bearer $TENANT_TOKEN" \
   -H 'Content-Type: application/json' \
-  "$BRAIN_URL/v1/capabilities/text.summarize/run" -d '{
+  "$BABILUS_URL/v1/capabilities/text.summarize/run" -d '{
     "version": "1.0.0",
     "locale": "tr",
     "sources": [{"ref": "notice@2", "text": "Sergi açılışı 10 Mayıs gününe ertelendi."}],
@@ -122,7 +122,7 @@ Yönetici kurumun tam politikasında `features` içine `"capability.publishing.b
 ```bash
 curl -fsS -H "Authorization: Bearer $TENANT_TOKEN" \
   -H 'Content-Type: application/json' \
-  "$BRAIN_URL/v1/capabilities/publishing.brief/run" --data-binary @- <<'JSON'
+  "$BABILUS_URL/v1/capabilities/publishing.brief/run" --data-binary @- <<'JSON'
 {
   "version": "0.1.0",
   "locale": "tr",
@@ -193,7 +193,7 @@ Herhangi bir kritik hata veya yanlış durum ya da eksik dayanak değerlendirmes
 011 geçişi iki tablo ve bir işlem işlevi ekler. Önce yazıcıları durdurup
 [geçiş denetimini](../operations/runbook.md) çalıştırın. Her iki geçit aynı
 defteri bekler. Önce 014 uyumlu imajla kayıt kapalıyken deneyin. Geçit
-sürecinde `BRAIN_RUN_LEDGER=1` ayarıyla kayıt açılır. Geri dönüşte bu ayarı
+sürecinde `BABILUS_RUN_LEDGER=1` ayarıyla kayıt açılır. Geri dönüşte bu ayarı
 kaldırın ve aynı şemayı tanıyan imajda kalın. 010 imajı yeni defteri reddeder.
 Tablo silmeyin. Bu değişiklik dağıtım veya geçiş başlatmaz.
 

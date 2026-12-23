@@ -7,9 +7,9 @@ python_bin="${PILOT_PYTHON:-$root/tools/.venv/bin/python}"
 export PG_BIN="${PG_BIN:-$(pg_config --bindir)}"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target}"
 export PYTHONUNBUFFERED=1
-BRAIN_CONTRACT_REPORT="$(mktemp)"
-export BRAIN_CONTRACT_REPORT
-trap 'rm -f -- "$BRAIN_CONTRACT_REPORT"' EXIT
+BABILUS_CONTRACT_REPORT="$(mktemp)"
+export BABILUS_CONTRACT_REPORT
+trap 'rm -f -- "$BABILUS_CONTRACT_REPORT"' EXIT
 
 if [[ "$(id -u)" == 0 || ! -x "$PG_BIN/initdb" || ! -x "$python_bin" ]]; then
   echo "Use a non-root user, PostgreSQL tools and the tools development environment." >&2

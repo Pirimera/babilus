@@ -16,12 +16,12 @@ SCRIPTS = Path(__file__).resolve().parents[1]
 
 class TextClientTests(unittest.TestCase):
     def test_editor_smoke(self) -> None:
-        main = runpy.run_path(str(SCRIPTS / "diagnostics/smoke-editor-brain.py"))["main"]
+        main = runpy.run_path(str(SCRIPTS / "diagnostics/smoke-editor-babilus.py"))["main"]
         for playground in (True, False):
             prefix = "https://test.invalid/v1" + ("/admin/playground" if playground else "")
             key = "admin" if playground else "tenant"
             args = [
-                "smoke-editor-brain.py",
+                "smoke-editor-babilus.py",
                 "--gateway-url",
                 "https://test.invalid",
                 "--admin-key",

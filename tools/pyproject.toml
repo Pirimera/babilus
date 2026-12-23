@@ -1,10 +1,10 @@
 [project]
 license = "Apache-2.0"
-name = "brain-tools"
+name = "babilus-tools"
 version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = [
-    "brain-shared[config]==0.1.0", "asyncpg>=0.30.0", "cryptography>=46.0.0",
+    "babilus-shared[config]==0.1.0", "asyncpg>=0.30.0", "cryptography>=46.0.0",
     "redis>=5.2.0", "pydantic-settings>=2.6.0", "pyyaml>=6.0.2",
 ]
 

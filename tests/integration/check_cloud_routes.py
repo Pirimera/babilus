@@ -158,7 +158,7 @@ class Admin:
 def offline_issues(root):
     """The offline configuration check accepts what the gateway wrote."""
     code = "from tools.ci.catalog import collect_config_issues as c; print(c())"
-    env = {**os.environ, "BRAIN_CONFIG_DIR": str(root / "config")}
+    env = {**os.environ, "BABILUS_CONFIG_DIR": str(root / "config")}
     command = [sys.executable, "-c", code]
     return subprocess.check_output(command, cwd=ROOT, env=env, text=True).strip()
 

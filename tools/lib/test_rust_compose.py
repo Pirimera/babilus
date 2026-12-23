@@ -90,16 +90,16 @@ class RustComposeTests(unittest.TestCase):
         services = self.services(manifest())
         for role, binary in release.RUST.items():
             service = services[role]
-            self.assertEqual(service["entrypoint"], [f"/usr/local/bin/brain-{binary}"])
+            self.assertEqual(service["entrypoint"], [f"/usr/local/bin/babilus-{binary}"])
             self.assertFalse(service.get("command"))
             self.assertTrue(service["read_only"])
             self.assertEqual(service["cap_drop"], ["ALL"])
             self.assertIn("no-new-privileges:true", service["security_opt"])
             self.assertEqual(
                 service["healthcheck"]["test"],
-                ["CMD", "/usr/local/bin/brain-health", binary],
+                ["CMD", "/usr/local/bin/babilus-health", binary],
             )
-            self.assertEqual(service["environment"]["BRAIN_RUNTIME"], "service")
+            self.assertEqual(service["environment"]["BABILUS_RUNTIME"], "service")
 
     def test_rejects_command_and_image_drift(self) -> None:
         pins = manifest()

@@ -8,9 +8,9 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import httpx
-from brain_shared import responses
-from brain_shared.app_factory import create_worker_app
-from brain_shared.text_sanitize import strip_model_thinking
+from babilus_shared import responses
+from babilus_shared.app_factory import create_worker_app
+from babilus_shared.text_sanitize import strip_model_thinking
 from fastapi import FastAPI, HTTPException
 
 from src.engine import engine_mode, resolve_engine

@@ -19,8 +19,8 @@
 !workers/*/src/**
 !workers/*/tests/**/*.py
 !workers/tests/test_contract.py
-!packages/brain-shared/pyproject.toml
-!packages/brain-shared/src/**
+!packages/babilus-shared/pyproject.toml
+!packages/babilus-shared/src/**
 !apps/training/**
 !config/models/**
 !database/schema/init.sql

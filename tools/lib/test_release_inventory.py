@@ -91,8 +91,8 @@ class ReleaseInventoryTests(unittest.TestCase):
             self.assertEqual(rows[name]["planned_runtime"], "rust")
             self.assertIsNone(rows[name]["observed"])
 
-    def test_observe_pre_publication_rust_image(self) -> None:
-        image = release.LEGACY_REGISTRY + "-rust-gateway@sha256:" + "e" * 64
+    def test_observe_babilus_rust_image(self) -> None:
+        image = release.REGISTRY + "-rust-gateway@sha256:" + "e" * 64
         instance = inv.Instance("f" * 64, "running", image, None)
         result = inv.observed_role("gateway", image, None, [instance])
         self.assertEqual(result["runtime"], "rust")

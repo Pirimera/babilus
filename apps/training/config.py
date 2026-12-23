@@ -5,8 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from brain_shared.config_loader import clear_config_yaml_cache
-from brain_shared.models_bundle import load_models_bundle
+from babilus_shared.config_loader import clear_config_yaml_cache
+from babilus_shared.models_bundle import load_models_bundle
 
 # Sync API task → training target key in config/models/training.yaml
 TASK_TO_TARGET: dict[str, str] = {

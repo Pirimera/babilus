@@ -108,8 +108,12 @@ See the [contribution guide](CONTRIBUTING.md), [security reporting policy](SECUR
 
 ## Compatibility
 
-Existing deployments retain the `BRAIN_*` environment variables, `X-Brain-*` callback headers, database and volume names, and `brain-release-v1` signing namespace. Internal Rust crates and Python imports keep their original names. New images use `ghcr.io/pirimera/babilus-*`. Follow the [upgrade guide](docs/deployment/README.md#rust-control-plane) before changing an existing site.
+This source tree uses the Babilus namespace throughout. The change affects
+configuration, executable names, callback headers, metrics, storage defaults and
+release verification. **Existing installations require a coordinated migration.**
+Read the [transition checklist](docs/deployment/namespace.md) before upgrading.
+New images use `ghcr.io/pirimera/babilus-*`.
 
 ## License
 
-Babilus is distributed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE), the [Cargo dependency inventory](DEPENDENCIES.md) and [third-party notices](packages/brain-runtime/THIRD_PARTY.md). Third-party software, model weights and external services have their own terms. No model weights are included in this source tree.
+Babilus is distributed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE), the [Cargo dependency inventory](DEPENDENCIES.md) and [third-party notices](packages/babilus-runtime/THIRD_PARTY.md). Third-party software, model weights and external services have their own terms. No model weights are included in this source tree.

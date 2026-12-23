@@ -4,25 +4,25 @@
 
 {
   "tagOwners": {
-    "tag:brain-device": ["autogroup:admin"],
-    "tag:brain-admin":   ["autogroup:admin"]
+    "tag:babilus-device": ["autogroup:admin"],
+    "tag:babilus-admin":   ["autogroup:admin"]
   },
 
   "acls": [
     // Admins → device SSH + ops console
     {
       "action": "accept",
-      "src":    ["tag:brain-admin"],
-      "dst":    ["tag:brain-device:22", "tag:brain-device:3090"]
+      "src":    ["tag:babilus-admin"],
+      "dst":    ["tag:babilus-device:22", "tag:babilus-device:3090"]
     }
   ],
 
   "ssh": [
     {
       "action": "check",
-      "src":    ["tag:brain-admin"],
-      "dst":    ["tag:brain-device"],
-      "users":  ["autogroup:nonroot", "brain"]
+      "src":    ["tag:babilus-admin"],
+      "dst":    ["tag:babilus-device"],
+      "users":  ["autogroup:nonroot", "babilus"]
     }
   ]
 }

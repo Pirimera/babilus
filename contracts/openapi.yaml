@@ -808,13 +808,13 @@ paths:
                 seconds. The signing key is never sent back. Accept only a direct request.
               parameters:
                 - in: header
-                  name: X-Brain-Timestamp
+                  name: X-Babilus-Timestamp
                   required: true
                   schema:
                     type: string
                     pattern: '^[1-9][0-9]{0,15}$'
                 - in: header
-                  name: X-Brain-Signature
+                  name: X-Babilus-Signature
                   required: true
                   schema:
                     type: string

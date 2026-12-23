@@ -2,11 +2,11 @@
 required-version = "==0.14.0"
 
 [tool.uv.workspace]
-members = ["packages/brain-shared", "tools", "apps/training", "workers/*"]
+members = ["packages/babilus-shared", "tools", "apps/training", "workers/*"]
 exclude = ["workers/tests", "workers/Dockerfile", "workers/worker-images.yaml"]
 
 [tool.uv.sources]
-brain-shared = { workspace = true }
+babilus-shared = { workspace = true }
 
 [dependency-groups]
 checks = ["pip-audit", "pyyaml>=6.0.2", "ruff>=0.17.8"]

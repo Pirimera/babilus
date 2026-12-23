@@ -9,7 +9,7 @@ from unittest.mock import Mock
 
 import httpx
 import pytest
-from brain_shared import async_process
+from babilus_shared import async_process
 from src import main
 
 _SLEEP = [sys.executable, "-c", "import time; time.sleep(30)"]

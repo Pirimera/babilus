@@ -1,0 +1,182 @@
+# Transition to the Babilus namespace
+
+The source tree, images, settings, storage defaults and callback headers now use
+one name. An installation made by an earlier release, including v0.1.0, keeps its
+old names on disk and in PostgreSQL. **Do not install a newer release over it
+before you complete these steps.** No alias or automatic migration exists.
+
+Rehearse the whole procedure on a copy first. Each live step needs the approval
+described in the [runbook](../operations/runbook.md) and
+[device checklist](../operations/device-security.md).
+
+## What changes together
+
+`OLD` is the previous lowercase name. It is also the database user of the running
+PostgreSQL container, so you can read it there. `OLD^^` is its uppercase form.
+
+| Area | Before | After | If you miss it |
+| --- | --- | --- | --- |
+| PostgreSQL role and database | `$OLD` | `babilus` | The gateway and consumer stop at `unavailable at stores`. No data changes. |
+| Job and console keys | Original files | The same files, copied | **Startup can succeed with wrong keys.** See [the warning](#keep-the-original-keys). |
+| Settings in `.env` | `${OLD^^}_*` | `BABILUS_*` | Old names are ignored without an error. For example, the run ledger turns off. |
+| Installation directory | `/opt/$OLD` | `/opt/babilus` | Bootstrap creates a second, empty site with new keys. |
+| Host paths in `.env` | `/host/root/opt/$OLD` | `/host/root/opt/babilus` | Disk metrics disappear. |
+| Callback headers | `X-<Old>-Timestamp`, `X-<Old>-Signature` | `X-Babilus-Timestamp`, `X-Babilus-Signature` | Receivers reject every delivery. Retries run out. |
+| Metrics | `${OLD}_*` | `babilus_*` | Dashboards show no data and alerts stay silent. |
+| Commands in containers | `/usr/local/bin/$OLD-*` | `/usr/local/bin/babilus-*` | Older images cannot start with the new Compose files. |
+| systemd units | `$OLD-weekly-train.*`, paths in `cloudflared.service` | `babilus-weekly-train.*`, new paths | Two timers run, or the tunnel fails at its next restart. |
+| Package signature | identity `$OLD-release`, namespace `$OLD-release-v1` | `babilus-release`, `babilus-release-v1` | The new launcher rejects packages signed before the change. |
+| Release repository settings | `${OLD^^}_SIGN_PORTABLE`, `${OLD^^}_RELEASE_*` | `BABILUS_SIGN_PORTABLE`, `BABILUS_RELEASE_*` | The signing job is skipped. |
+| Python and Rust imports | `${OLD}_shared`, `$OLD-*` crates | `babilus_shared`, `babilus-*` | Local extensions fail to import or build. |
+
+These do not change: the Compose project name, the volume names
+`postgres_data` and `valkey_data`, queue and lock keys, migration files and their
+checksums, the key derivation, and the callback signature over the same bytes.
+Keep the project name you already use. The names in the examples, such as
+`babilus-cpu`, would start empty volumes. Cached results use a new prefix, so the
+first requests are computed again and the old entries expire.
+
+## Keep the original keys
+
+Every new installation names its first job key `v1`. If bootstrap creates new keys
+and you then attach the old database, `--check` passes, because it compares key
+names and not key material. Pending callbacks can then no longer be decrypted and
+repeated submissions fail with `IDEMPOTENCY_CONFLICT`. Copy `.env`,
+`.job-keys.env` and `.console-keys.env` **before** you run bootstrap. Bootstrap
+creates no keys when `.env` exists. Compare the checksums afterwards.
+
+## Move a checkout installation
+
+These steps apply to a site that already runs both Rust services. Move an older
+Python site to an [archived Rust release](README.md#rust-control-plane) first.
+
+1. **Record.** Use the site's own tools to save the inventory. Note the Compose
+   project, volumes, image digests, schema version, job counts, timers, tunnel
+   configuration and receivers.
+
+   ```bash
+   PG=CONTAINER_NAME_OF_POSTGRES
+   OLD="$(docker exec "$PG" printenv POSTGRES_USER)"
+   export COMPOSE_PROJECT="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$PG")"
+   ```
+
+2. **Prepare receivers.** Deploy receivers that accept either pair of header
+   names and verify the signature in the same way. The signed bytes and the
+   secret stay the same. A delivery that is already pending is sent with the new
+   headers after the switch.
+3. **Drain and stop.** Close ingress, enable maintenance and drain jobs and
+   callbacks. Stop the old consumer, then the gateway. Stop the weekly timer.
+   Back up PostgreSQL, the queue store, `.env` and the key files. Test the
+   restore on separate volumes.
+4. **Copy the site.** Keep the old directory for rollback. Only `data/` moves.
+   Stop the remaining services that mount it first, but leave PostgreSQL and the
+   queue store running.
+
+   ```bash
+   test ! -e /opt/babilus
+   sudo install -d -o "$USER" -g "$(id -gn)" /opt/babilus
+   sudo tar -C "/opt/$OLD" --exclude=./data --exclude=./apps/training/.venv -cf - . | sudo tar -C /opt/babilus -xpf -
+   sudo mv "/opt/$OLD/data" /opt/babilus/data
+   cd /opt/babilus
+   sudo cmp "/opt/$OLD/.job-keys.env" .job-keys.env
+   ```
+
+5. **Rename settings.** The second command prints only the names of settings that
+   still use the old name. It must print nothing. Check the tunnel configuration
+   in `cloudflared/config.yml` for old paths as well.
+
+   ```bash
+   sudo sed -i -E "s/^${OLD^^}_/BABILUS_/; s#/opt/$OLD#/opt/babilus#g" .env cloudflared/config.yml
+   sudo grep -i "$OLD" .env | cut -d= -f1
+   ```
+
+6. **Upgrade the stores.** From v0.1.0, first move
+   [Redis to Valkey](../operations/runbook.md#from-the-redis-service-to-valkey)
+   and [PostgreSQL 16 to 19](../operations/runbook.md#from-postgresql-16-to-19)
+   from the new checkout. Both scripts read the old names from the containers.
+   Do this before the next step, because the PostgreSQL copy needs the old role.
+   Set `PG` to the container that now runs PostgreSQL 19.
+7. **Rename the database.** A role cannot rename itself, so a temporary role does
+   it. Rows, owners, grants and the SCRAM password stay. A role with an MD5
+   password loses it and needs `ALTER ROLE ... PASSWORD` with the value in `.env`.
+
+   ```bash
+   sql() { docker exec -u postgres "$PG" psql -X -v ON_ERROR_STOP=1 -h /var/run/postgresql -d postgres -U "$1" -c "$2"; }
+   sql "$OLD" 'CREATE ROLE rename_admin SUPERUSER LOGIN'
+   sql rename_admin "ALTER DATABASE \"$OLD\" RENAME TO babilus"
+   sql rename_admin "ALTER ROLE \"$OLD\" RENAME TO babilus"
+   sql babilus 'DROP ROLE rename_admin'
+   ```
+
+   An open connection blocks the database rename. Find the client and stop it.
+8. **Migrate the schema.** Run the
+   [check, apply and check commands](../operations/runbook.md#postgresql-schema-and-policy-upgrades)
+   with the new role and database in `DATABASE_URL`. v0.1.0 has schema 014.
+9. **Install the bundle.** Run `deploy/install/bootstrap.sh` from the new checkout
+   with the approved `release.env`. If the installed manifest pins images from
+   before the public registry name, bootstrap stops with
+   `Invalid immutable image reference`. In that case move `release.env` and
+   `releases/` out of the **new** directory. Do this only after you confirmed in
+   step 1 that both Rust roles were running. Then delete links in `scripts/` that
+   no longer resolve.
+10. **Check and start.** Keep the same project and profile.
+
+    ```bash
+    sudo cmp "/opt/$OLD/.job-keys.env" .job-keys.env
+    ./tools/release/production-stack-up.sh check
+    ./tools/release/production-stack-up.sh up
+    ```
+
+11. **Switch the host.** Disable the old weekly units before you enable the new
+    ones. Install the new `cloudflared.service`, then restart the tunnel. Keep
+    the tunnel name, host name, operating system user and Tailscale tags. If you
+    adopt the new tags, add them to the access rules and test a second session
+    before you remove the old ones. The example rules also name an operating
+    system user. Copying them unchanged can end SSH access. After you rerun
+    host hardening, verify SSH before you remove the old drop-in file.
+12. **Verify.** Compare the row counts with step 1. Test an allowed and a denied
+    request, one job, usage, and one signed callback that was **created before**
+    the switch if you kept any. Update dashboards and alerts. Then reopen ingress.
+
+A development checkout with a `postgres_data` volume needs steps 5 and 7 too.
+
+## Move a portable site
+
+The guarded `activate` and `rollback` commands need two packages with the same
+signature identity, so they cannot cross this change. Never sign an old package
+again to get around the check.
+
+1. Drain and back up the old site with its own launcher. Dump the database with
+   `pg_dump -Fc`. Stop the old site and keep it unchanged.
+2. Install the new release into a new directory. Do not start it. Replace its
+   `.env`, `.job-keys.env`, `config/` and `data/` with copies from the old site.
+   Rename the settings as in step 5 above. Keep the new `.compose-project`.
+3. Start only PostgreSQL and Valkey. Recreate the empty `babilus` database and
+   load the dump with `pg_restore --no-owner --exit-on-error -U babilus`. Then
+   migrate the schema, [rebuild the queue](../operations/runbook.md#full-priority-queue-rebuild)
+   and start the site.
+4. To roll back, stop the new site and start the old one with its own launcher.
+
+## Roll back
+
+Keep the old directory, bundle, images, keys and backups until the rollback window
+closes. A single-role rollback to an image from before this change is not possible,
+because that image has no `babilus-*` commands. Roll back the whole site.
+
+1. Close ingress, enable maintenance, drain and stop all new services except
+   PostgreSQL. Decide what happens to writes made since the switch.
+2. Restore the database names or the data.
+   - If the schema version has not changed, repeat step 7 with the two names
+     swapped. Rows written since the switch stay.
+   - If you applied migrations, the old images refuse the new schema. Restore the
+     backup from step 3 on separate volumes, or start the preserved PostgreSQL 16
+     files as the [runbook](../operations/runbook.md#from-postgresql-16-to-19)
+     describes. Later writes are missing there.
+3. Move `data/` back to the old directory. Restore the old units and tunnel
+   configuration.
+4. Start the old bundle from the old directory with the same project name and its
+   own `.env` and key files. Receivers that accept both header pairs need no change.
+5. Verify as in step 12 before you reopen ingress.
+
+Stop if a key file, volume, row count or image cannot be matched. Never create new
+keys, reset a volume or edit the migration ledger to continue.

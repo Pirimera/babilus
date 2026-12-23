@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from brain_shared import image_inference, responses
-from brain_shared.app_factory import create_worker_app
-from brain_shared.media import decode_image_base64, run_media_sync
+from babilus_shared import image_inference, responses
+from babilus_shared.app_factory import create_worker_app
+from babilus_shared.media import decode_image_base64, run_media_sync
 
 from src.ocr_engine import extract_text
 

@@ -1,6 +1,6 @@
 # Model yönlendirme ve sağlayıcı yönetimi
 
-18 Aralık 2026 · [Rota çözümleyici](../../packages/brain-runtime/src/routing_catalog.rs) · [API sözleşmesi](../../contracts/openapi.yaml)
+18 Aralık 2026 · [Rota çözümleyici](../../packages/babilus-runtime/src/routing_catalog.rs) · [API sözleşmesi](../../contracts/openapi.yaml)
 
 ## 1. Yapılandırma kaynakları
 
@@ -40,16 +40,16 @@ Görsel analizde paralel alt görevler ve izinli yedekleri aynı bitiş zamanın
 
 | Bileşen | Dosya | Durum |
 |---------|-------|-------|
-| Provider types & protocol | `packages/brain-runtime/src/inference.rs` | ✅ |
-| Local LLM provider | `packages/brain-runtime/src/worker.rs` | ✅ |
-| Cloud adapters | `packages/brain-runtime/src/cloud.rs` | ✅ |
-| Provider chain executor | `packages/brain-runtime/src/inference.rs` | ✅ |
-| Provider registry loader | `packages/brain-runtime/src/config.rs` | ✅ |
+| Provider types & protocol | `packages/babilus-runtime/src/inference.rs` | ✅ |
+| Local LLM provider | `packages/babilus-runtime/src/worker.rs` | ✅ |
+| Cloud adapters | `packages/babilus-runtime/src/cloud.rs` | ✅ |
+| Provider chain executor | `packages/babilus-runtime/src/inference.rs` | ✅ |
+| Provider registry loader | `packages/babilus-runtime/src/config.rs` | ✅ |
 | Unified config | `config/providers/registry.yaml` | ✅ |
-| Effective routing | `packages/brain-runtime/src/routing_catalog.rs` | ✅ |
-| Vision provider chain | `packages/brain-runtime/src/vision.rs` | ✅ |
-| Job dispatch | `packages/brain-runtime/src/dispatch.rs` | ✅ |
-| Queue reliability | `packages/brain-runtime/src/consumer.rs`, `job claim`, callback retry | ✅ |
+| Effective routing | `packages/babilus-runtime/src/routing_catalog.rs` | ✅ |
+| Vision provider chain | `packages/babilus-runtime/src/vision.rs` | ✅ |
+| Job dispatch | `packages/babilus-runtime/src/dispatch.rs` | ✅ |
+| Queue reliability | `packages/babilus-runtime/src/consumer.rs`, `job claim`, callback retry | ✅ |
 
 ### Admin API
 
@@ -77,7 +77,7 @@ Görsel analizde paralel alt görevler ve izinli yedekleri aynı bitiş zamanın
 
 | Özellik | Durum |
 |---------|-------|
-| Platform brain tenants, policy sync | ✅ |
+| Platform tenants, policy sync | ✅ |
 | Routing effective preview | ✅ |
 | Providers list (read-only) | ✅ |
 | Playground sync text | ✅ (consumer sync proxy) |
@@ -92,10 +92,10 @@ Playground ve admin artık özel action yerine generic job API kullanır:
 
 | Tüketici | Babilus |
 |-----|-------|
-| `brain-admin` action `submit_job` | `POST /v1/jobs/submit` |
-| `brain-admin` action `get_job` | `GET /v1/jobs/{id}` + ensure-enqueued |
-| `_shared/brain/jobs.ts` | submit/poll/recovery helpers |
-| `brainJobClient.ts` | frontend submit+poll |
+| Yönetim istemcisi, `submit_job` | `POST /v1/jobs/submit` |
+| Yönetim istemcisi, `get_job` | `GET /v1/jobs/{id}` + ensure-enqueued |
+| İstemci sunucu katmanı | submit/poll/recovery helpers |
+| İstemci arayüzü | frontend submit+poll |
 
 ---
 
@@ -125,7 +125,7 @@ Playground ve admin artık özel action yerine generic job API kullanır:
 
 ## 8. Yapılandırmayı kaydetme
 
-[Rota, istem ve ses kataloglarının](../../config/README.md) GET yanıtı `revision` içerir. Bu değer okunan dosyanın SHA-256 özetidir. PUT, taslak açıldığında alınan değeri taşır. [Ortak yazıcı](../../packages/brain-runtime/src/config_write.rs) dizin kilidi altında sürümü karşılaştırır, dosyayı tekrar okur ve değişiklikleri uygular. Aday YAML tekrar ayrıştırılıp doğrulanır. Yazıcı aynı dizinde hazırladığı dosyayı diske eşitler, sürümü yeniden denetler ve dosyayı atomik olarak değiştirir.
+[Rota, istem ve ses kataloglarının](../../config/README.md) GET yanıtı `revision` içerir. Bu değer okunan dosyanın SHA-256 özetidir. PUT, taslak açıldığında alınan değeri taşır. [Ortak yazıcı](../../packages/babilus-runtime/src/config_write.rs) dizin kilidi altında sürümü karşılaştırır, dosyayı tekrar okur ve değişiklikleri uygular. Aday YAML tekrar ayrıştırılıp doğrulanır. Yazıcı aynı dizinde hazırladığı dosyayı diske eşitler, sürümü yeniden denetler ve dosyayı atomik olarak değiştirir.
 
 | Sonuç | Davranış |
 |---|---|

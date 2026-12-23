@@ -10,17 +10,17 @@ sudo ./deploy/networking/setup-tailscale.sh
 
 ### 1. Tailscale admin console
 
-1. Tags oluştur: `tag:brain-device`, `tag:brain-admin`
+1. Tags oluştur: `tag:babilus-device`, `tag:babilus-admin`
 2. ACL uygula: `deploy/networking/tailscale/acl.json.example`
-3. One-time auth key oluştur (Reusable: No, Tags: `tag:brain-device`)
+3. One-time auth key oluştur (Reusable: No, Tags: `tag:babilus-device`)
 
 ### 2. Cihazda bağlan
 
 ```bash
 sudo tailscale up \
   --auth-key=tskey-auth-XXXX \
-  --hostname=brain \
-  --advertise-tags=tag:brain-device \
+  --hostname=babilus \
+  --advertise-tags=tag:babilus-device \
   --accept-routes=false \
   --shields-up
 ```
@@ -31,17 +31,17 @@ sudo tailscale up \
 
 ### 3. Admin kullanıcıları
 
-Her admin Tailscale hesabına `tag:brain-admin` atanır (admin console'dan).
+Her admin Tailscale hesabına `tag:babilus-admin` atanır (admin console'dan).
 
 ### 4. Erişim testi
 
 ```bash
 # Admin makineden
-tailscale ping brain
-ssh brain@brain
+tailscale ping babilus
+ssh babilus@babilus
 
 # Ops console (SSH üzerinden port forward veya doğrudan tailscale IP)
-ssh -L 3090:127.0.0.1:3090 brain@brain
+ssh -L 3090:127.0.0.1:3090 babilus@babilus
 # Tarayıcı: http://127.0.0.1:3090
 ```
 
@@ -64,8 +64,8 @@ Bu script:
 
 | Kaynak | Hedef | Port | Amaç |
 |--------|-------|------|------|
-| `tag:brain-admin` | `tag:brain-device` | 22 | SSH |
-| `tag:brain-admin` | `tag:brain-device` | 3090 | Ops console |
+| `tag:babilus-admin` | `tag:babilus-device` | 22 | SSH |
+| `tag:babilus-admin` | `tag:babilus-device` | 3090 | Ops console |
 
 ## IT notu
 

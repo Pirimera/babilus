@@ -12,7 +12,7 @@ RUN apt-get update --error-on=any \
     && DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends install nginx \
     && rm -rf /var/lib/apt/lists/*
 
-COPY LICENSE NOTICE /usr/share/doc/brain/
+COPY LICENSE NOTICE /usr/share/doc/babilus/
 COPY apps/console/nginx.conf /etc/nginx/nginx.conf
 COPY --from=build /build/apps/console/dist /usr/share/nginx/console
 

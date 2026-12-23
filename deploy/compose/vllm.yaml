@@ -1,6 +1,6 @@
 # Optional managed vLLM text server, controlled from the console's catalog page.
 # The normal release does not start it.
-#   docker compose -p brain-vllm --env-file .env -f deploy/compose/vllm.yaml --profile vllm up -d vllm-llm
+#   docker compose -p babilus-vllm --env-file .env -f deploy/compose/vllm.yaml --profile vllm up -d vllm-llm
 #
 # Vision on vLLM is separate. See vision-vllm.yaml.
 

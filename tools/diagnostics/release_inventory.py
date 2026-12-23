@@ -192,9 +192,9 @@ def database_history(identifier: str) -> list[str] | None:
         "-h",
         "/var/run/postgresql",
         "-U",
-        "brain",
+        "babilus",
         "-d",
-        "brain",
+        "babilus",
         "-v",
         "ON_ERROR_STOP=1",
         "-c",
@@ -230,10 +230,9 @@ def observed_role(
     elif role == "vllm-vlm":
         known["vllm/vllm-openai"] = "vllm"
     else:
-        for registry in (release.REGISTRY, release.LEGACY_REGISTRY):
-            known[f"{registry}-{role}"] = engine(role, [])
-            if role in release.RUST:
-                known[f"{registry}-rust-{role}"] = "rust"
+        known[f"{release.REGISTRY}-{role}"] = engine(role, [])
+        if role in release.RUST:
+            known[f"{release.REGISTRY}-rust-{role}"] = "rust"
     name, _, digest = item.image.partition("@")
     runtime = known.get(name)
     pinned = runtime is not None and re.fullmatch(release.DIGEST, digest)

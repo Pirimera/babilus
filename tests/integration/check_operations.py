@@ -34,7 +34,7 @@ async def scrape(client, keys):
     assert response.headers["content-type"].startswith("text/plain; version=0.0.4")
     assert PRIVATE not in response.text
     assert all(token not in response.text for token in keys.values())
-    assert 'brain_process_info{component="gateway"} 1\n' in response.text
+    assert 'babilus_process_info{component="gateway"} 1\n' in response.text
     return response.text
 
 
@@ -68,7 +68,7 @@ async def check_metrics(client, keys):
         labels = f'component="gateway",operation="{op}",status="{status}"'
         sums = {}
         for name in ("duration", "application", "send"):
-            prefix = f"brain_gateway_{name}_ms"
+            prefix = f"babilus_gateway_{name}_ms"
             assert f"# TYPE {prefix} histogram\n" in text
             assert f"{prefix}_count{{{labels}}} 1\n" in text
             start = f"{prefix}_bucket{{{labels},"
@@ -98,7 +98,7 @@ async def verify_private_stores(role, db, redis):
         record["db"] == record["role"] == "pilot"
         and record["host"] is None
         and root.parent == Path("/tmp")
-        and root.name.startswith("brain-chat-")
+        and root.name.startswith("babilus-chat-")
         and directory == root / role / "pg"
         and redis.connection_pool.connection_kwargs.get("path")
         == str(root / role / "redis.sock")

@@ -27,7 +27,7 @@ _LIB = Path(__file__).resolve().parents[1] / "lib"
 if str(_LIB) not in sys.path:
     sys.path.insert(0, str(_LIB))
 
-from brain_cli import hash_key  # noqa: E402
+from babilus_cli import hash_key  # noqa: E402
 
 
 def main() -> int:

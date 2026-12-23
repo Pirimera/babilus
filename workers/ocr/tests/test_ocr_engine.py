@@ -10,8 +10,8 @@ from unittest.mock import AsyncMock, patch
 
 import pypdfium2 as pdfium
 import pytest
-from brain_shared import async_process
-from brain_shared.media import MediaTooLargeError
+from babilus_shared import async_process
+from babilus_shared.media import MediaTooLargeError
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 from src import main, ocr_engine
@@ -110,11 +110,11 @@ def test_cancel_stops_pdf_after_active_page() -> None:
 def test_real_tesseract_reads_staged_media(monkeypatch, format: str) -> None:
     monkeypatch.setattr(main, "MOCK", False)
     with Image.new("RGB", (520, 120), "white") as image, io.BytesIO() as out:
-        ImageDraw.Draw(image).text((24, 24), "BRAIN OCR 42", fill="black", font_size=52)
+        ImageDraw.Draw(image).text((24, 24), "BABILUS OCR 42", fill="black", font_size=52)
         image.save(out, format=format)
         encoded = base64.b64encode(out.getvalue()).decode("ascii")
     with TestClient(main.app) as worker:
         response = worker.post("/infer", json={"image_base64": encoded, "locale": "en"})
     [hit] = response.json()["text"]
-    assert "BRAIN" in hit["detected_text"] and "42" in hit["detected_text"]
+    assert "BABILUS" in hit["detected_text"] and "42" in hit["detected_text"]
     assert hit.get("page") == (1 if format == "PDF" else None)

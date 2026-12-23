@@ -8,7 +8,7 @@ x-worker-security: &worker-security
 services:
   image-gen-service:
     <<: *worker-security
-    image: brain-image-gen:${IMAGE_TAG:-local}
+    image: babilus-image-gen:${IMAGE_TAG:-local}
     build:
       context: ../../
       dockerfile: workers/Dockerfile
@@ -25,7 +25,7 @@ services:
 
   tts-service:
     <<: *worker-security
-    image: brain-tts:${IMAGE_TAG:-local}
+    image: babilus-tts:${IMAGE_TAG:-local}
     build:
       context: ../../
       dockerfile: workers/Dockerfile

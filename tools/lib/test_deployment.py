@@ -106,14 +106,14 @@ class DeploymentTests(unittest.TestCase):
         pins = manifest()
         plan = dp.resolve(self.root, profile, pins)
         with (
-            patch.dict(os.environ, {"BRAIN_DEPLOYMENT_PROFILE": "demo"}),
+            patch.dict(os.environ, {"BABILUS_DEPLOYMENT_PROFILE": "demo"}),
             self.assertRaisesRegex(dp.ReleaseError, "demo"),
         ):
             release.compose_context(self.root, pins, plan)
         doc = self.render(profile, pins)
         for role in ("gateway", "job-consumer"):
             changed = copy.deepcopy(doc)
-            changed["services"][role]["environment"]["BRAIN_DEPLOYMENT_PROFILE"] = (
+            changed["services"][role]["environment"]["BABILUS_DEPLOYMENT_PROFILE"] = (
                 " DeMo "
             )
             with self.assertRaisesRegex(dp.ReleaseError, "demo"):
@@ -164,7 +164,7 @@ class DeploymentTests(unittest.TestCase):
                     self.assertNotIn("synthetic-remote-token", summary)
                     for role, service in services.items():
                         self.assertEqual(
-                            "BRAIN_REMOTE_TOKEN" in service.get("environment", {}),
+                            "BABILUS_REMOTE_TOKEN" in service.get("environment", {}),
                             name == "cpu-remote"
                             and role in ("gateway", "job-consumer"),
                         )
@@ -469,7 +469,7 @@ class DeploymentTests(unittest.TestCase):
         for role in ("job-consumer", "valkey"):
             changed = copy.deepcopy(doc)
             changed["services"][role].setdefault("environment", {})[
-                "BRAIN_REMOTE_TOKEN"
+                "BABILUS_REMOTE_TOKEN"
             ] = "different-fixture-value"
             with self.assertRaises(dp.ReleaseError):
                 release.verify_config(
@@ -480,7 +480,7 @@ class DeploymentTests(unittest.TestCase):
                 patch.object(dp, "host_platform", return_value=profile.platform),
                 patch("subprocess.run", wraps=subprocess.run) as run,
                 patch(
-                    "brain_shared.remote.Remote.probe",
+                    "babilus_shared.remote.Remote.probe",
                     side_effect=OSError("private-marker"),
                 ) as probe,
                 self.assertRaisesRegex(dp.ReleaseError, "TLS or model") as failed,

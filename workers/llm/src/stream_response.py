@@ -7,8 +7,8 @@ import json
 import logging
 from collections.abc import Awaitable, Callable
 
-from brain_shared import responses
-from brain_shared.stream_asgi import run_until_disconnect
+from babilus_shared import responses
+from babilus_shared.stream_asgi import run_until_disconnect
 from fastapi.responses import Response
 from starlette.types import Receive, Scope, Send
 

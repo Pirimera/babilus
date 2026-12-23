@@ -88,7 +88,7 @@ async def check(stage, service, client, keys, fixture, port, log):
     metrics = await scrape(client, keys)
     for category in ("admission", "authorization", "input", "capacity"):
         assert (
-            f'brain_job_failures_total{{component="gateway",category="{category}",phase="submit"}} 1'
+            f'babilus_job_failures_total{{component="gateway",category="{category}",phase="submit"}} 1'
             in metrics
         ), (stage, category)
     assert all(s not in metrics for s in (fixture.secret, RECEIVER, invalid, revoked))

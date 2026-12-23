@@ -24,8 +24,8 @@ class RuntimeBundleTests(unittest.TestCase):
                 "-ec",
                 (
                     'source "$1/tools/lib/install-runtime-bundle.sh"\n'
-                    'brain_verify_runtime_bundle_manifest "$1"\n'
-                    'brain_install_runtime_bundle "$2" "$1"'
+                    'babilus_verify_runtime_bundle_manifest "$1"\n'
+                    'babilus_install_runtime_bundle "$2" "$1"'
                 ),
                 "bash",
                 str(ROOT),

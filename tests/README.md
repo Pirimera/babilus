@@ -1,6 +1,6 @@
 # Rust geçidi ve iş tüketicisi için izole doğrulama
 
-[Rust geçişi](../docs/deployment/README.md#rust-control-plane) iki Rust sürecini aynı sözleşmeyle sınar. `brain-gateway` tüm [OpenAPI işlemlerini](../contracts/openapi.yaml) sunar. `brain-consumer` PostgreSQL'de kayıtlı işleri sahiplenir, yürütür ve imzalı teslimatları yeniden dener. İki kopya aynı Rust ikililerini kullanır. Birinde sıfırdan şema 016 kurulur, diğerinde [010 örneğine](fixtures/schema_010.sql) numaralı geçişler uygulanır. Testler HTTP sözleşmesini, beklenen yan etkileri ve iki kurulumun eşdeğerliğini denetler. Aynı kodda iki kurulumu da etkileyen hatalar için bağımsız beklentiler gerekir.
+[Rust geçişi](../docs/deployment/README.md#rust-control-plane) iki Rust sürecini aynı sözleşmeyle sınar. `babilus-gateway` tüm [OpenAPI işlemlerini](../contracts/openapi.yaml) sunar. `babilus-consumer` PostgreSQL'de kayıtlı işleri sahiplenir, yürütür ve imzalı teslimatları yeniden dener. İki kopya aynı Rust ikililerini kullanır. Birinde sıfırdan şema 016 kurulur, diğerinde [010 örneğine](fixtures/schema_010.sql) numaralı geçişler uygulanır. Testler HTTP sözleşmesini, beklenen yan etkileri ve iki kurulumun eşdeğerliğini denetler. Aynı kodda iki kurulumu da etkileyen hatalar için bağımsız beklentiler gerekir.
 
 ## Dizinler
 
@@ -27,14 +27,14 @@ export PG_BIN="$(pg_config --bindir)"
 bash tests/verify.sh
 ```
 
-[Doğrulama betiği](verify.sh) Ruff, rustfmt, Clippy, Rust testleri ve kilitli sürüm derlemesinden sonra kısa sohbet ve kuyruk karşılaştırmalarını ve `check_*.py` dosyalarını çalıştırır. Özel veritabanı gerektiren testleri normal Cargo koşusu atlar. [Kilit testi](integration/check_leases.py) `private_lease_contract` testini, [kabul testi](contract/check_admission.py) ise [Rust HTTP testlerini](../packages/brain-runtime/tests/admission.rs) geçici ortamlarda çalıştırır.
+[Doğrulama betiği](verify.sh) Ruff, rustfmt, Clippy, Rust testleri ve kilitli sürüm derlemesinden sonra kısa sohbet ve kuyruk karşılaştırmalarını ve `check_*.py` dosyalarını çalıştırır. Özel veritabanı gerektiren testleri normal Cargo koşusu atlar. [Kilit testi](integration/check_leases.py) `private_lease_contract` testini, [kabul testi](contract/check_admission.py) ise [Rust HTTP testlerini](../packages/babilus-runtime/tests/admission.rs) geçici ortamlarda çalıştırır.
 
 [Geçiş tablosu](contract/migration.md) eski Python testlerinin hangi davranışlarını nerede sınadığımızı gösterir. [Sözleşme denetimi](contract/client.py) işaretlenen HTTP çağrılarında yanıtı ve başarılı isteği OpenAPI ile doğrular. Betik işlem kimliği, durum kodu ve içerik türünü geçici dosyada toplar. Başarılı yanıt biçimi, korunan işlemde 401 veya gerekli ret senaryosu eksikse son adım hata verir. `promoteModel` kapalı olduğu için 409 beklenir. `getTenantPolicy` eşitlenmemiş tenant için de geçerli bir yanıt üretebildiğinden bu işleme hatalı girdi koşulu uygulanmaz. Eski istemcilere özgü bazı girdiler ayrıca sınanır ve belgelenmiş başarı sayımına katılmaz.
 
 Tam sabit sağlayıcı ölçümü için ayrıca aşağıdaki komutu kullanın. Güncel uygulamanın sonuçlarını ayrı kaydedin.
 
 ```bash
-tools/.venv/bin/python -m tests.parity.compare --full > /tmp/brain-chat-fixed.json
+tools/.venv/bin/python -m tests.parity.compare --full > /tmp/babilus-chat-fixed.json
 ```
 
 Karşılaştırma betiği her kurulum için ayrı geçici PostgreSQL kümesi ve Valkey sunucusu başlatır. İkisi de yalnız geçici dizindeki Unix soketlerini dinler. Kataloglar geçici dizine kopyalanır. Gerçek ortam dosyaları, tenant ayarları ve sağlayıcı kimlik bilgileri alınmaz. Her çalıştırma yeni anahtarlarla deneme politikalarını kurar. İki geçit ve [sabit sağlayıcı](fixtures/fixture.py) yalnız `127.0.0.1` üzerinde geçici portlarda dinler. İstekler dış ağdan gelmez. Çıkışta geçici sunucular ve veriler kaldırılır.
@@ -102,9 +102,9 @@ Güncel deneme iki farklı kurulum yolunu sınar.
 
 ## Sohbet karşılaştırması
 
-- [Geçit](../packages/brain-runtime/src/lib.rs) Bearer değerini SHA-256 ile özetleyip güncel [PostgreSQL politikası](../packages/brain-runtime/src/admission.rs) üzerinden tenant’ı belirler. Hız sınırı, bakım, görev izni ve kota denetlenir. En fazla iki hedef seçilir. Sabit performans ölçümü yalnız yerel işçiyi kullanır.
-- [Çıkarım](../packages/brain-runtime/src/inference.rs) worker’a `/infer` veya `/infer/stream` üzerinden gider. İlk görünür metne kadar yedek rota aynı zaman bütçesini kullanabilir. Sonrasında kopuk akış hata olayıyla kapanır. Akışın sahibi HTTP yanıtıdır. İstemci bağlantısı kesilince worker bağlantısı bırakılır.
-- [Filtre](../packages/brain-runtime/src/filter.rs) bölünmüş işaretleri birleştirir ve gizli model muhakemesini ayıklar. Eşitlik testlerinde parçalanmış UTF-8, gizli önek, geçersiz sonuç, değişen model, yavaş okuyucu, ilk içerik öncesi ve sonrası kesinti sınanır.
+- [Geçit](../packages/babilus-runtime/src/lib.rs) Bearer değerini SHA-256 ile özetleyip güncel [PostgreSQL politikası](../packages/babilus-runtime/src/admission.rs) üzerinden tenant’ı belirler. Hız sınırı, bakım, görev izni ve kota denetlenir. En fazla iki hedef seçilir. Sabit performans ölçümü yalnız yerel işçiyi kullanır.
+- [Çıkarım](../packages/babilus-runtime/src/inference.rs) worker’a `/infer` veya `/infer/stream` üzerinden gider. İlk görünür metne kadar yedek rota aynı zaman bütçesini kullanabilir. Sonrasında kopuk akış hata olayıyla kapanır. Akışın sahibi HTTP yanıtıdır. İstemci bağlantısı kesilince worker bağlantısı bırakılır.
+- [Filtre](../packages/babilus-runtime/src/filter.rs) bölünmüş işaretleri birleştirir ve gizli model muhakemesini ayıklar. Eşitlik testlerinde parçalanmış UTF-8, gizli önek, geçersiz sonuç, değişen model, yavaş okuyucu, ilk içerik öncesi ve sonrası kesinti sınanır.
 - İki geçidin çıkışları kimlik ve oluşturulma zamanı çıkarılarak karşılaştırılır. Sonucun yanında model, işlem sırası, tokenlar, worker çağrıları, kullanım kaydı ve iptal davranışı denetlenir. Hatalı koşu başarısız çıkış koduyla durur.
 - Her geçit aynı CPU’ya sabitlenir. PostgreSQL havuzunun üst sınırı 10, worker adresi başına boşta tutulan HTTP bağlantısı sınırı 20, tenant başına dakika ve gün sınırı 100.000’dir. Her iki geçit için TCP_NODELAY açıktır. Tüm yük aynı anda en fazla 16 bağlantı kullanır.
 
@@ -114,17 +114,17 @@ Sabit sağlayıcı görünür ilk metni, hata ve iptal sonuçlarını determinis
 
 İlk görünür içerik süresi için rol mesajı ve boş metin sayılmaz. `outside_worker_ms` her isteğin kendi zaman çizelgesinde worker’a varana kadar ve worker yanıtından istemci bitişine kadar geçen sürelerin toplamıdır. İstemci, yerel HTTP taşıması ve veritabanı bu ölçüme dahildir. Saf geçit içi süre ayrı ölçülmediğinden 20 ms karar eşiğine bu değeri uygulamayın. CPU süresi ve tepe yerleşik bellek yalnız geçit sürecine aittir. `release_ms` istemci iptalinden sağlayıcının bağlantı kapanışını görmesine kadar geçen süredir.
 
-Rust doğrudan tek PostgreSQL sorgusuyla kimlik ve politikayı okur. Rust’ın kullanım yazımı aynı süreçte aynı tenant’a ait eşzamanlı tamamlamaları [FIFO sırasına](../packages/brain-runtime/src/writers.rs) alır. Her kullanım kendi PostgreSQL işleminde kalır. Aynı anda izlenen farklı tenant sayısı 1.024 ile sınırlıdır. Sınır aşıldığında yeni tenant için doğrudan PostgreSQL satır kilidi kullanılır.
+Rust doğrudan tek PostgreSQL sorgusuyla kimlik ve politikayı okur. Rust’ın kullanım yazımı aynı süreçte aynı tenant’a ait eşzamanlı tamamlamaları [FIFO sırasına](../packages/babilus-runtime/src/writers.rs) alır. Her kullanım kendi PostgreSQL işleminde kalır. Aynı anda izlenen farklı tenant sayısı 1.024 ile sınırlıdır. Sınır aşıldığında yeni tenant için doğrudan PostgreSQL satır kilidi kullanılır.
 
 F3 deneyi tek sohbet ucuna aitti. Güncel izole sürümün ölçüm ve yönetim uçları bu tarihsel sonuçlara dahil değildir. Yerel deneme tek model sınıfı, CPU profili ve UTC gün sınırı kullanır. Sabit sağlayıcı CPU üzerinde çalışır. Cihaz testinde worker GPU’ya erişse de iki geçit aynı dev-local profiliyle denendiği için geçit düzeyinde paylaşılan GPU kilidi sınanmaz. Çoklu cihaz yükü, bulut rotaları ve gerçek trafik ayrı kanıt gerektirir.
 
 ## Güvenlik ve sınırlar
 
-Varsayılan `isolated` kipinde Rust yalnız `/tmp/brain-chat-*` altındaki özel depoları kabul eder. Bu kipte tüketici yönetici anahtarı kullanmaz. Docker günlükleri tek kullanımlık bir soketle sınanır. Deneme alıcısının adresi `receiver.invalid` ile sınırlıdır. Medya yalnız yerel işçiden indirilir.
+Varsayılan `isolated` kipinde Rust yalnız `/tmp/babilus-chat-*` altındaki özel depoları kabul eder. Bu kipte tüketici yönetici anahtarı kullanmaz. Docker günlükleri tek kullanımlık bir soketle sınanır. Deneme alıcısının adresi `receiver.invalid` ile sınırlıdır. Medya yalnız yerel işçiden indirilir.
 
-[Servis testi](e2e/check_service.py) iki süreci de `BRAIN_RUNTIME=service` ile başlatır. Ana makinenin ortam değişkenlerini aktarmadan geçici dizine yeni depolar kurar. Yönetici anahtarı, iş anahtarları, alıcı ve işçiler deneme için üretilir. Bu kipte dış bağlantılar mümkün olduğundan özel adres istisnası testte yalnız `127.0.0.1` için verilir. İmzalı POST yönlendirme izlemez.
+[Servis testi](e2e/check_service.py) iki süreci de `BABILUS_RUNTIME=service` ile başlatır. Ana makinenin ortam değişkenlerini aktarmadan geçici dizine yeni depolar kurar. Yönetici anahtarı, iş anahtarları, alıcı ve işçiler deneme için üretilir. Bu kipte dış bağlantılar mümkün olduğundan özel adres istisnası testte yalnız `127.0.0.1` için verilir. İmzalı POST yönlendirme izlemez.
 
-Bulut senaryolarında [ortam hazırlığı](parity/environment.py) yedi adresi geçici katalog kopyasında ayrı yerel yollara çevirir. Rust geçidi ve tüketicisi yalnız izole kipte `BRAIN_TEST_CLOUD_PORT` değerini kabul eder ve test anahtarlarını kendileri oluşturur. Sağlayıcı kimliği, ücret ve dış servisin erişilebilirliği bu testle doğrulanamaz.
+Bulut senaryolarında [ortam hazırlığı](parity/environment.py) yedi adresi geçici katalog kopyasında ayrı yerel yollara çevirir. Rust geçidi ve tüketicisi yalnız izole kipte `BABILUS_TEST_CLOUD_PORT` değerini kabul eder ve test anahtarlarını kendileri oluşturur. Sağlayıcı kimliği, ücret ve dış servisin erişilebilirliği bu testle doğrulanamaz.
 
 Fiziksel GPU, gerçek bulut sağlayıcıları, gerçek alıcı ve yedi günlük temsili iş yüküyle devir provası ayrıca doğrulanmalıdır. [Rust geçişi](../docs/deployment/README.md#rust-control-plane) yerel kontrollerle canlı kabul koşullarını ayırır.
 
