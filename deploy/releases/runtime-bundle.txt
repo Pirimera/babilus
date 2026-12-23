@@ -43,6 +43,7 @@ database/schema/
 database/migrations/
 deploy/images/postgres/Dockerfile
 deploy/images/redis/Dockerfile
+deploy/images/redis/open-snapshot.sh
 deploy/compose/base.yaml
 deploy/compose/control.yaml
 deploy/compose/console.yaml

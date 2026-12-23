@@ -76,11 +76,20 @@ db="$("${run[@]}" --network-alias postgres --env-file "$tmp/db.env" \
     --health-cmd 'pg_isready -h 127.0.0.1 -U runner -d runner' \
     --pull never brain-ci-postgres:test)"
 stores+=("$db")
-cache="$("${run[@]}" --network-alias redis --health-cmd 'redis-cli ping' \
-    --pull never brain-ci-redis:test)"
+# Start on synthetic data written by Redis 7.4, as an upgraded site does.
+cache="$(docker create --network "$network" --health-interval 1s --health-timeout 4s \
+    --network-alias redis --health-cmd 'redis-cli ping' --pull never brain-ci-redis:test)"
 stores+=("$cache")
+base64 -d tools/ci/stores/redis-7.4.rdb.b64 > "$tmp/dump.rdb"
+docker cp "$tmp/dump.rdb" "$cache:/data/dump.rdb"
+docker start "$cache" >/dev/null
 wait_healthy "$db" postgres
 wait_healthy "$cache" redis
+test "$(docker inspect --format '{{range .Mounts}}{{.Destination}}{{end}}' "$cache")" = /data
+test "$(docker exec "$cache" redis-cli --raw GET platform:maintenance_mode)" = true
+test "$(docker exec "$cache" redis-cli --raw ZRANGE queue:jobs:v2:normal 0 -1 | xargs)" = 'job_a job_b'
+docker exec "$cache" cat /data/dump.rdb.redis-7.4 | cmp - "$tmp/dump.rdb"
+docker exec "$cache" redis-cli FLUSHALL >/dev/null
 
 runtime=("${run[@]}" --env-file "$tmp/runtime.env" --cap-drop ALL \
     --security-opt no-new-privileges --read-only \

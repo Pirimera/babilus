@@ -10,7 +10,7 @@
 |---|---|---|
 | `gateway` | Rust | `GATEWAY_IMAGE`, [gateway hedefi](../../apps/gateway/Dockerfile) |
 | `job-consumer` | Rust | `JOB_CONSUMER_IMAGE`, aynı dosyada consumer hedefi |
-| `postgres`, `redis` | PostgreSQL 16, Redis 7 | `POSTGRES_IMAGE`, `REDIS_IMAGE`. [Ortak tarifler](../../deploy/images/) ve [geçiş provası](../operations/runbook.md#postgresql-and-redis-image-upgrades) |
+| `postgres`, `redis` | PostgreSQL 16, Valkey 8.1 (rol adı `redis`) | `POSTGRES_IMAGE`, `REDIS_IMAGE`. [Ortak tarifler](../../deploy/images/) ve [geçiş provası](../operations/runbook.md#postgresql-and-redis-image-upgrades) |
 | `ops-console` | Nginx | `OPS_CONSOLE_IMAGE`, [arayüz imajı](../../apps/ops-console/Dockerfile) |
 | `llm`, `vlm`, `face`, `ocr`, `transform`, `video` | Python | [Worker kaydı](../../workers/worker-images.yaml) ve rol başına imaj özeti |
 | `ollama` | Yerel model sunucusu | Sunucu imajı, kurulu model ağırlıklarının sürümünü göstermez. |

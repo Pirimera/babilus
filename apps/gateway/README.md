@@ -17,7 +17,7 @@ bash tools/ci/check-images.sh brain-rust:gateway-test brain-rust:consumer-test
 bash tools/ci/scan-images.sh rust brain-rust:gateway-test brain-rust:consumer-test
 ```
 
-- [Servis testi](../../tests/e2e/check_service.py) geçici PostgreSQL 16 ve Redis 7 soketleri, ayrı HTTP işçileri ve imza doğrulayan yerel alıcı kullanır. Sentetik GB10 profili kilit ve yönlendirme kurallarını çalıştırır. Fiziksel model çağrısı yapılmaz.
+- [Servis testi](../../tests/e2e/check_service.py) geçici PostgreSQL 16 ve Valkey soketleri, ayrı HTTP işçileri ve imza doğrulayan yerel alıcı kullanır. Sentetik GB10 profili kilit ve yönlendirme kurallarını çalıştırır. Fiziksel model çağrısı yapılmaz.
 - [İmaj deneyi](../../tools/ci/check-images.sh) geçici bir iç ağda iki ayrı süreç çalıştırır. Port yayımlamaz. Tek kullanımlık anahtarlar ve katalog kopyaları kullanır. İmajlar UID 1000 ile, salt okunur kök dosya sisteminde ve ek yetkiler olmadan başlar.
 - [Tarama](../../tools/ci/scan-images.sh) kilit dosyası ve iki imaj çıktısını ayrı denetler. [İmaj kontrolleri](../../.github/workflows/rust-images.yml) AMD64 ve ARM64 için bağımsız doğrulama yapar. Normal kod denetimi imaj yayımlamaz. [Release](../../.github/workflows/release.yml) iki mimari için taranmış imajları yayımlar.
 - [Compose testi](../../tools/lib/test_rust_compose.py) üretim yapılandırmasında iki rolün imajını, başlangıç komutunu, yetki sınırlarını ve sağlık denetimini doğrular. Bu aşama konteyner başlatmaz.

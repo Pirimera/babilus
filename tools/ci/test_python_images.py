@@ -21,14 +21,18 @@ class PythonImageTests(unittest.TestCase):
     def test_disposable_stores_build_release_recipes_with_own_tags(self) -> None:
         stores = ROOT / "tools/ci/stores"
         compose = yaml.safe_load((stores / "compose.yml").read_text(encoding="utf-8"))
-        for name, major in (("redis", 7), ("postgres", 16)):
+        # Later Valkey lines write snapshots that a rollback to Redis cannot open.
+        for name, base in (
+            ("redis", "valkey/valkey:8.1-alpine"),
+            ("postgres", "postgres:16-alpine"),
+        ):
             service = compose["services"][name]
             self.assertEqual(service["image"], f"brain-ci-{name}:test")
             context = (stores / service["build"]["context"]).resolve()
             self.assertEqual(context, ROOT / "deploy/images" / name)
             self.assertRegex(
                 (context / "Dockerfile").read_text(encoding="utf-8"),
-                rf"(?m)^FROM {name}:{major}-alpine@sha256:[a-f0-9]{{64}}$",
+                rf"(?m)^FROM {base}@sha256:[a-f0-9]{{64}}$",
             )
 
     def test_github_outputs_match_compose_and_every_project(self) -> None:

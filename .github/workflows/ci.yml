@@ -217,7 +217,7 @@ jobs:
       - name: Prepare local database tools and Rust
         run: |
           sudo apt-get update
-          sudo apt-get install --yes postgresql-16 redis-server
+          sudo apt-get install --yes postgresql-16 valkey-server
           rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
           rustup override set 1.100.1
       - name: Prepare isolated test tools

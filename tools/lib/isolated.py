@@ -22,11 +22,17 @@ def stores(root: Path, role: str, stack: ExitStack) -> None:
         os.environ.get("PG_BIN")
         or subprocess.check_output(["pg_config", "--bindir"], text=True).strip()
     ).resolve()
-    server = shutil.which(os.environ.get("REDIS_SERVER") or "redis-server")
+    # Releases run Valkey. A local Redis serves the same commands.
+    chosen = os.environ.get("REDIS_SERVER")
+    server = (
+        shutil.which(chosen)
+        if chosen
+        else shutil.which("valkey-server") or shutil.which("redis-server")
+    )
     if not server or not all(
         (pg_bin / name).is_file() for name in ("initdb", "pg_ctl")
     ):
-        raise RuntimeError("PostgreSQL server tools and redis-server are required")
+        raise RuntimeError("PostgreSQL server tools and valkey-server are required")
     directory = root / role
     directory.mkdir(mode=0o700)
     env = environment(root)

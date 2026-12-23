@@ -21,7 +21,7 @@ from tools.lib.image_archive import rebuild
 
 LICENSES = {
     "postgres": "PostgreSQL License",
-    "redis": "Redis 7.4 - RSALv2 OR SSPLv1 (confirm version in release SBOM)",
+    "redis": "Valkey 8.1 - BSD-3-Clause (confirm version in release SBOM)",
     "ollama": "MIT",
 }
 ACTIONS = ("offline-info", "export-images", "import-images")

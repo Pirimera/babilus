@@ -15,7 +15,7 @@ Aynı komutta `legal.clauses` kullanarak sözleşme girdisini görün. [Beklenen
 
 ## Çevrimdışı demo
 
-Linux veya WSL üzerinde AMD64 ya da ARM64 işlemci ve yönetici olmayan bir kullanıcı kullanın. Rust 1.100.1, Python 3.11, PostgreSQL sunucu araçları (`initdb`, `pg_ctl`, `pg_config`) ve `redis-server` gerekir. Çalışan bir veritabanına, Docker'a, GPU'ya veya sağlayıcı anahtarına ihtiyaç yoktur. [Hazırlık aracı](../../tools/dev/sync-python.py) sabitlenmiş uv sürümünü bulamazsa pip ile geçici olarak kurar. İlk hazırlık paket indirebilir.
+Linux veya WSL üzerinde AMD64 ya da ARM64 işlemci ve yönetici olmayan bir kullanıcı kullanın. Rust 1.100.1, Python 3.11, PostgreSQL sunucu araçları (`initdb`, `pg_ctl`, `pg_config`) ve `valkey-server` (veya `redis-server`) gerekir. Çalışan bir veritabanına, Docker'a, GPU'ya veya sağlayıcı anahtarına ihtiyaç yoktur. [Hazırlık aracı](../../tools/dev/sync-python.py) sabitlenmiş uv sürümünü bulamazsa pip ile geçici olarak kurar. İlk hazırlık paket indirebilir.
 
 ```bash
 python3 tools/dev/sync-python.py tools --dev
@@ -38,7 +38,7 @@ tools/.venv/bin/python -I tools/dev/demo.py
 
 [Başlatıcı](../../tools/dev/demo.py) Rust geçidini ve tüketiciyi ayrı süreçlerde çalıştırır. Geçit yalnızca yerel bağlantı kabul eder. Sabit yanıt servisi ve imzalı sonucu alan uç, `127.0.0.1` üzerinde ortak bir geçici port kullanır. PostgreSQL ve Redis özel bir dizinde Unix soketleriyle çalışır. Her çalıştırma yeni anahtarlar üretir. Geçit mevcut `.env`, `.job-keys.env`, kurum kayıtları ve uygulama bağlantılarını kullanmaz. Çıkışta geçici servisler kapatılır ve dizin silinir.
 
-**Başlatma sorunu yaşarsanız** `pg_config --bindir` çıktısındaki dizinde `initdb` ve `pg_ctl` bulunduğunu ve `redis-server` komutunun çalıştığını kontrol edin. Farklı kurulumlarda `PG_BIN` ile PostgreSQL araç dizinini, `REDIS_SERVER` ile Redis çalıştırılabilir dosyasını seçebilirsiniz. [Demo profili](../../deploy/profiles/demo.json) yalnızca bu komuta aittir. Üretim başlatıcısı profili reddeder.
+**Başlatma sorunu yaşarsanız** `pg_config --bindir` çıktısındaki dizinde `initdb` ve `pg_ctl` bulunduğunu ve `valkey-server` ya da `redis-server` komutunun çalıştığını kontrol edin. Farklı kurulumlarda `PG_BIN` ile PostgreSQL araç dizinini, `REDIS_SERVER` ile Valkey veya Redis çalıştırılabilir dosyasını seçebilirsiniz. [Demo profili](../../deploy/profiles/demo.json) yalnızca bu komuta aittir. Üretim başlatıcısı profili reddeder.
 
 ## Paketleri doğrulama
 

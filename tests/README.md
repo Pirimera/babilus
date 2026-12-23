@@ -17,7 +17,7 @@ Komutları depo kökünden çalıştırın. Tek bir senaryoyu çalıştırmak i�
 
 ## Çalıştırma
 
-Linux’ta normal kullanıcı hesabı, Rust 1.100.1, rustfmt ve Clippy, PostgreSQL 16, Redis 7 ve Python 3.11 araç ortamı gerekir. `PG_BIN`, `initdb` ile `pg_ctl` dizinini gösterir. `redis-server` kabuk yolunda yoksa `REDIS_SERVER` değerini çalıştırılabilir dosyanın tam yoluna ayarlayın. Geçici paketlerin ek kitaplıkları için `PILOT_LIB` yalnız depo süreçlerine uygulanır.
+Linux’ta normal kullanıcı hesabı, Rust 1.100.1, rustfmt ve Clippy, PostgreSQL 16, Valkey ve Python 3.11 araç ortamı gerekir. `PG_BIN`, `initdb` ile `pg_ctl` dizinini gösterir. Betikler önce `valkey-server`, yoksa `redis-server` arar. İkisi de kabuk yolunda değilse `REDIS_SERVER` değerini çalıştırılabilir dosyanın tam yoluna ayarlayın. Geçici paketlerin ek kitaplıkları için `PILOT_LIB` yalnız depo süreçlerine uygulanır.
 
 Depo kökünde [CI'ın](../.github/workflows/ci.yml) kullandığı komutları çalıştırın. Geliştirme ortamının konumunu değiştirdiyseniz `PILOT_PYTHON` değerine Python çalıştırıcısının tam yolunu verin.
 
@@ -67,6 +67,7 @@ tools/.venv/bin/python -m tests.performance.device --worker-port "$PILOT_PORT" -
 | [Bulut rotaları](integration/check_cloud_routes.py) | Sentetik sağlayıcılarla model değişimi. Deneme isteği, reddedilen model, geri dönüş, yeni sürümü izleme, kapanış tarihi, onaylı yedeğe geçiş, elle girilen tarih, cihaz rotası ve bulut izni olmayan tenant. |
 | [Yerel model kataloğu](integration/check_hub.py) | Sentetik Hugging Face ve motorla donanım uyumu, biçim, lisans onayı, disk ve bellek reddi, favoriler, tek indirme, iptal ve beklenmeyen dosya özeti. İsteğe bağlı vLLM sunucusunda onaylı hesap, tam paket indirme, bellek boşaltma, başlatma ve durdurma. Reddedilen istekte motora çağrı gitmez. |
 | [vLLM yöneticisi](integration/check_vllm_server.py) | Sentetik model deposu ve motorla sürdürülen indirme, dosya özeti, yönlendirme reddi, deneme isteği, metin dışı içerik reddi, çökme ve kapanış. Gerçek model veya GPU kullanmaz. |
+| [Depo geçişi](../tools/ci/check-images.sh) | Redis 7.4 ile yazılmış sentetik verinin Valkey imajında açılması, kuyruk, bakım bayrağı, birim ve özgün dosyanın korunması. Docker gerektirir. |
 | [İşler](integration/check_jobs.py) ve [sahiplik](integration/check_leases.py) | Aynı anahtarlı yarış, 409, tenant sınırı, iptal, süresi dolan sahiplik ve sonuçla aynı işlemde kullanım ve teslimat |
 | [Tüketici](e2e/check_consumer.py) ve [hatalar](e2e/check_failures.py) | İki Rust geçidinden Rust tüketicisine altı etkin tür, iki kapalı tür, izin kaybı, eksik kuyruk indeksi, süreç ölümü, kurtarma |
 | [B02 iş tanılama](e2e/check_job_diagnostics.py) | Üç geçiş aşamasında hazır olma, örnek işin HTTP sonucu, 503 sonrası imzalı teslimat, aynı genel ret için iki ayrı iç neden ve [özel sayaçlar](../docs/operations/runbook.md#diagnose-job-failures) |

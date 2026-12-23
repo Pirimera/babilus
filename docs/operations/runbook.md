@@ -14,13 +14,24 @@ For [signed portable cutovers](../deployment/portable.md#upgrade-a-portable-site
 
 ## PostgreSQL and Redis image upgrades
 
-The [release manifest](../deployment/README.md#deploy-flow) selects both store images. The first release with these fields keeps PostgreSQL 16, Redis 7, the existing data paths and the same Compose project. It updates Alpine packages and uses Alpine's `su-exec` to start the PostgreSQL server as `postgres`.
+The [release manifest](../deployment/README.md#deploy-flow) selects both store images. The first release with these fields keeps PostgreSQL 16, Redis 7.4, the existing data paths and the same Compose project. It updates Alpine packages and uses Alpine's `su-exec` to start the PostgreSQL server as `postgres`.
 
 1. Before changing store digests, retain the matching previous bundle, manifest, image digests, Compose project name and volume identities. Check access to the two new packages and review changes to the server versions, UID, locale and persistence settings.
 2. With admission paused and running jobs drained, take a PostgreSQL backup and a consistent Redis snapshot. Protect the existing job keyring separately. Record the migration history, collation, pending job IDs and queue order privately. Preserve the Redis data volume across container recreation.
 3. Rehearse the upgrade and rollback on isolated copies. Verify a fresh schema, restore both backups into empty volumes, and test reopening copies of the existing data. Check server ownership, collation and ordering, job leases, pending jobs and the Redis maintenance flag. Resolve any [schema or protocol migration](#postgresql-schema-and-policy-upgrades) separately.
 4. During the approved maintenance window use the matching release bundle. Verify the active digests, readiness and queue contents before reopening admission. Never remove the original volumes or regenerate keys.
 5. If startup fails, keep admission paused. For compatible data and schema versions restore the complete previous bundle and manifest against the preserved volumes. A single gateway or consumer rollback leaves both stores unchanged. If data formats changed, restore coordinated backups on separate volumes and reconcile subsequent writes before resuming service.
+
+### From Redis 7.4 to Valkey 8.1
+
+The `redis` service runs [Valkey](../decisions/0003-valkey.md) from this release on. Its service name, settings and data volume stay. Treat it as a store change and follow the steps above, including the rehearsal on a copy.
+
+1. Before the switch, confirm that the Redis container has a volume at `/data` and record its name. Save a snapshot and copy `dump.rdb` to the protected backup location.
+2. On first start the new image converts `dump.rdb` and logs `Converted the Redis 7.4 snapshot`. The original stays next to it as `dump.rdb.redis-7.4`. Queue entries, the maintenance flag, counters and expiry times are kept. Only snapshots are converted. A site that enabled append-only files must turn them off and save a snapshot first.
+3. If the log says `Cannot convert the Redis 7.4 snapshot`, the original is unchanged and the service does not start. Keep admission closed and roll back.
+4. Verify that `redis-cli INFO server` reports `valkey_version`, the volume name is unchanged and `platform:maintenance_mode` is still `true`. Compare queued jobs with PostgreSQL.
+5. To roll back, save a snapshot and start the previous image on the same volume. Redis 7.4 opens the Valkey 8.1 snapshot directly, so writes made in between are kept. Do not copy `dump.rdb.redis-7.4` back, because it lacks those writes.
+6. After acceptance, delete `dump.rdb.redis-7.4` once the rollback window has closed. It contains the same private state as the backup.
 
 ## PostgreSQL schema and policy upgrades
 

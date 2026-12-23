@@ -14,14 +14,14 @@ Training currently prepares datasets. Model promotion, image generation and voic
 
 ## Try a capability example offline
 
-**Run the [offline demo](examples/quickstart/README.md#çevrimdışı-demo)** on Linux AMD64 or ARM64 as a non-root user. Install Rust 1.100.1, PostgreSQL server tools and Redis, then prepare the Python 3.11 environment once with `python3 tools/dev/sync-python.py tools --dev`.
+**Run the [offline demo](examples/quickstart/README.md#çevrimdışı-demo)** on Linux AMD64 or ARM64 as a non-root user. Install Rust 1.100.1, PostgreSQL server tools and Valkey, then prepare the Python 3.11 environment once with `python3 tools/dev/sync-python.py tools --dev`.
 
 ```bash
 cargo build --locked --workspace --release
 tools/.venv/bin/python -I tools/dev/demo.py
 ```
 
-Watch a policy denial, remove a source from a quote check and verify a signed job result. The Rust gateway and consumer use disposable PostgreSQL and Redis instances. Model replies are labeled simulations. Add `--json` for a machine-readable report. The demo needs no Docker, GPU or provider credentials.
+Watch a policy denial, remove a source from a quote check and verify a signed job result. The Rust gateway and consumer use disposable PostgreSQL and Valkey instances. Model replies are labeled simulations. Add `--json` for a machine-readable report. The demo needs no Docker, GPU or provider credentials.
 
 Inspect [a source-based brief or a clause extraction](examples/quickstart/README.md) without a GPU or API key. These [experimental packs](capabilities/README.md) contain synthetic inputs and expected outputs. The gateway supports [source-cited editorial drafts](docs/development/capability-api.md#kaynaklı-editoryal-özet) with the pinned `publishing.brief` 0.1.0 pack, an explicit tenant grant and a local model. Each citation must match a supplied source version. An editor checks the claims. The same path supports [legal.clauses 0.1.0](docs/capabilities/legal.md) for review by a lawyer. Four packs remain offline.
 
