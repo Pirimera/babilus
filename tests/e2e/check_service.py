@@ -31,7 +31,7 @@ from tests.parity.environment import (
     stores,
 )
 
-CONSUMER = EXE.with_name("brain-consumer")
+CONSUMER = EXE.with_name("babilus-consumer")
 LATENCY = (ROOT / "deploy/diagnostics/job-latency.sql").read_text()
 EIGHT_DAYS = 8 * 86400
 
@@ -211,7 +211,7 @@ async def check_provider_catalog(root, env):
 @asynccontextmanager
 async def running(exe, env):
     gateway = exe == EXE
-    port = env["BRAIN_BIND_PORT" if gateway else "JOB_METRICS_PORT"]
+    port = env["BABILUS_BIND_PORT" if gateway else "JOB_METRICS_PORT"]
     async with process(exe, env) as child:
         started = await asyncio.wait_for(child.stdout.readline(), 8)
         assert started.strip() == (port.encode() if gateway else b"ready"), exe.name
@@ -506,26 +506,26 @@ async def exercise(db, env, normal, receiver, cb, hits):
                 == 1
             )
             stats = (await worker.get("/metrics", headers=admin)).text
-            assert 'brain_process_info{component="job_consumer"} 1' in stats
+            assert 'babilus_process_info{component="job_consumer"} 1' in stats
             assert (
-                'brain_job_processing_ms_count{component="job_consumer",job_type="content.enrich",status="completed"} 1'
+                'babilus_job_processing_ms_count{component="job_consumer",job_type="content.enrich",status="completed"} 1'
                 in stats
             )
             assert (
-                'brain_job_queue_wait_ms_count{component="job_consumer",job_type="content.enrich"} 1'
+                'babilus_job_queue_wait_ms_count{component="job_consumer",job_type="content.enrich"} 1'
                 in stats
             )
             assert (
-                'brain_delivery_attempt_ms_count{component="job_consumer"} 1' in stats
+                'babilus_delivery_attempt_ms_count{component="job_consumer"} 1' in stats
             )
             assert job_id not in stats and receiver.secret not in stats
             assert (
-                'brain_callback_deliveries_total{component="job_consumer",status="success"} 1'
+                'babilus_callback_deliveries_total{component="job_consumer",status="success"} 1'
                 in stats
             )
-            assert "brain_gpu_mutex_wait_ms" in stats
+            assert "babilus_gpu_mutex_wait_ms" in stats
             assert (
-                "brain_gateway_duration_ms"
+                "babilus_gateway_duration_ms"
                 in (await gateway.get("/metrics", headers=admin)).text
             )
             for enabled in [True, False]:
@@ -553,7 +553,7 @@ async def exercise(db, env, normal, receiver, cb, hits):
 
 async def main():
     with (
-        TemporaryDirectory(dir="/tmp", prefix="brain-service-") as tmp,
+        TemporaryDirectory(dir="/tmp", prefix="babilus-service-") as tmp,
         ExitStack() as stack,
     ):
         root = Path(tmp)
@@ -571,14 +571,14 @@ async def main():
             receiver = Receiver()
             cb = await listen(resources, receiver.serve)
             env = environment(root) | {
-                "BRAIN_RUNTIME": "service",
+                "BABILUS_RUNTIME": "service",
                 "HOST_ROOT_PATH": str(root),
                 "HOST_PROC_PATH": str(root / "proc"),
                 "HOST_GPU_METRICS": "true",
                 "HOST_GPU_SAMPLE_PATH": "nvidia-gpu.csv",
                 "DATABASE_URL": f"postgresql://pilot@/pilot?host={root}/db",
                 "VALKEY_URL": f"unix://{root}/db/redis.sock",
-                "BRAIN_CONFIG_DIR": str(root / "config"),
+                "BABILUS_CONFIG_DIR": str(root / "config"),
                 "DEVICE_PROFILE": "dgx-spark-gb10",
                 "PLATFORM_ADMIN_KEY": secrets.token_hex(32),
                 "OPS_REQUIRE_TAILSCALE": "true",
@@ -586,7 +586,7 @@ async def main():
                     {"v1": base64.b64encode(secrets.token_bytes(32)).decode()}
                 ),
                 "SSRF_ALLOWED_HOSTS": HOST,
-                "BRAIN_BIND_PORT": reserve(),
+                "BABILUS_BIND_PORT": reserve(),
                 "JOB_METRICS_PORT": reserve(),
             }
             # No worker origins, model credentials, GPU devices or inference probes.
@@ -610,10 +610,10 @@ async def main():
                     else name.upper().replace("-", "_") + "_SERVICE_URL"
                 )
                 env[key] = await listen(resources, partial(endpoint, name, hits))
-            await reject(EXE, env, "BRAIN_RUNTIME", BRAIN_RUNTIME="prod")
-            await reject(EXE, env, "service environment", BRAIN_TEST_MEDIA="1")
+            await reject(EXE, env, "BABILUS_RUNTIME", BABILUS_RUNTIME="prod")
+            await reject(EXE, env, "service environment", BABILUS_TEST_MEDIA="1")
             for exe in (EXE, CONSUMER):
-                for field in ("BRAIN_DEPLOYMENT_PROFILE", "DEVICE_PROFILE"):
+                for field in ("BABILUS_DEPLOYMENT_PROFILE", "DEVICE_PROFILE"):
                     await reject(exe, env, "service environment", **{field: " DeMo "})
             await reject(
                 EXE,

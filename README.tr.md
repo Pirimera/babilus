@@ -12,6 +12,8 @@ Babilus, ekiplerin kendi görevleri üzerinde modelleri karşılaştırmasına, 
 
 ## Kurulum
 
+Mevcut kurulumlarda ad değişikliği ortam ayarlarını, geri çağrıları, depolama varsayılanlarını ve sürüm doğrulamayı etkiler. Güncellemeden önce [geçiş kontrol listesini](docs/deployment/namespace.md) inceleyin.
+
 Rust geçidi ve iş tüketicisi aynı çalışma zamanı kütüphanesini kullanır. Model işçileri ve veri kümesi hazırlığı Python ile çalışır. Linux AMD64 ve ARM64 üzerinde bulut sağlayıcısı veya tek bir özel HTTPS modeli seçebilirsiniz. Yerel NVIDIA kurulumu için [donanım koşullarına](deploy/profiles/README.md) bakın.
 
 [İmzalı kurulumu](docs/deployment/portable.md) operatör başlatır. Her makine aynı sürüm paketini kullanabilir. Kurumun anahtarları, kiracı kuralları ve yedekleri Git dışında tutulur.

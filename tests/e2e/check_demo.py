@@ -21,14 +21,14 @@ def exercise(directory: Path) -> None:
         "PLATFORM_ADMIN_KEY": "x",
         "JOB_SECRET_KEYS": marker,
         "CALLBACK_SECRET_TTL_SECONDS": marker,
-        "BRAIN_CONFIG_DIR": str(directory),
+        "BABILUS_CONFIG_DIR": str(directory),
         "DEVICE_PROFILE": "demo",
         "LLM_SERVICE_URL": "https://invalid.invalid",
         "OPENAI_API_KEY": marker,
         "HTTP_PROXY": "http://invalid.invalid",
         "PYTHONPATH": str(directory),
     }
-    (directory / ".env").write_text("BRAIN_DEPLOYMENT_PROFILE=demo\n")
+    (directory / ".env").write_text("BABILUS_DEPLOYMENT_PROFILE=demo\n")
     (directory / "sitecustomize.py").write_text(f"raise SystemExit('{marker}')\n")
     run = subprocess.run(
         [*COMMAND, "--json"],

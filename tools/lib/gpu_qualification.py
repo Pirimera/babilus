@@ -20,7 +20,7 @@ from tools.lib.deployment import ReleaseError
 
 UUID = r"GPU-[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
 GPU_QUERY = "uuid,name,memory.total,driver_version,mig.mode.current"
-PROJECT_PREFIX = "brain-qualify-"
+PROJECT_PREFIX = "babilus-qualify-"
 
 
 def inventory(spec: dp.Candidate, text: str) -> tuple[list[str], str, list[int]]:
@@ -475,7 +475,7 @@ def evaluate(files: dict[str, bytes], args: argparse.Namespace) -> dict[str, Any
             raise ReleaseError("Invalid quantization label")
         verify_store(args.models, str(plan.model), args.model_sha256)
         with socket.socket(socket.AF_UNIX) as lock:
-            lock.bind("\0brain-nvidia-qualification")
+            lock.bind("\0babilus-nvidia-qualification")
             inventory_text = subprocess.run(
                 [
                     "nvidia-smi",

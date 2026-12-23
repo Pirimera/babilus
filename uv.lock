@@ -10,17 +10,17 @@ resolution-markers = [
 
 [manifest]
 members = [
-    "brain-face",
-    "brain-image-gen",
-    "brain-llm",
-    "brain-ocr",
-    "brain-shared",
-    "brain-tools",
-    "brain-training",
-    "brain-transform",
-    "brain-tts",
-    "brain-video",
-    "brain-vlm",
+    "babilus-face",
+    "babilus-image-gen",
+    "babilus-llm",
+    "babilus-ocr",
+    "babilus-shared",
+    "babilus-tools",
+    "babilus-training",
+    "babilus-transform",
+    "babilus-tts",
+    "babilus-video",
+    "babilus-vlm",
 ]
 
 [manifest.dependency-groups]
@@ -238,11 +238,11 @@ wheels = [
 ]
 
 [[package]]
-name = "brain-face"
+name = "babilus-face"
 version = "0.1.0"
 source = { editable = "workers/face" }
 dependencies = [
-    { name = "brain-shared", extra = ["media", "web"] },
+    { name = "babilus-shared", extra = ["media", "web"] },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -260,7 +260,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "brain-shared", extras = ["web", "media"], editable = "packages/brain-shared" },
+    { name = "babilus-shared", extras = ["web", "media"], editable = "packages/babilus-shared" },
     { name = "fastapi", specifier = ">=0.115.0" },
     { name = "httpx", specifier = ">=0.27.0" },
     { name = "numpy", specifier = ">=1.26.0" },
@@ -273,11 +273,11 @@ requires-dist = [
 provides-extras = ["dev"]
 
 [[package]]
-name = "brain-image-gen"
+name = "babilus-image-gen"
 version = "0.1.0"
 source = { editable = "workers/image-gen" }
 dependencies = [
-    { name = "brain-shared", extra = ["web"] },
+    { name = "babilus-shared", extra = ["web"] },
     { name = "fastapi" },
     { name = "uvicorn", extra = ["standard"] },
 ]
@@ -290,7 +290,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "brain-shared", extras = ["web"], editable = "packages/brain-shared" },
+    { name = "babilus-shared", extras = ["web"], editable = "packages/babilus-shared" },
     { name = "fastapi", specifier = ">=0.115.0" },
     { name = "httpx", marker = "extra == 'dev'", specifier = ">=0.27.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.3.0" },
@@ -299,11 +299,11 @@ requires-dist = [
 provides-extras = ["dev"]
 
 [[package]]
-name = "brain-llm"
+name = "babilus-llm"
 version = "0.1.0"
 source = { editable = "workers/llm" }
 dependencies = [
-    { name = "brain-shared", extra = ["web"] },
+    { name = "babilus-shared", extra = ["web"] },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "uvicorn", extra = ["standard"] },
@@ -317,7 +317,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "brain-shared", extras = ["web"], editable = "packages/brain-shared" },
+    { name = "babilus-shared", extras = ["web"], editable = "packages/babilus-shared" },
     { name = "fastapi", specifier = ">=0.115.0" },
     { name = "httpx", specifier = ">=0.27.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.3.0" },
@@ -327,11 +327,11 @@ requires-dist = [
 provides-extras = ["dev"]
 
 [[package]]
-name = "brain-ocr"
+name = "babilus-ocr"
 version = "0.1.0"
 source = { editable = "workers/ocr" }
 dependencies = [
-    { name = "brain-shared", extra = ["media", "web"] },
+    { name = "babilus-shared", extra = ["media", "web"] },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "pillow" },
@@ -347,7 +347,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "brain-shared", extras = ["web", "media"], editable = "packages/brain-shared" },
+    { name = "babilus-shared", extras = ["web", "media"], editable = "packages/babilus-shared" },
     { name = "fastapi", specifier = ">=0.115.0" },
     { name = "httpx", specifier = ">=0.27.0" },
     { name = "pillow", specifier = ">=10.1.0" },
@@ -359,9 +359,9 @@ requires-dist = [
 provides-extras = ["dev"]
 
 [[package]]
-name = "brain-shared"
+name = "babilus-shared"
 version = "0.1.0"
-source = { editable = "packages/brain-shared" }
+source = { editable = "packages/babilus-shared" }
 
 [package.optional-dependencies]
 config = [
@@ -387,12 +387,12 @@ requires-dist = [
 provides-extras = ["config", "web", "media"]
 
 [[package]]
-name = "brain-tools"
+name = "babilus-tools"
 version = "0.1.0"
 source = { virtual = "tools" }
 dependencies = [
     { name = "asyncpg" },
-    { name = "brain-shared", extra = ["config"] },
+    { name = "babilus-shared", extra = ["config"] },
     { name = "cryptography" },
     { name = "pydantic-settings" },
     { name = "pyyaml" },
@@ -419,7 +419,7 @@ dev = [
 requires-dist = [
     { name = "asyncpg", specifier = ">=0.30.0" },
     { name = "asyncpg-stubs", marker = "extra == 'dev'" },
-    { name = "brain-shared", extras = ["config"], editable = "packages/brain-shared" },
+    { name = "babilus-shared", extras = ["config"], editable = "packages/babilus-shared" },
     { name = "cryptography", specifier = ">=46.0.0" },
     { name = "fakeredis", marker = "extra == 'dev'", specifier = ">=2.26.0" },
     { name = "fastapi", marker = "extra == 'dev'", specifier = ">=0.118.0" },
@@ -439,12 +439,12 @@ requires-dist = [
 provides-extras = ["dev"]
 
 [[package]]
-name = "brain-training"
+name = "babilus-training"
 version = "0.1.0"
 source = { editable = "apps/training" }
 dependencies = [
     { name = "asyncpg" },
-    { name = "brain-shared", extra = ["config"] },
+    { name = "babilus-shared", extra = ["config"] },
     { name = "pyyaml" },
 ]
 
@@ -456,18 +456,18 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "asyncpg", specifier = ">=0.30.0" },
-    { name = "brain-shared", extras = ["config"], editable = "packages/brain-shared" },
+    { name = "babilus-shared", extras = ["config"], editable = "packages/babilus-shared" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.3.0" },
     { name = "pyyaml", specifier = ">=6.0.2" },
 ]
 provides-extras = ["dev"]
 
 [[package]]
-name = "brain-transform"
+name = "babilus-transform"
 version = "0.1.0"
 source = { editable = "workers/transform" }
 dependencies = [
-    { name = "brain-shared", extra = ["media", "web"] },
+    { name = "babilus-shared", extra = ["media", "web"] },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "pillow" },
@@ -482,7 +482,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "brain-shared", extras = ["web", "media"], editable = "packages/brain-shared" },
+    { name = "babilus-shared", extras = ["web", "media"], editable = "packages/babilus-shared" },
     { name = "fastapi", specifier = ">=0.115.0" },
     { name = "httpx", specifier = ">=0.27.0" },
     { name = "pillow", specifier = ">=10.0.0" },
@@ -493,11 +493,11 @@ requires-dist = [
 provides-extras = ["dev"]
 
 [[package]]
-name = "brain-tts"
+name = "babilus-tts"
 version = "0.1.0"
 source = { editable = "workers/tts" }
 dependencies = [
-    { name = "brain-shared", extra = ["web"] },
+    { name = "babilus-shared", extra = ["web"] },
     { name = "fastapi" },
     { name = "uvicorn", extra = ["standard"] },
 ]
@@ -510,7 +510,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "brain-shared", extras = ["web"], editable = "packages/brain-shared" },
+    { name = "babilus-shared", extras = ["web"], editable = "packages/babilus-shared" },
     { name = "fastapi", specifier = ">=0.115.0" },
     { name = "httpx", marker = "extra == 'dev'", specifier = ">=0.27.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.3.0" },
@@ -519,11 +519,11 @@ requires-dist = [
 provides-extras = ["dev"]
 
 [[package]]
-name = "brain-video"
+name = "babilus-video"
 version = "0.1.0"
 source = { editable = "workers/video" }
 dependencies = [
-    { name = "brain-shared", extra = ["media", "web"] },
+    { name = "babilus-shared", extra = ["media", "web"] },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "uvicorn", extra = ["standard"] },
@@ -537,7 +537,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "brain-shared", extras = ["web", "media"], editable = "packages/brain-shared" },
+    { name = "babilus-shared", extras = ["web", "media"], editable = "packages/babilus-shared" },
     { name = "fastapi", specifier = ">=0.115.0" },
     { name = "httpx", specifier = ">=0.27.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.3.0" },
@@ -547,11 +547,11 @@ requires-dist = [
 provides-extras = ["dev"]
 
 [[package]]
-name = "brain-vlm"
+name = "babilus-vlm"
 version = "0.1.0"
 source = { editable = "workers/vlm" }
 dependencies = [
-    { name = "brain-shared", extra = ["config", "media", "web"] },
+    { name = "babilus-shared", extra = ["config", "media", "web"] },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "pillow" },
@@ -567,7 +567,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "brain-shared", extras = ["config", "web", "media"], editable = "packages/brain-shared" },
+    { name = "babilus-shared", extras = ["config", "web", "media"], editable = "packages/babilus-shared" },
     { name = "fastapi", specifier = ">=0.115.0" },
     { name = "httpx", specifier = ">=0.27.0" },
     { name = "pillow", specifier = ">=10.0.0" },

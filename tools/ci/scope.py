@@ -82,9 +82,9 @@ def plan(paths: list[str] | None, mode: str) -> dict[str, object]:
                 "database/",
                 "apps/gateway/",
                 "apps/job-consumer/",
-                "packages/brain-core/",
-                "packages/brain-jobs/",
-                "packages/brain-runtime/",
+                "packages/babilus-core/",
+                "packages/babilus-jobs/",
+                "packages/babilus-runtime/",
             )
         ) or path in ("Cargo.toml", "Cargo.lock", "DEPENDENCIES.md"):
             gateway = native = True
@@ -92,7 +92,7 @@ def plan(paths: list[str] | None, mode: str) -> dict[str, object]:
             gateway = True
             if path.startswith("config/models/"):
                 roles.add("training")
-        elif path.startswith("packages/brain-shared/") or path in (
+        elif path.startswith("packages/babilus-shared/") or path in (
             "uv.lock",
             "pyproject.toml",
             "tools/pyproject.toml",

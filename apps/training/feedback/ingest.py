@@ -9,7 +9,7 @@ from pathlib import Path
 
 from training.dataset.manager import dataset_path
 
-DEFAULT_DATABASE_URL = "postgresql://brain:brain@127.0.0.1:5432/brain"
+DEFAULT_DATABASE_URL = "postgresql://babilus:babilus@127.0.0.1:5432/babilus"
 
 
 async def export_feedback_jsonl(

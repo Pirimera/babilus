@@ -252,9 +252,9 @@ async def run(role, service, keys, worker):
             for line in scrape.text.splitlines():
                 if line.startswith(
                     (
-                        "brain_chat_requests_total{",
-                        "brain_chat_concurrency_total{",
-                        "brain_chat_token_lengths_total{",
+                        "babilus_chat_requests_total{",
+                        "babilus_chat_concurrency_total{",
+                        "babilus_chat_token_lengths_total{",
                     )
                 ):
                     labels, value = line.rsplit(" ", 1)

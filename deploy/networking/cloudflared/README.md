@@ -8,11 +8,11 @@ Outbound-only public erişim için `cloudflared` kurulumu.
 |-------|---------|----------|
 | `deploy/networking/cloudflared/config.yml.example` | Evet | Generic şablon — commit edilir |
 | `deploy/networking/cloudflared/README.md` | Evet | Bu rehber |
-| `brain/cloudflared/` (repo clone kökü) | **Hayır** | Oluşturmayın — `.gitignore` ile engellenir |
-| `/opt/brain/cloudflared/config.yml` | Hayır | Cihazda gerçek tunnel config |
-| `/opt/brain/cloudflared/credentials.json` | Hayır | `chmod 600`, asla git'e girmesin |
+| `babilus/cloudflared/` (repo clone kökü) | **Hayır** | Oluşturmayın — `.gitignore` ile engellenir |
+| `/opt/babilus/cloudflared/config.yml` | Hayır | Cihazda gerçek tunnel config |
+| `/opt/babilus/cloudflared/credentials.json` | Hayır | `chmod 600`, asla git'e girmesin |
 
-Tunnel config **yalnızca** deploy hedefinde (`BRAIN_ROOT`, varsayılan `/opt/brain`) yaşar.
+Tunnel config **yalnızca** deploy hedefinde (`BABILUS_ROOT`, varsayılan `/opt/babilus`) yaşar.
 Kaynak kod clone'unda `cloudflared/` klasörü tutulmaz.
 
 Kurulum: `deploy/install/bootstrap.sh` veya `deploy/networking/setup-cloudflared.sh` şablonu cihaza kopyalar.
@@ -64,14 +64,14 @@ sudo ./deploy/networking/setup-cloudflared.sh
 
 ```bash
 cloudflared tunnel login
-cloudflared tunnel create brain
+cloudflared tunnel create babilus
 # Tunnel ID ve credentials.json yolunu not al
 ```
 
 ### 2. DNS route
 
 ```bash
-cloudflared tunnel route dns brain babilus-api.example.com
+cloudflared tunnel route dns babilus babilus-api.example.com
 ```
 
 ### 3. Config
@@ -79,16 +79,16 @@ cloudflared tunnel route dns brain babilus-api.example.com
 Şablon repoda: `deploy/networking/cloudflared/config.yml.example`. Cihaza kopyala ve düzenle:
 
 ```bash
-sudo cp deploy/networking/cloudflared/config.yml.example /opt/brain/cloudflared/config.yml
-sudo chmod 600 /opt/brain/cloudflared/config.yml
+sudo cp deploy/networking/cloudflared/config.yml.example /opt/babilus/cloudflared/config.yml
+sudo chmod 600 /opt/babilus/cloudflared/config.yml
 # <TUNNEL_ID> ve hostname değerlerini güncelle
 ```
 
-`/opt/brain/cloudflared/config.yml`:
+`/opt/babilus/cloudflared/config.yml`:
 
 ```yaml
 tunnel: <TUNNEL_UUID>
-credentials-file: /opt/brain/cloudflared/credentials.json
+credentials-file: /opt/babilus/cloudflared/credentials.json
 
 ingress:
   # /metrics ve FastAPI docs asla public olmasın (bkz. Exposure model)
@@ -162,7 +162,7 @@ ingress:
 
 ```bash
 sudo journalctl -u cloudflared -f
-cloudflared tunnel info brain
+cloudflared tunnel info babilus
 ```
 
 | Sorun | Çözüm |

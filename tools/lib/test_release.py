@@ -64,13 +64,14 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaises(deploy.ReleaseError):
             deploy.release(self.root, self._manifest("b" * 40))
 
-    def test_private_generation_is_read_only_for_upgrades(self) -> None:
-        old = self.manifest.read_text().replace("babilus-", "brain-")
-        deploy.parse_manifest(old, previous=True)
-        with self.assertRaises(deploy.ReleaseError):
-            deploy.parse_manifest(old)
-        with self.assertRaises(deploy.ReleaseError):
-            deploy.parse_manifest(old.replace("brain-", "babilus-", 1), previous=True)
+    def test_unrecognized_registry_rejected_also_for_rollback(self) -> None:
+        raw = self.manifest.read_text()
+        for count in (1, -1):
+            other = raw.replace("babilus-", "unknown-", count)
+            self.assertNotEqual(raw, other)
+            for previous in (False, True):
+                with self.assertRaises(deploy.ReleaseError):
+                    deploy.parse_manifest(other, previous=previous)
 
     def test_rollback_changes_only_the_selected_role(self) -> None:
         previous = self._manifest("b" * 40)
@@ -274,7 +275,7 @@ class ReleaseTests(unittest.TestCase):
             [cmd[-2:] for cmd in commands if "--ready" in cmd],
             [["consumer", "--ready"], ["gateway", "--ready"]],
         )
-        self.assertEqual(commands[-1][-2:], ["/usr/local/bin/brain-gateway", "--probe"])
+        self.assertEqual(commands[-1][-2:], ["/usr/local/bin/babilus-gateway", "--probe"])
         self.assertEqual(verify, [commands[0], *commands[6:]])
         for cmd in commands:
             self.assertNotIn("python", cmd)

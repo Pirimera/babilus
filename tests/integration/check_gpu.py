@@ -22,11 +22,11 @@ from tests.parity.environment import MODEL, gateways
 
 KEY = "gpu_mutex:device:"
 OTHER = b"C:" + b"f" * 32
-LOCK = "SELECT pg_try_advisory_lock(hashtext('brain.gpu'), $1::int)"
-UNLOCK = "SELECT pg_advisory_unlock(hashtext('brain.gpu'), $1::int)"
+LOCK = "SELECT pg_try_advisory_lock(hashtext('babilus.gpu'), $1::int)"
+UNLOCK = "SELECT pg_advisory_unlock(hashtext('babilus.gpu'), $1::int)"
 HOLDER = """
     SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND granted
-    AND classid = hashtext('brain.gpu')::oid AND objid = $1::oid AND objsubid = 2
+    AND classid = hashtext('babilus.gpu')::oid AND objid = $1::oid AND objsubid = 2
 """
 
 
@@ -253,12 +253,12 @@ async def verify(service, worker, keys):
         assert owner[2:] not in metrics.content
         for group in ("A", "B"):
             assert (
-                f'brain_gpu_mutex_wait_ms_count{{component="gateway",group="{group}",status="acquired"}}'
+                f'babilus_gpu_mutex_wait_ms_count{{component="gateway",group="{group}",status="acquired"}}'
                 in metrics.text
             )
         for event, count in (("lost", 1), ("fence_lost", 1 + worker.direct)):
             assert (
-                f'brain_gpu_lease_events_total{{component="gateway",event="{event}"}} {count}'
+                f'babilus_gpu_lease_events_total{{component="gateway",event="{event}"}} {count}'
                 in metrics.text
             )
 

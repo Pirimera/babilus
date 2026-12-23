@@ -89,8 +89,8 @@ def main() -> None:
                 "services"
             ]
             for role, binary in [
-                ("gateway", "brain-gateway"),
-                ("job-consumer", "brain-consumer"),
+                ("gateway", "babilus-gateway"),
+                ("job-consumer", "babilus-consumer"),
             ]:
                 service = services[role]
                 if service["entrypoint"] != [f"/usr/local/bin/{binary}"] or service.get(
@@ -103,7 +103,7 @@ def main() -> None:
                 settings.update(
                     DATABASE_URL=f"postgresql://pilot@/postgres?host={root}/db",
                     VALKEY_URL=f"unix://{root}/db/redis.sock",
-                    BRAIN_CONFIG_DIR=str(ROOT / "config"),
+                    BABILUS_CONFIG_DIR=str(ROOT / "config"),
                 )
                 target = Path(
                     os.environ.get("CARGO_TARGET_DIR", ROOT / "target")

@@ -68,8 +68,8 @@ async def patch_policy(db, tenant, **patch):
 
 async def cache_snapshot(redis):
     entries = {}
-    async for key in redis.scan_iter(match="brain:result:v2:*"):
-        assert len(key) == len("brain:result:v2:") + 64
+    async for key in redis.scan_iter(match="babilus:result:v2:*"):
+        assert len(key) == len("babilus:result:v2:") + 64
         assert 0 < await redis.ttl(key) <= 604800
         entries[key.decode()] = json.loads(await redis.get(key))
     return entries

@@ -70,7 +70,7 @@ def render(demo):
     details code{{display:block;margin-top:6px}}.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:12px}}
     table{{border-collapse:collapse;width:100%;font-size:14px;margin:18px 0}}th,td{{padding:8px 2px;text-align:left;border-bottom:1px solid #ddd}}
     li{{margin:8px 0}}strong{{background:#e0f7db;padding:4px 9px;border-radius:6px}}footer{{padding-bottom:36px}}
-    </style></head><body><header><nav><b>BRAIN / SİMÜLASYON</b><a href="#catalog">Katalog</a>
+    </style></head><body><header><nav><b>BABILUS / SİMÜLASYON</b><a href="#catalog">Katalog</a>
     <a href="#run">Deneme</a><a href="#compare">Karşılaştırma</a></nav></header><main>
     <h1>Kaynak değişince karar nasıl değişir?</h1><p>Yapay veriler ve sabit yanıtlar · Gerçek model ölçümü yok</p>
     <section id="catalog"><h2>01 / Yetenek kataloğu</h2><p>Kaynak örneklerini görmek için bir görev seçin.</p>

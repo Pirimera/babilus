@@ -15,11 +15,11 @@ MODEL_ID="${2:?registry model id required}"
 SCRIPT_DIR="$(cd "$(dirname "$(realpath "$0")")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
-if [[ -z "${BRAIN_DATA:-}" ]]; then
-  if [[ -w /opt/brain ]] 2>/dev/null; then
-    BRAIN_DATA="/opt/brain/data/models"
+if [[ -z "${BABILUS_DATA:-}" ]]; then
+  if [[ -w /opt/babilus ]] 2>/dev/null; then
+    BABILUS_DATA="/opt/babilus/data/models"
   else
-    BRAIN_DATA="${REPO_ROOT}/data/models"
+    BABILUS_DATA="${REPO_ROOT}/data/models"
   fi
 fi
 
@@ -29,5 +29,5 @@ exec python3 "${REPO_ROOT}/tools/lib/model_install_plan.py" install \
   "${MODEL_TYPE}" \
   "${MODEL_ID}" \
   "${REPO_ROOT}" \
-  "${BRAIN_DATA}" \
+  "${BABILUS_DATA}" \
   "${OLLAMA_CONTAINER}"

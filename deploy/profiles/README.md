@@ -4,7 +4,7 @@ Use the [release launcher](../../tools/release/production-stack-up.sh) to previe
 
 ## Checkout demo
 
-[demo.json](demo.json) is reserved for the [offline walkthrough](../../examples/quickstart/README.md#çevrimdışı-demo). It selects the host Linux AMD64 or ARM64 architecture, the GPU-free `dev-local` device, loopback access and offline operation. The resolver checks the profile fields and the device catalog. Only `tools/dev/demo.py` accepts this combination. The installation schema and release launcher reject it, and device bundles omit it. Never set `DEVICE_PROFILE` or `BRAIN_DEPLOYMENT_PROFILE` to `demo` on a service.
+[demo.json](demo.json) is reserved for the [offline walkthrough](../../examples/quickstart/README.md#çevrimdışı-demo). It selects the host Linux AMD64 or ARM64 architecture, the GPU-free `dev-local` device, loopback access and offline operation. The resolver checks the profile fields and the device catalog. Only `tools/dev/demo.py` accepts this combination. The installation schema and release launcher reject it, and device bundles omit it. Never set `DEVICE_PROFILE` or `BABILUS_DEPLOYMENT_PROFILE` to `demo` on a service.
 
 ## Support today
 

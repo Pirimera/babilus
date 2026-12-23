@@ -28,9 +28,9 @@ services:
     image: ${POSTGRES_IMAGE:?POSTGRES_IMAGE required}
     restart: unless-stopped
     environment:
-      POSTGRES_USER: brain
+      POSTGRES_USER: babilus
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
-      POSTGRES_DB: brain
+      POSTGRES_DB: babilus
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ../../database/schema/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
@@ -41,7 +41,7 @@ services:
 
   gateway:
     image: ${GATEWAY_IMAGE:?GATEWAY_IMAGE required}
-    entrypoint: ["/usr/local/bin/brain-gateway"]
+    entrypoint: ["/usr/local/bin/babilus-gateway"]
     command: []
     read_only: true
     cap_drop: [ALL]
@@ -60,27 +60,27 @@ services:
       - ../../config:/app/config
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
-      - ${BRAIN_HOST_MOUNT:-/opt/brain}:/host/root/opt/brain:ro
+      - ${BABILUS_HOST_MOUNT:-/opt/babilus}:/host/root/opt/babilus:ro
     environment:
       <<: *text-engines
-      BRAIN_RUNTIME: service
+      BABILUS_RUNTIME: service
       DEVICE_PROFILE: ${DEVICE_PROFILE:?DEVICE_PROFILE required}
-      BRAIN_BIND_HOST: "0.0.0.0"
-      BRAIN_BIND_PORT: "3080"
+      BABILUS_BIND_HOST: "0.0.0.0"
+      BABILUS_BIND_PORT: "3080"
       # Closed unless CONSOLE_ORIGIN is set. Never publish this port on the host.
       CONSOLE_BIND_HOST: "0.0.0.0"
       CONSOLE_BIND_PORT: "3082"
       VALKEY_URL: redis://valkey:6379/0
-      DATABASE_URL: postgresql://brain:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}@postgres:5432/brain
-      BRAIN_CONFIG_DIR: /app/config
-      BRAIN_DEPLOYMENT_PROFILE: ${BRAIN_DEPLOYMENT_PROFILE:-}
+      DATABASE_URL: postgresql://babilus:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}@postgres:5432/babilus
+      BABILUS_CONFIG_DIR: /app/config
+      BABILUS_DEPLOYMENT_PROFILE: ${BABILUS_DEPLOYMENT_PROFILE:-}
       PLATFORM_ADMIN_KEY: ${PLATFORM_ADMIN_KEY:?PLATFORM_ADMIN_KEY required}
       LLM_MOCK: "${LLM_MOCK:-false}"
       VLM_MOCK: "${VLM_MOCK:-false}"
       OPS_REQUIRE_TAILSCALE: ${OPS_REQUIRE_TAILSCALE:-false}
       HOST_PROC_PATH: /host/proc
       HOST_ROOT_PATH: /host/root
-      HOST_DISK_PATHS: ${HOST_DISK_PATHS:-/host/root/opt/brain,/host/root/opt/brain/data}
+      HOST_DISK_PATHS: ${HOST_DISK_PATHS:-/host/root/opt/babilus,/host/root/opt/babilus/data}
       HOST_GPU_METRICS: ${HOST_GPU_METRICS:-true}
       DOCKER_LOGS_ENABLED: "false"
       DOCKER_COMPOSE_PROJECT: ${DOCKER_COMPOSE_PROJECT:-}
@@ -92,12 +92,12 @@ services:
     networks: [internal]
     healthcheck:
       <<: *healthcheck-defaults
-      test: ["CMD", "/usr/local/bin/brain-health", "gateway"]
+      test: ["CMD", "/usr/local/bin/babilus-health", "gateway"]
 
   job-consumer:
     stop_grace_period: 155s
     image: ${JOB_CONSUMER_IMAGE:?JOB_CONSUMER_IMAGE required}
-    entrypoint: ["/usr/local/bin/brain-consumer"]
+    entrypoint: ["/usr/local/bin/babilus-consumer"]
     command: []
     read_only: true
     cap_drop: [ALL]
@@ -111,13 +111,13 @@ services:
       - ../../config:/app/config:ro
     environment:
       <<: *text-engines
-      BRAIN_RUNTIME: service
+      BABILUS_RUNTIME: service
       DEVICE_PROFILE: ${DEVICE_PROFILE:?DEVICE_PROFILE required}
       JOB_METRICS_PORT: "${JOB_METRICS_PORT:-3081}"
       VALKEY_URL: redis://valkey:6379/0
-      DATABASE_URL: postgresql://brain:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}@postgres:5432/brain
-      BRAIN_CONFIG_DIR: /app/config
-      BRAIN_DEPLOYMENT_PROFILE: ${BRAIN_DEPLOYMENT_PROFILE:-}
+      DATABASE_URL: postgresql://babilus:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}@postgres:5432/babilus
+      BABILUS_CONFIG_DIR: /app/config
+      BABILUS_DEPLOYMENT_PROFILE: ${BABILUS_DEPLOYMENT_PROFILE:-}
       PLATFORM_ADMIN_KEY: ${PLATFORM_ADMIN_KEY:?PLATFORM_ADMIN_KEY required}
       LLM_MOCK: "${LLM_MOCK:-false}"
       VLM_MOCK: "${VLM_MOCK:-false}"
@@ -133,7 +133,7 @@ services:
     networks: [internal]
     healthcheck:
       <<: *healthcheck-defaults
-      test: ["CMD", "/usr/local/bin/brain-health", "consumer"]
+      test: ["CMD", "/usr/local/bin/babilus-health", "consumer"]
 
 networks:
   internal:

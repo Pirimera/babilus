@@ -37,7 +37,7 @@ async def run_cases(address, tokens, *filters):
         "--locked",
         "--offline",
         "-p",
-        "brain-runtime",
+        "babilus-runtime",
         "--test",
         "admission",
         "--",
@@ -113,7 +113,7 @@ async def exercise(service, keys):
         "SELECT tenant_id,request_count,cloud_tokens FROM usage_daily ORDER BY tenant_id"
     )
     assert [tuple(row) for row in usage] == [("fallback", None, 0), ("limited", 1, 0)]
-    for pattern in ("queue:jobs:*", "brain:result:*", "*callback*"):
+    for pattern in ("queue:jobs:*", "babilus:result:*", "*callback*"):
         assert not await redis.keys(pattern), pattern
 
 

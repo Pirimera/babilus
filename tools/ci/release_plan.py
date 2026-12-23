@@ -35,9 +35,9 @@ def affected(paths: list[str]) -> set[str]:
             (
                 "apps/gateway/",
                 "apps/job-consumer/",
-                "packages/brain-runtime/",
-                "packages/brain-jobs/",
-                "packages/brain-core/",
+                "packages/babilus-runtime/",
+                "packages/babilus-jobs/",
+                "packages/babilus-core/",
                 "database/",
                 "contracts/",
             )
@@ -56,7 +56,7 @@ def affected(paths: list[str]) -> set[str]:
         elif (
             path.startswith(
                 (
-                    "packages/brain-shared/",
+                    "packages/babilus-shared/",
                     "tools/lib/python-runtime.sh",
                     "tools/dev/sync-python.py",
                 )

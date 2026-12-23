@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# First-time device setup for /opt/brain (fresh install)
-TARGET="${BRAIN_ROOT:-/opt/brain}"
+# First-time device setup for /opt/babilus (fresh install)
+TARGET="${BABILUS_ROOT:-/opt/babilus}"
 SCRIPT_DIR="$(cd "$(dirname "$(realpath "$0")")" && pwd)"
 # shellcheck source=../../tools/lib/common.sh
 source "${SCRIPT_DIR}/../../tools/lib/common.sh"
 # shellcheck source=../../tools/lib/install-runtime-bundle.sh
 source "${SCRIPT_DIR}/../../tools/lib/install-runtime-bundle.sh"
-REPO_ROOT="$(brain_repo_root "${BASH_SOURCE[0]}")"
+REPO_ROOT="$(babilus_repo_root "${BASH_SOURCE[0]}")"
 
 RELEASE_FILE="${1:-$REPO_ROOT/release.env}"
 if [[ -e "$TARGET/current/portable.json" || -e "$TARGET/portable.json" ]]; then
@@ -39,7 +39,7 @@ if [[ ! -e "$TARGET/.env" ]]; then
   python3 "$REPO_ROOT/deploy/install/init-job-keys.py" "$TARGET"
 fi
 
-brain_install_release "$TARGET" "$REPO_ROOT" "$RELEASE_FILE"
+babilus_install_release "$TARGET" "$REPO_ROOT" "$RELEASE_FILE"
 
 echo ""
 echo "==> Bootstrap complete"

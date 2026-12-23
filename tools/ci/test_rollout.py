@@ -213,13 +213,13 @@ class RolloutTests(PortableFixture):
             env.writelines(f"{k}={v}\n" for k, v in settings.items())
         self.configure("cpu-remote")
         with (
-            patch("brain_shared.remote.Remote.probe", side_effect=OSError),
+            patch("babilus_shared.remote.Remote.probe", side_effect=OSError),
             self.assertRaisesRegex(deployment.ReleaseError, "TLS or model"),
         ):
             self.perform("activate")
         self.assertFalse(self.commands)
         self.assertFalse(self.journal.exists())
-        with patch("brain_shared.remote.Remote.probe") as probe:
+        with patch("babilus_shared.remote.Remote.probe") as probe:
             self.perform("activate")
             self.perform("rollback")
             self.assertEqual(probe.call_count, 2)

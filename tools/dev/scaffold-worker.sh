@@ -23,10 +23,10 @@ mkdir -p "$WORKER_DIR/src"
 
 cat > "$WORKER_DIR/pyproject.toml" <<EOF
 [project]
-name = "brain-${NAME}"
+name = "babilus-${NAME}"
 version = "0.1.0"
 requires-python = ">=3.11"
-dependencies = ["brain-shared[web]==0.1.0", "fastapi>=0.118.0", "uvicorn[standard]>=0.32.0"]
+dependencies = ["babilus-shared[web]==0.1.0", "fastapi>=0.118.0", "uvicorn[standard]>=0.32.0"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.3.0", "ruff>=0.8.0"]
@@ -47,7 +47,7 @@ cat > "$WORKER_DIR/src/main.py" <<EOF
 
 from __future__ import annotations
 
-from brain_shared import app_factory, responses
+from babilus_shared import app_factory, responses
 
 SERVICE = "${SERVICE_NAME}"
 app, MOCK = app_factory.create_worker_app(service=SERVICE, mock_env="${MOCK_ENV}")

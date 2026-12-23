@@ -10,8 +10,8 @@ import cv2
 import httpx
 import numpy as np
 import pytest
-from brain_shared import image_inference, media
-from brain_shared.app_factory import create_worker_app
+from babilus_shared import image_inference, media
+from babilus_shared.app_factory import create_worker_app
 from fastapi.testclient import TestClient
 from src import detect, main, models
 from src.detect import detect_faces

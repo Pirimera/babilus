@@ -12,7 +12,7 @@ Use this procedure for a **new Linux installation** or an upgrade of a site crea
 
 Use Bash, Linux core utilities, OpenSSH with `ssh-keygen -Y`, Python 3.11+ with PyYAML available in isolated mode, and Docker CLI with Compose. Use a local filesystem supporting symlinks, locking and atomic rename. Run as the site owner in a private directory. Keep that parent directory writable by the owner alone. Preparing a site requires no Git checkout, package manager or training environment. A running local Docker daemon is required for offline image checks.
 
-Download `babilus.pyz`, `babilus.pyz.sha256` and `babilus.pyz.sig` from the approved [versioned release](https://github.com/Pirimera/babilus/releases) into a private directory, or obtain them from a trusted offline signer. Keep the previous signed artifact for recovery. Provision the [trusted launcher](../../deploy/install/babilusctl.py), expected commit and trusted public key independently of the downloaded release. Use a dedicated OpenSSH allowed signers file with one line per approved signing key, for example `brain-release namespaces="brain-release-v1" ssh-ed25519 <approved-public-key>`. Protect it and the launcher from writes by the artifact publisher.
+Download `babilus.pyz`, `babilus.pyz.sha256` and `babilus.pyz.sig` from the approved [versioned release](https://github.com/Pirimera/babilus/releases) into a private directory, or obtain them from a trusted offline signer. Keep the previous signed artifact for recovery. Provision the [trusted launcher](../../deploy/install/babilusctl.py), expected commit and trusted public key independently of the downloaded release. Use a dedicated OpenSSH allowed signers file with one line per approved signing key, for example `babilus-release namespaces="babilus-release-v1" ssh-ed25519 <approved-public-key>`. Protect it and the launcher from writes by the artifact publisher.
 
 Set `CTL` to the trusted launcher's absolute path, `SIGNERS` to the trusted file and `REVISION` to the approved 40-character commit. From the artifact directory run the following commands.
 
@@ -79,6 +79,8 @@ Sync tenant policy through the authenticated admin API before admitting traffic.
 
 ## Upgrade a portable site
 
+A site installed before the namespace change cannot use this path. Follow [the transition guide](namespace.md#move-a-portable-site).
+
 **D04 transition.** Direct archive execution is retired. `upgrade` is now an alias for `stage` and leaves `current` untouched. For a site prepared with the original format, retain and authenticate the exact original archive from its trusted release record. Obtain a detached signature on that archive through the release authority before using it as the previous version. Never sign files copied out of a running site.
 
 Repeat the verification above from the new artifact directory. Set `SITE` to the installation directory, `PREVIOUS` to the previous archive's absolute path and `FROM_REVISION` to its approved full commit. Keep both signatures next to their corresponding archives. Each cutover command verifies both signatures and compares both installed directories to the signed files.
@@ -136,11 +138,11 @@ python3 -I tools/release/build_bundle.py "$(git rev-parse HEAD)" release.env dis
 
 The builder reads an explicit list of committed files from Git. Local settings, tenant files, training code and virtual environments stay out. A local build does not establish scan results or grant release approval.
 
-Release prepares `portable-<commit>` as an unsigned candidate. Native smoke tests use a throwaway signer. For release signing, administrators can configure the protected `portable-signing` environment with a dedicated noninteractive OpenSSH private key in `BRAIN_RELEASE_SIGNING_KEY` and its public line in `BRAIN_RELEASE_PUBLIC_KEY`. Restrict it to reviewed main releases and authorized version tags and require approval. Set the repository variable `BRAIN_SIGN_PORTABLE=true` to enable the signing job after both native runners succeed. The job downloads only the tested artifact and publishes a separate signed artifact. Never place keys in the repository.
+Release prepares `portable-<commit>` as an unsigned candidate. Native smoke tests use a throwaway signer. For release signing, administrators can configure the protected `portable-signing` environment with a dedicated noninteractive OpenSSH private key in `BABILUS_RELEASE_SIGNING_KEY` and its public line in `BABILUS_RELEASE_PUBLIC_KEY`. Restrict it to reviewed main releases and authorized version tags and require approval. Set the repository variable `BABILUS_SIGN_PORTABLE=true` to enable the signing job after both native runners succeed. The job downloads only the tested artifact and publishes a separate signed artifact. Never place keys in the repository.
 
 Alternatively, an authorized offline signer may sign the verified candidate from a successful release after checking its revision and provenance. Keep the signing key outside the artifact directory.
 
 ```bash
-ssh-keygen -Y sign -f "$SIGNING_KEY_PATH" -n brain-release-v1 babilus.pyz
-ssh-keygen -Y verify -f "$SIGNERS" -I brain-release -n brain-release-v1 -s babilus.pyz.sig < babilus.pyz
+ssh-keygen -Y sign -f "$SIGNING_KEY_PATH" -n babilus-release-v1 babilus.pyz
+ssh-keygen -Y verify -f "$SIGNERS" -I babilus-release -n babilus-release-v1 -s babilus.pyz.sig < babilus.pyz
 ```

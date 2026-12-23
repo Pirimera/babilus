@@ -8,15 +8,15 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from brain_shared.config_loader import load_config_yaml
-from brain_shared.models_bundle import load_models_bundle
-from brain_shared.prompt_loader import (
+from babilus_shared.config_loader import load_config_yaml
+from babilus_shared.models_bundle import load_models_bundle
+from babilus_shared.prompt_loader import (
     PromptCatalogMigrationRequired,
     prompt_catalog_path,
 )
 
 CONFIG_DIR = Path(
-    os.getenv("BRAIN_CONFIG_DIR", Path(__file__).resolve().parents[2] / "config")
+    os.getenv("BABILUS_CONFIG_DIR", Path(__file__).resolve().parents[2] / "config")
 )
 
 TEXT_TASKS = frozenset(

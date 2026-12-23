@@ -20,7 +20,7 @@ Cihaz        ──► Egress 443 whitelist      ──────────�
 | 1 | OS + Docker + GPU | FRESH-INSTALL Faz 1–2 |
 | 2 | IT egress onayı | FRESH-INSTALL Faz 3, IT-REQUEST |
 | 3 | Tailscale (admin) | FRESH-INSTALL Faz 4 |
-| 4 | /opt/brain bootstrap | FRESH-INSTALL Faz 5 |
+| 4 | /opt/babilus bootstrap | FRESH-INSTALL Faz 5 |
 | 5 | Platform deploy | FRESH-INSTALL Faz 6 |
 | 6 | Cloudflare Tunnel | FRESH-INSTALL Faz 7 |
 | 6b | Cloudflared ingress `/metrics` ve FastAPI docs path'lerini bloklar | `deploy/networking/cloudflared/config.yml.example` |

@@ -24,7 +24,7 @@ ARG PORT
 ARG SERVICE_NAME
 
 WORKDIR /app
-COPY LICENSE NOTICE /usr/share/doc/brain/
+COPY LICENSE NOTICE /usr/share/doc/babilus/
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=type=bind,target=/source \
     --mount=type=cache,target=/root/.cache/uv \

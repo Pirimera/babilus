@@ -49,7 +49,7 @@ TRAINING_DRY_RUN=true apps/training/.venv/bin/python tools/models/run-training-p
 echo ""
 echo "F2 closure checks complete."
 echo "Manual consumer checks:"
-echo "  - Editor: Babilus rewrite → feedback in /settings/platform/brain/feedback"
+echo "  - Editor: Babilus rewrite → feedback in the client settings"
 echo "  - Voices: create/delete profile"
 echo "  - Overview: Recent Activity shows server audit"
 echo "  - Ops console: http://127.0.0.1:3090 (Queue, Audit, Models tabs)"

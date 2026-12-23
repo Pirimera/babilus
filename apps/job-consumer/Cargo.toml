@@ -1,10 +1,10 @@
 [package]
-name = "brain-consumer"
+name = "babilus-consumer"
 version = "0.1.0"
 edition = "2024"
 license.workspace = true
 publish = false
 
 [dependencies]
-brain-runtime = { path = "../../packages/brain-runtime" }
+babilus-runtime = { path = "../../packages/babilus-runtime" }
 tokio.workspace = true

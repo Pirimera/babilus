@@ -10,7 +10,7 @@ The extra process also weakens GPU admission. When a caller of the buffered `/in
 
 ## Decision
 
-Move the Ollama and vLLM text adapters into `brain-runtime`. The gateway and consumer call the engines over the internal network. Retire the `llm-service` image after one release in which both transports are available.
+Move the Ollama and vLLM text adapters into `babilus-runtime`. The gateway and consumer call the engines over the internal network. Retire the `llm-service` image after one release in which both transports are available.
 
 Engines, model files and model libraries stay in their own containers. Vision, OCR, face, speech, media and training stay in Python under 0002.
 

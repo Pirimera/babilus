@@ -7,7 +7,7 @@ Start with the [repository map](README.md) and [project boundaries](AGENTS.md). 
 | Change | First stop | Verification |
 | --- | --- | --- |
 | HTTP behavior | [API workflow](.agents/skills/add-api-endpoint/SKILL.md) | Contract and integration tests for both database setup paths, including denials |
-| Routing and policy | [Rust runtime](packages/brain-runtime/src/) | [Parity checks](tests/README.md) against disposable stores |
+| Routing and policy | [Rust runtime](packages/babilus-runtime/src/) | [Parity checks](tests/README.md) against disposable stores |
 | Inference | [Worker catalog](workers/worker-images.yaml) and [worker workflow](.agents/skills/add-worker/SKILL.md) | Locked environment, wheel and [clean image tests](tools/README.md#clean-image-tests) |
 | A task package | [Package guide](docs/capabilities/PACK.md) | [Offline example validation](examples/quickstart/README.md) and domain review |
 | Release packaging | [Deployment profiles](deploy/profiles/README.md) and [bundle inventory](deploy/releases/runtime-bundle.txt) | Both CPU architectures and a rollback check |

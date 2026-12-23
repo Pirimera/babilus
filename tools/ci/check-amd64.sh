@@ -41,7 +41,7 @@ export CC_x86_64_unknown_linux_gnu="${CC_x86_64_unknown_linux_gnu:-x86_64-linux-
 export AR_x86_64_unknown_linux_gnu="${AR_x86_64_unknown_linux_gnu:-x86_64-linux-gnu-ar}"
 export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="${CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER:-$CC_x86_64_unknown_linux_gnu}"
 
-tmp="$(mktemp -d /tmp/brain-qemu.XXXXXXXX)"
+tmp="$(mktemp -d /tmp/babilus-qemu.XXXXXXXX)"
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir "$tmp/release"
 runner="$tmp/runner"
@@ -62,7 +62,7 @@ export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$runner"
 
 # The pilot deliberately clears its child environment. Use absolute launchers
 # so each process retains only the expected argv and its synthetic credentials.
-for binary in brain-gateway brain-consumer brain-health; do
+for binary in babilus-gateway babilus-consumer babilus-health; do
     exe="$CARGO_TARGET_DIR/$target/release/$binary"
     if ! LC_ALL=C readelf -h "$exe" | grep -Eq 'Machine:.*Advanced Micro Devices X86-64'; then
         echo "Unexpected architecture for $binary" >&2

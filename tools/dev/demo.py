@@ -97,14 +97,14 @@ class Fixture:
         return {"status": "completed", "output": ANSWERS[task]}
 
     async def receive(self, request: Request) -> dict[str, bool]:
-        stamp = request.headers.get("X-Brain-Timestamp", "")
+        stamp = request.headers.get("X-Babilus-Timestamp", "")
         body = await request.body()
         expected = hmac.digest(
             self.secret.encode(), stamp.encode() + b"." + body, "sha256"
         ).hex()
         if (
             not hmac.compare_digest(
-                request.headers.get("X-Brain-Signature", ""), expected
+                request.headers.get("X-Babilus-Signature", ""), expected
             )
             or abs(time.time() - int(stamp)) > 60
         ):
@@ -319,7 +319,7 @@ def demo() -> dict[str, Any]:
     from tools.lib.deployment import read_demo_profile
     from tools.lib.isolated import environment, snapshot
 
-    with TemporaryDirectory(dir="/tmp", prefix="brain-demo-") as temp:
+    with TemporaryDirectory(dir="/tmp", prefix="babilus-demo-") as temp:
         root = Path(temp)
         snapshot(root)
         profile = read_demo_profile(ROOT, catalog_root=root)
@@ -333,7 +333,7 @@ def demo() -> dict[str, Any]:
         from tests.parity.environment import EXE
 
         require(
-            EXE.is_file() and EXE.with_name("brain-consumer").is_file(),
+            EXE.is_file() and EXE.with_name("babilus-consumer").is_file(),
             "cargo build --locked --release --workspace",
         )
         return asyncio.run(run(profile.device)) | {"platform": profile.platform}
@@ -363,7 +363,7 @@ def main() -> int:
     if args.json:
         print(json.dumps(report, ensure_ascii=False))
     else:
-        print("BRAIN DEMO • SİMÜLASYON • Yapay veri ve sabit model yanıtları")
+        print("BABILUS DEMO • SİMÜLASYON • Yapay veri ve sabit model yanıtları")
         for item in report["sources"]:
             print(f"  {item['ref']}  {item['text']}")
         print(

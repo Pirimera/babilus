@@ -68,7 +68,7 @@ def series() -> dict[str, dict[frozenset[str], str]]:
     def add(name: str, key: str, **labels: str) -> None:
         labels["component"] = "gateway"
         fields = frozenset(f'{k}="{v}"' for k, v in labels.items())
-        allowed.setdefault("brain_" + name, {})[fields] = key
+        allowed.setdefault("babilus_" + name, {})[fields] = key
 
     add("process_info", "gateway")
     for mode in MODES:
@@ -159,7 +159,7 @@ def capture(
             continue
         raw, _, number = rest.partition("} ")
         labels = raw.split(",")
-        if name.startswith("brain_gateway_"):
+        if name.startswith("babilus_gateway_"):
             if 'operation="chatCompletions"' not in labels:
                 continue
             if name.endswith("_bucket") and 'status="2xx"' not in labels:

@@ -38,7 +38,7 @@ class ScopeTests(unittest.TestCase):
                 plan(["capabilities/legal/clauses/prompts/tr.md"], mode)["gateway"]
             )
             self.assertTrue(
-                plan(["packages/brain-runtime/THIRD_PARTY.md"], mode)["gateway"]
+                plan(["packages/babilus-runtime/THIRD_PARTY.md"], mode)["gateway"]
             )
 
     def test_ci_tests_only_run_lint(self) -> None:
@@ -92,7 +92,7 @@ class ScopeTests(unittest.TestCase):
             self.assertTrue(pr["gateway"])
             self.assertFalse(pr["builds"])
             self.assertTrue(pr["rust_images"])
-        rust = plan(["packages/brain-runtime/src/lib.rs"], "pr")
+        rust = plan(["packages/babilus-runtime/src/lib.rs"], "pr")
         self.assertTrue(rust["gateway"] and rust["rust_images"])
         self.assertFalse(rust["builds"])
         for store in ("postgres", "valkey"):

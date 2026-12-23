@@ -4,7 +4,7 @@ Babilus is a multi-tenant AI control plane. Help teams evaluate a model on their
 
 ## Current system and direction
 
-- The [Rust gateway](apps/gateway/README.md) and [consumer](apps/job-consumer/) share [brain-runtime](packages/brain-runtime/). All new manifests require both Rust images. Check the installed manifest before describing a site. See the [upgrade guide](docs/deployment/README.md#rust-control-plane) for legacy installations.
+- The [Rust gateway](apps/gateway/README.md) and [consumer](apps/job-consumer/) share [babilus-runtime](packages/babilus-runtime/). All new manifests require both Rust images. Check the installed manifest before describing a site. See the [upgrade guide](docs/deployment/README.md#rust-control-plane) for legacy installations.
 - [Workers](workers/) and [training](apps/training/) stay in Python. Training prepares datasets. Keep disabled operations disabled unless their implementation and acceptance criteria are part of the task.
 - The checkout launcher defaults to the NVIDIA and Ollama stack. Both [CPU profiles](deploy/profiles/README.md) require `--profile` and `DEVICE_PROFILE=vps-cpu` in a checkout. Keep `cpu-remote` bound to the operator's [single TLS endpoint](docs/deployment/README.md#cpu-remote) with explicit tenant grants and no fallback. [Portable sites](docs/deployment/portable.md) use their saved profile and project name. Keep CPU admission, routing, queueing and health checks independent of local engines. Preserve GPU-free development and Linux AMD64/ARM64 support.
 - Consult [technical decisions](docs/decisions/technology-stack.md), the [roadmap](docs/roadmap/README.md) and [deployment guide](docs/deployment/README.md) for planned work. Verify shipped behavior against the contract, implementation and tests. Preserve Apache-2.0 attribution and keep site operations outside the public repository.
@@ -28,11 +28,11 @@ For public routes, auth or job contracts, follow [add-api-endpoint](.agents/skil
 
 ### Python services
 
-Use [local-dev](.agents/skills/local-dev/SKILL.md) for isolated service environments, mocks and local builds. For worker registration, inference and packaging follow [add-worker](.agents/skills/add-worker/SKILL.md). Test changes to `packages/brain-shared/` through a consuming service with `python3 tools/dev/sync-python.py SERVICE --check-wheel`, replacing `SERVICE` with its project path.
+Use [local-dev](.agents/skills/local-dev/SKILL.md) for isolated service environments, mocks and local builds. For worker registration, inference and packaging follow [add-worker](.agents/skills/add-worker/SKILL.md). Test changes to `packages/babilus-shared/` through a consuming service with `python3 tools/dev/sync-python.py SERVICE --check-wheel`, replacing `SERVICE` with its project path.
 
 ### Configuration
 
-Follow [config ownership](config/README.md) for `BRAIN_CONFIG_DIR`, providers, split model files, profiles, prompts and writable catalogs. Test both allowed and denied routing. Check cross-references and preserve revision checks on admin writes.
+Follow [config ownership](config/README.md) for `BABILUS_CONFIG_DIR`, providers, split model files, profiles, prompts and writable catalogs. Test both allowed and denied routing. Check cross-references and preserve revision checks on admin writes.
 
 ### Rust control plane
 

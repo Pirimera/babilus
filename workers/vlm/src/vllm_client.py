@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 
-from brain_shared.media import decode_image_base64, validate_image
+from babilus_shared.media import decode_image_base64, validate_image
 
 NAME = "vllm"
 URL = (

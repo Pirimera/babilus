@@ -7,7 +7,7 @@ services:
       OLLAMA_NO_CLOUD: "true"
     volumes:
       - type: bind
-        source: ${BRAIN_OFFLINE_MODELS:?Expected a verified model store}
+        source: ${BABILUS_OFFLINE_MODELS:?Expected a verified model store}
         target: /models
         read_only: true
         bind:

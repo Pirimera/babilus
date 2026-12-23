@@ -7,7 +7,7 @@ license expressions declared by upstream authors. No external crate archives
 or compiled binaries are bundled here.
 
 Run `python3 -I tests/distribution.py --write` after a reviewed lockfile change.
-Check the [AVIF notice](packages/brain-runtime/THIRD_PARTY.md) and collect the
+Check the [AVIF notice](packages/babilus-runtime/THIRD_PARTY.md) and collect the
 licenses and notices that apply to each artifact before distributing binaries.
 
 | Package and source | Version | Upstream license |

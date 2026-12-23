@@ -9,8 +9,8 @@ from collections.abc import Iterator
 from contextlib import closing
 
 import pypdfium2 as pdfium
-from brain_shared import async_process
-from brain_shared.media import MAX_IMAGE_PIXELS, MediaTooLargeError, run_media_sync
+from babilus_shared import async_process
+from babilus_shared.media import MAX_IMAGE_PIXELS, MediaTooLargeError, run_media_sync
 from PIL import Image
 
 DEFAULT_LANG = "tur+eng"

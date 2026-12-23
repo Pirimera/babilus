@@ -128,7 +128,7 @@ done
 endsection
 
 section "Secrets & paths"
-for path in /opt/brain/.env /opt/brain/.job-keys.env /opt/brain/.console-keys.env /opt/brain/cloudflared/credentials.json; do
+for path in /opt/babilus/.env /opt/babilus/.job-keys.env /opt/babilus/.console-keys.env /opt/babilus/cloudflared/credentials.json; do
   if [[ -f "$path" ]]; then
     perm=$(stat -c '%a' "$path")
     echo "$path permissions: $perm" >> "$REPORT"
@@ -151,7 +151,7 @@ endsection
 cat "$REPORT"
 
 if [[ "$SAVE" == true ]]; then
-  DEST="${OUTPUT:-/opt/brain/logs/audit-$(date +%Y%m%d-%H%M%S).md}"
+  DEST="${OUTPUT:-/opt/babilus/logs/audit-$(date +%Y%m%d-%H%M%S).md}"
   mkdir -p "$(dirname "$DEST")"
   cp "$REPORT" "$DEST"
   echo ""

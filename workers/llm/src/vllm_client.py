@@ -8,7 +8,7 @@ from contextlib import aclosing
 from typing import Any
 
 import httpx
-from brain_shared.stream_frames import sse_data
+from babilus_shared.stream_frames import sse_data
 
 from src.generation import Completion, Emit, Generation, Usage
 

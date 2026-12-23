@@ -13,13 +13,13 @@ def prepare(service, keys, worker_port):
     path = Path(redis.connection_pool.connection_kwargs["path"])
     root = path.parent.parent
     source = path.parent.name
-    assert root.parent == Path("/tmp") and root.name.startswith("brain-chat-")
+    assert root.parent == Path("/tmp") and root.name.startswith("babilus-chat-")
     assert source in ("upgraded", "fresh") and path == root / source / "redis.sock"
     env = environment(root)
     env.update(
-        BRAIN_TEST_DIR=str(root),
-        BRAIN_TEST_WORKER_PORT=str(worker_port),
-        BRAIN_TEST_SOURCE=source,
+        BABILUS_TEST_DIR=str(root),
+        BABILUS_TEST_WORKER_PORT=str(worker_port),
+        BABILUS_TEST_SOURCE=source,
         JOB_SECRET_KEYS=json.dumps({"v1": keys["job_key"]}),
     )
     return root, env
@@ -28,7 +28,7 @@ def prepare(service, keys, worker_port):
 async def retry(service, keys, delivery_id):
     root, env = prepare(service, keys, 49152)
     proc = await asyncio.create_subprocess_exec(
-        str(EXE.with_name("brain-consumer")),
+        str(EXE.with_name("babilus-consumer")),
         "--retry-delivery",
         str(delivery_id),
         cwd=root,
@@ -68,9 +68,9 @@ async def consume(
     if remote:
         apply_remote(env, remote)
     env.update(
-        BRAIN_TEST_RECEIVER_PORT=str(receiver_port),
-        BRAIN_TEST_DEVICE_PROFILE=device_profile,
-        BRAIN_TEST_MEDIA="1",
+        BABILUS_TEST_RECEIVER_PORT=str(receiver_port),
+        BABILUS_TEST_DEVICE_PROFILE=device_profile,
+        BABILUS_TEST_MEDIA="1",
         JOB_LEASE_SECONDS=str(lease),
         JOB_MAX_ATTEMPTS=str(attempts),
         JOB_CONSUMER_CONCURRENCY=str(concurrency),
@@ -80,11 +80,11 @@ async def consume(
     )
     if cloud_port is not None:
         assert 32768 <= cloud_port <= 65535
-        env["BRAIN_TEST_CLOUD_PORT"] = str(cloud_port)
+        env["BABILUS_TEST_CLOUD_PORT"] = str(cloud_port)
     async with running(
         root,
         env,
-        str(EXE.with_name("brain-consumer")),
+        str(EXE.with_name("babilus-consumer")),
         expect_kill=expect_kill,
         stderr=stderr,
     ) as process:

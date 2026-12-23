@@ -17,14 +17,13 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 sys.path.insert(
-    0, str(Path(__file__).resolve().parents[2] / "packages/brain-shared/src")
+    0, str(Path(__file__).resolve().parents[2] / "packages/babilus-shared/src")
 )
-from brain_shared.remote import KEYS, Remote, remote_target
+from babilus_shared.remote import KEYS, Remote, remote_target
 
 from tools.lib import deployment
 
 ROOT = Path(__file__).resolve().parents[2]
-LEGACY_REGISTRY = "ghcr.io/pirimera/brain"
 REGISTRY = "ghcr.io/pirimera/babilus"
 ReleaseError = deployment.ReleaseError
 variable = deployment.variable
@@ -55,9 +54,7 @@ def rust_roles(pins: dict[str, str]) -> list[str]:
     roles = [
         role
         for role in RUST
-        if pins[variable(role)].startswith(
-            (f"{REGISTRY}-rust-{role}@", f"{LEGACY_REGISTRY}-rust-{role}@")
-        )
+        if pins[variable(role)].startswith(f"{REGISTRY}-rust-{role}@")
     ]
     if roles == ["gateway"]:
         raise ReleaseError("Rust gateway requires the Rust job consumer")
@@ -95,13 +92,9 @@ def parse_manifest(
     rust = rust_roles(values)
     if not previous and rust != list(RUST):
         raise ReleaseError("Both Rust control-plane images are required")
-    # Only an archived manifest may refer to the original image namespace.
-    registry = REGISTRY
-    if previous and values[variable("gateway")].startswith(LEGACY_REGISTRY + "-"):
-        registry = LEGACY_REGISTRY
     for role in roles:
         repository = f"rust-{role}" if role in rust else role
-        prefix = re.escape(f"{registry}-{repository}@")
+        prefix = re.escape(f"{REGISTRY}-{repository}@")
         if not re.fullmatch(prefix + DIGEST, values[variable(role)]):
             raise ReleaseError(f"Invalid immutable image reference for {role}")
     return values
@@ -181,7 +174,7 @@ def registration(path: Path | None) -> str:
         if not separator or key not in KEYS or key in settings:
             raise ReleaseError("Expected one assignment per remote setting")
         settings[key] = value
-    remote_target({**settings, "BRAIN_DEPLOYMENT_PROFILE": "cpu-remote"}, cpu=True)
+    remote_target({**settings, "BABILUS_DEPLOYMENT_PROFILE": "cpu-remote"}, cpu=True)
     return "".join(f"{key}={value}\n" for key, value in settings.items())
 
 
@@ -240,10 +233,10 @@ def verify_config(
         command = service.get("command")
         probe = service["healthcheck"]["test"]
         if (
-            service["environment"].get("BRAIN_RUNTIME") != "service"
-            or entrypoint != [f"/usr/local/bin/brain-{binary}"]
+            service["environment"].get("BABILUS_RUNTIME") != "service"
+            or entrypoint != [f"/usr/local/bin/babilus-{binary}"]
             or command
-            or probe != ["CMD", "/usr/local/bin/brain-health", binary]
+            or probe != ["CMD", "/usr/local/bin/babilus-health", binary]
             or not service.get("read_only")
             or "ALL" not in service.get("cap_drop", [])
             or "no-new-privileges:true" not in service.get("security_opt", [])
@@ -272,10 +265,10 @@ def verify_config(
     target = None
     for role in ("gateway", "job-consumer"):
         env = services[role]["environment"]
-        if str(env.get("BRAIN_DEPLOYMENT_PROFILE", "")).strip().lower() == "demo":
+        if str(env.get("BABILUS_DEPLOYMENT_PROFILE", "")).strip().lower() == "demo":
             raise ReleaseError("The demo profile cannot be deployed")
         if plan.profile.name == "cpu-remote":
-            if env.get("BRAIN_DEPLOYMENT_PROFILE") != "cpu-remote" or any(
+            if env.get("BABILUS_DEPLOYMENT_PROFILE") != "cpu-remote" or any(
                 env.get(key) != services["gateway"]["environment"].get(key)
                 for key in KEYS
             ):
@@ -284,7 +277,7 @@ def verify_config(
                 target = remote_target(env, cpu=True)
             except ValueError:
                 raise ReleaseError("Invalid private model registration") from None
-        elif env.get("BRAIN_DEPLOYMENT_PROFILE") == "cpu-remote" or KEYS.intersection(
+        elif env.get("BABILUS_DEPLOYMENT_PROFILE") == "cpu-remote" or KEYS.intersection(
             env
         ):
             raise ReleaseError("Remote credentials require the cpu-remote profile")
@@ -458,17 +451,17 @@ def compose_context(
     profile = plan.profile
     project = deployment.project_name(root)
     env = {**os.environ, **pins, "COMPOSE_PROFILES": "", "COMPOSE_REMOVE_ORPHANS": "0"}
-    if env.get("BRAIN_DEPLOYMENT_PROFILE", "").strip().lower() == "demo":
+    if env.get("BABILUS_DEPLOYMENT_PROFILE", "").strip().lower() == "demo":
         raise ReleaseError("The demo profile cannot be deployed")
     env["GATEWAY_PORT"] = str(profile.gateway_port)
-    env["BRAIN_DEPLOYMENT_PROFILE"] = profile.name
-    env["BRAIN_HOST_MOUNT"] = deployment.host_mount(root)
+    env["BABILUS_DEPLOYMENT_PROFILE"] = profile.name
+    env["BABILUS_HOST_MOUNT"] = deployment.host_mount(root)
     if profile.offline:
         if not plan.portable:
             raise ReleaseError(
                 "Offline deployment requires a signed portable installation"
             )
-        env["BRAIN_OFFLINE_MODELS"] = str(root.parents[1] / "weights/models")
+        env["BABILUS_OFFLINE_MODELS"] = str(root.parents[1] / "weights/models")
     if plan.portable:
         # Use the same local daemon for inspection, cutover and readiness.
         host = env.setdefault("DOCKER_HOST", "unix:///var/run/docker.sock")
@@ -645,13 +638,13 @@ def deploy(
             "exec",
             "-T",
             service,
-            "/usr/local/bin/brain-health",
+            "/usr/local/bin/babilus-health",
             RUST[service],
             "--ready",
         )
     if plan.model:
         compose("exec", "-T", "ollama", "ollama", "show", plan.model, capture=True)
-        compose("exec", "-T", "gateway", "/usr/local/bin/brain-gateway", "--probe")
+        compose("exec", "-T", "gateway", "/usr/local/bin/babilus-gateway", "--probe")
     print(f"Verified {len(required)} running services and gateway readiness")
 
 

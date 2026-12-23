@@ -241,15 +241,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "brain-consumer"
+name = "babilus-consumer"
 version = "0.1.0"
 dependencies = [
- "brain-runtime",
+ "babilus-runtime",
  "tokio",
 ]
 
 [[package]]
-name = "brain-core"
+name = "babilus-core"
 version = "0.1.0"
 dependencies = [
  "argon2",
@@ -263,21 +263,21 @@ dependencies = [
 ]
 
 [[package]]
-name = "brain-gateway"
+name = "babilus-gateway"
 version = "0.1.0"
 dependencies = [
- "brain-runtime",
+ "babilus-runtime",
  "reqwest",
  "serde_json",
  "tokio",
 ]
 
 [[package]]
-name = "brain-jobs"
+name = "babilus-jobs"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
- "brain-core",
+ "babilus-core",
  "deadpool-postgres",
  "reqwest",
  "ring",
@@ -289,14 +289,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "brain-runtime"
+name = "babilus-runtime"
 version = "0.1.0"
 dependencies = [
  "async-stream",
  "axum",
  "base64 0.22.1",
- "brain-core",
- "brain-jobs",
+ "babilus-core",
+ "babilus-jobs",
  "csv",
  "deadpool-postgres",
  "futures-util",

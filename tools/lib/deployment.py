@@ -59,7 +59,7 @@ MOUNTS = {
         "/app/config": ("config", False),
         "/host/proc": ("/proc", True),
         "/host/sys": ("/sys", True),
-        "/host/root/opt/brain": ("/opt/brain", True),
+        "/host/root/opt/babilus": ("/opt/babilus", True),
     },
     "job-consumer": {"/app/config": ("config", True)},
     "vlm-service": {"/app/config": ("config", True)},
@@ -247,7 +247,7 @@ def project_name(root: Path) -> str:
 def host_mount(root: Path) -> str:
     if (root / "portable.json").exists():
         return str((root / "data").resolve(strict=True))
-    return "/opt/brain"
+    return "/opt/babilus"
 
 
 def qualification_profile(device: str) -> Profile:
@@ -556,7 +556,7 @@ class Plan:
                 ),
                 *(
                     [
-                        "BRAIN_REMOTE_" + field
+                        "BABILUS_REMOTE_" + field
                         for field in (
                             "ID",
                             "MODEL",
@@ -575,7 +575,7 @@ class Plan:
                 name: {
                     target: {
                         "source": "data"
-                        if self.portable and source == "/opt/brain"
+                        if self.portable and source == "/opt/babilus"
                         else source,
                         "read_only": ro,
                     }
@@ -677,7 +677,7 @@ def _verify_mounts(
             valid = volume["type"] == "volume" and actual == source
         else:
             valid = volume["type"] == "bind" and not Path(actual).is_relative_to("/dev")
-            if source == "/opt/brain" and root is not None:
+            if source == "/opt/babilus" and root is not None:
                 valid = valid and actual == host_mount(root)
             elif source == "../../weights/models" and root is not None:
                 valid = valid and Path(actual) == root.parents[1] / "weights/models"

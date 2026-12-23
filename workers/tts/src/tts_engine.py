@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import struct
 
-from brain_shared import async_process
-from brain_shared.tts_audio import (
+from babilus_shared import async_process
+from babilus_shared.tts_audio import (
     MAX_AUDIO_BYTES,
     MAX_TEXT_BYTES,
     SUPPORTED_VOICES,

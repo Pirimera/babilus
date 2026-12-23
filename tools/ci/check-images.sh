@@ -46,7 +46,7 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 fixtures="$tmp/fixtures"
 bash tools/ci/stage-image-fixtures.sh "$fixtures"
-network="$(docker network create --internal "brain-check-$(openssl rand -hex 8)")"
+network="$(docker network create --internal "babilus-check-$(openssl rand -hex 8)")"
 password="$(openssl rand -hex 24)"
 printf 'POSTGRES_USER=runner\nPOSTGRES_DB=runner\nPOSTGRES_PASSWORD=%s\n' "$password" > "$tmp/db.env"
 {
@@ -78,7 +78,7 @@ run=(docker run --detach --network "$network" --health-interval 1s --health-time
 db="$("${run[@]}" --network-alias postgres --env-file "$tmp/db.env" \
     --mount "type=bind,src=$fixtures/init.sql,dst=/docker-entrypoint-initdb.d/init.sql,readonly" \
     --health-cmd 'pg_isready -h 127.0.0.1 -U runner -d runner' \
-    --pull never brain-ci-postgres:test)"
+    --pull never babilus-ci-postgres:test)"
 stores+=("$db")
 # Upgrade a synthetic PostgreSQL 16 volume, as an existing site does.
 postgres16=postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
@@ -92,12 +92,12 @@ wait_healthy "$older" 'postgres 16'
 docker exec "$older" psql -qU runner -c "INSERT INTO jobs(id,tenant_id,job_type,payload_json)
     SELECT 'job_'||n, 'synthetic', 'recognize', '{\"name\":\"örnek\"}' FROM generate_series(1,500) n"
 newer=("${run[@]}" --env-file "$tmp/db.env" --mount "type=volume,src=$volume,dst=/var/lib/postgresql/data" \
-    --health-cmd 'pg_isready -h 127.0.0.1 -U runner -d runner' --pull never brain-ci-postgres:test)
+    --health-cmd 'pg_isready -h 127.0.0.1 -U runner -d runner' --pull never babilus-ci-postgres:test)
 # An unprepared volume must stop the new server instead of starting an empty database.
 refused="$("${newer[@]}")"
 stores+=("$refused")
 test "$(docker wait "$refused")" = 1
-bash tools/database/upgrade-postgres.sh "$older" brain-ci-postgres:test
+bash tools/database/upgrade-postgres.sh "$older" babilus-ci-postgres:test
 docker stop "$older" >/dev/null
 upgraded="$("${newer[@]}")"
 stores+=("$upgraded")
@@ -109,7 +109,7 @@ wait_healthy "$older" 'postgres 16 after rollback'
 
 # Start on synthetic data written by Redis 7.4, as an upgraded site does.
 cache="$(docker create --network "$network" --health-interval 1s --health-timeout 4s \
-    --network-alias valkey --health-cmd 'valkey-cli ping' --pull never brain-ci-valkey:test)"
+    --network-alias valkey --health-cmd 'valkey-cli ping' --pull never babilus-ci-valkey:test)"
 stores+=("$cache")
 base64 -d tools/ci/stores/redis-7.4.rdb.b64 > "$tmp/dump.rdb"
 docker cp "$tmp/dump.rdb" "$cache:/data/dump.rdb"
@@ -122,13 +122,13 @@ test "$(docker exec "$cache" valkey-cli --raw ZRANGE queue:jobs:v2:normal 0 -1 |
 docker exec "$cache" cat /data/dump.rdb.redis-7.4 | cmp - "$tmp/dump.rdb"
 # A site from before the rename keeps its queue when the data moves to the named volume.
 project="queue-copy-$(openssl rand -hex 4)"
-bash tools/database/copy-queue-volume.sh "$cache" "$project" brain-ci-valkey:test
+bash tools/database/copy-queue-volume.sh "$cache" "$project" babilus-ci-valkey:test
 moved="$(docker run --detach --network none --mount "type=volume,src=${project}_valkey_data,dst=/data" \
-    --health-interval 1s --health-cmd 'valkey-cli ping' --pull never brain-ci-valkey:test)"
+    --health-interval 1s --health-cmd 'valkey-cli ping' --pull never babilus-ci-valkey:test)"
 stores+=("$moved")
 wait_healthy "$moved" 'moved valkey'
 test "$(docker exec "$moved" valkey-cli --raw ZRANGE queue:jobs:v2:normal 0 -1 | xargs)" = 'job_a job_b'
-if bash tools/database/copy-queue-volume.sh "$cache" "$project" brain-ci-valkey:test 2>/dev/null; then
+if bash tools/database/copy-queue-volume.sh "$cache" "$project" babilus-ci-valkey:test 2>/dev/null; then
     echo 'An existing volume was overwritten' >&2
     exit 1
 fi
@@ -145,13 +145,13 @@ gateway="$("${runtime[@]}" --network-alias gateway "$gateway_image")"
 services+=("$gateway")
 consumer="$("${runtime[@]}" --network-alias job-consumer "$consumer_image")"
 services+=("$consumer")
-probe=/usr/local/bin/brain-health
+probe=/usr/local/bin/babilus-health
 wait_healthy "$gateway" gateway
 wait_healthy "$consumer" consumer
 docker exec "$gateway" "$probe" gateway --ready
 docker exec "$consumer" "$probe" consumer --ready
-docker exec "$gateway" /usr/local/bin/brain-gateway --check
-docker exec "$consumer" /usr/local/bin/brain-consumer --check
+docker exec "$gateway" /usr/local/bin/babilus-gateway --check
+docker exec "$consumer" /usr/local/bin/babilus-consumer --check
 
 # The gateway stays alive during maintenance but cannot receive work.
 docker exec "$cache" valkey-cli SET platform:maintenance_mode true >/dev/null

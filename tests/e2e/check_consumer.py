@@ -52,12 +52,12 @@ class Pipeline:
             if first.startswith(b"GET /media/image "):
                 data = PNG
             elif first.startswith(b"POST /receive "):
-                stamp = headers["X-Brain-Timestamp"]
+                stamp = headers["X-Babilus-Timestamp"]
                 assert abs(time.time() - int(stamp)) < 30
                 expected = hmac.digest(
                     self.secret.encode(), stamp.encode() + b"." + raw, "sha256"
                 ).hex()
-                assert hmac.compare_digest(headers["X-Brain-Signature"], expected)
+                assert hmac.compare_digest(headers["X-Babilus-Signature"], expected)
                 assert HIDDEN.encode() not in raw
                 event = json.loads(raw)
                 self.deliveries[event["job_id"]].append(raw)

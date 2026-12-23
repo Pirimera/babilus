@@ -27,7 +27,7 @@ class PythonImageTests(unittest.TestCase):
             ("postgres", "postgres:19-alpine"),
         ):
             service = compose["services"][name]
-            self.assertEqual(service["image"], f"brain-ci-{name}:test")
+            self.assertEqual(service["image"], f"babilus-ci-{name}:test")
             context = (stores / service["build"]["context"]).resolve()
             self.assertEqual(context, ROOT / "deploy/images" / name)
             self.assertRegex(

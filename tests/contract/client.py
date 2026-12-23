@@ -172,7 +172,7 @@ def record(response, *, stream=None):
                 raise AssertionError(
                     (operation, "invalid request", list(getattr(exc, "path", ())))
                 ) from None
-        if report := os.getenv("BRAIN_CONTRACT_REPORT"):
+        if report := os.getenv("BABILUS_CONTRACT_REPORT"):
             with open(report, "a") as f:
                 print(
                     operation,
@@ -193,7 +193,7 @@ class ContractClient(httpx.AsyncClient):
 def check_coverage():
     seen = defaultdict(set)
     media = defaultdict(set)
-    for line in Path(os.environ["BRAIN_CONTRACT_REPORT"]).read_text().splitlines():
+    for line in Path(os.environ["BABILUS_CONTRACT_REPORT"]).read_text().splitlines():
         name, status, content_type = line.split()
         media[name, status].add(content_type)
         seen[name].add(int(status))

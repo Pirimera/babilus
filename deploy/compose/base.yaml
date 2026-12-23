@@ -15,7 +15,7 @@ x-text-engines: &text-engines
 
 services:
   valkey:
-    image: brain-valkey:local
+    image: babilus-valkey:local
     build:
       context: ../../deploy/images/valkey
     pull_policy: build
@@ -31,7 +31,7 @@ services:
     networks: [internal]
 
   postgres:
-    image: brain-postgres:local
+    image: babilus-postgres:local
     build:
       context: ../../deploy/images/postgres
     pull_policy: build
@@ -42,9 +42,9 @@ services:
       timeout: 3s
       retries: 20
     environment:
-      POSTGRES_USER: brain
+      POSTGRES_USER: babilus
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
-      POSTGRES_DB: brain
+      POSTGRES_DB: babilus
     # Exposed on loopback only, so a host-run gateway can connect in dev.
     ports:
       - "127.0.0.1:5432:5432"
@@ -54,19 +54,19 @@ services:
     networks: [internal]
 
   gateway:
-    image: ${GATEWAY_IMAGE:-brain-gateway:local}
+    image: ${GATEWAY_IMAGE:-babilus-gateway:local}
     build:
       context: ../../
       dockerfile: apps/gateway/Dockerfile
       target: gateway
-    entrypoint: ["/usr/local/bin/brain-gateway"]
+    entrypoint: ["/usr/local/bin/babilus-gateway"]
     command: []
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "/usr/local/bin/brain-health", "gateway"]
+      test: ["CMD", "/usr/local/bin/babilus-health", "gateway"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -84,26 +84,26 @@ services:
       - ../../config:/app/config
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
-      - /opt/brain:/host/root/opt/brain:ro
+      - /opt/babilus:/host/root/opt/babilus:ro
     environment:
       <<: *text-engines
-      BRAIN_RUNTIME: service
+      BABILUS_RUNTIME: service
       LLM_MOCK: "false"
       VLM_MOCK: "false"
       EMBED_MOCK: "false"
       DOCKER_LOGS_ENABLED: "false"
       DEVICE_PROFILE: ${DEVICE_PROFILE:?DEVICE_PROFILE required}
-      BRAIN_BIND_HOST: "0.0.0.0"
-      BRAIN_BIND_PORT: "3080"
+      BABILUS_BIND_HOST: "0.0.0.0"
+      BABILUS_BIND_PORT: "3080"
       # Closed unless CONSOLE_ORIGIN is set. Never publish this port on the host.
       CONSOLE_BIND_HOST: "0.0.0.0"
       CONSOLE_BIND_PORT: "3082"
       VALKEY_URL: redis://valkey:6379/0
-      DATABASE_URL: postgresql://brain:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}@postgres:5432/brain
-      BRAIN_CONFIG_DIR: /app/config
+      DATABASE_URL: postgresql://babilus:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}@postgres:5432/babilus
+      BABILUS_CONFIG_DIR: /app/config
       HOST_PROC_PATH: /host/proc
       HOST_ROOT_PATH: /host/root
-      HOST_DISK_PATHS: ${HOST_DISK_PATHS:-/host/root/opt/brain,/host/root/opt/brain/data}
+      HOST_DISK_PATHS: ${HOST_DISK_PATHS:-/host/root/opt/babilus,/host/root/opt/babilus/data}
       HOST_GPU_METRICS: ${HOST_GPU_METRICS:-false}
       DOCKER_COMPOSE_PROJECT: ${DOCKER_COMPOSE_PROJECT:-deploy}
       EMBED_MODEL: ${EMBED_MODEL:-nomic-embed-text}
@@ -116,20 +116,20 @@ services:
     networks: [internal]
 
   job-consumer:
-    image: ${JOB_CONSUMER_IMAGE:-brain-job-consumer:local}
+    image: ${JOB_CONSUMER_IMAGE:-babilus-job-consumer:local}
     stop_grace_period: 155s
     build:
       context: ../../
       dockerfile: apps/gateway/Dockerfile
       target: consumer
-    entrypoint: ["/usr/local/bin/brain-consumer"]
+    entrypoint: ["/usr/local/bin/babilus-consumer"]
     command: []
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "/usr/local/bin/brain-health", "consumer"]
+      test: ["CMD", "/usr/local/bin/babilus-health", "consumer"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -141,7 +141,7 @@ services:
       - ../../config:/app/config:ro
     environment:
       <<: *text-engines
-      BRAIN_RUNTIME: service
+      BABILUS_RUNTIME: service
       LLM_MOCK: "false"
       VLM_MOCK: "false"
       EMBED_MOCK: "false"
@@ -149,8 +149,8 @@ services:
       DEVICE_PROFILE: ${DEVICE_PROFILE:?DEVICE_PROFILE required}
       JOB_METRICS_PORT: "${JOB_METRICS_PORT:-3081}"
       VALKEY_URL: redis://valkey:6379/0
-      DATABASE_URL: postgresql://brain:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}@postgres:5432/brain
-      BRAIN_CONFIG_DIR: /app/config
+      DATABASE_URL: postgresql://babilus:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}@postgres:5432/babilus
+      BABILUS_CONFIG_DIR: /app/config
     depends_on:
       valkey:
         condition: service_healthy

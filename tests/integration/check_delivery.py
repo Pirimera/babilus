@@ -76,12 +76,12 @@ class Receiver:
             event = self.events[UUID(json.loads(body)["delivery_id"])]
             assert first == f"POST {event.path} HTTP/1.1"
             assert headers["content-type"] == "application/json" and body == event.body
-            timestamp = headers["x-brain-timestamp"]
+            timestamp = headers["x-babilus-timestamp"]
             assert abs(int(timestamp) - int(time.time())) <= 30
             expected = hmac.digest(
                 event.secret.encode(), timestamp.encode() + b"." + body, "sha256"
             )
-            assert hmac.compare_digest(expected.hex(), headers["x-brain-signature"])
+            assert hmac.compare_digest(expected.hex(), headers["x-babilus-signature"])
             event.calls += 1
             if event.hold:
                 await asyncio.wait_for(event.hold.wait(), 8)

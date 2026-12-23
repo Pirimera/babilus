@@ -32,7 +32,7 @@ class PortableFixture(unittest.TestCase):
                 "LICENSE",
                 "NOTICE",
                 "DEPENDENCIES.md",
-                "packages/brain-runtime/THIRD_PARTY.md",
+                "packages/babilus-runtime/THIRD_PARTY.md",
             }
             <= build_bundle.FILES
         )
@@ -55,7 +55,7 @@ class PortableFixture(unittest.TestCase):
             check=True,
         )
         self.signers.write_text(
-            "brain-release " + self.signer.with_suffix(".pub").read_text()
+            "babilus-release " + self.signer.with_suffix(".pub").read_text()
         )
         self.revisions: dict[Path, str] = {}
         self.package = self.build("initial")
@@ -124,7 +124,7 @@ class PortableFixture(unittest.TestCase):
                 "-f",
                 self.signer,
                 "-n",
-                "brain-release-v1",
+                "babilus-release-v1",
                 package,
             ],
             capture_output=True,
@@ -244,7 +244,7 @@ class PortableReleaseTests(PortableFixture):
         )
         self.revisions[self.package] = original
         allowed = self.signers.read_text()
-        self.signers.write_text(allowed.replace("brain-release", "other-identity"))
+        self.signers.write_text(allowed.replace("babilus-release", "other-identity"))
         self.assertIn(
             "signature",
             self.invoke(sys.executable, "-I", self.package, "info", fail=True),
@@ -363,7 +363,7 @@ class PortableReleaseTests(PortableFixture):
         plan = json.loads(self.invoke(launch, "plan"))
         self.assertEqual(plan["ports"]["ops-console"], "127.0.0.1:19090:3090")
         self.assertEqual(
-            plan["storage"]["gateway"]["/host/root/opt/brain"]["source"], "data"
+            plan["storage"]["gateway"]["/host/root/opt/babilus"]["source"], "data"
         )
         report = json.loads(
             self.invoke(
@@ -438,7 +438,7 @@ class PortableReleaseTests(PortableFixture):
                 [
                     "bash",
                     "-ec",
-                    'source "$1"; brain_install_release "$2" "$3" "$4"',
+                    'source "$1"; babilus_install_release "$2" "$3" "$4"',
                     "bash",
                     release.ROOT / "tools/lib/install-runtime-bundle.sh",
                     self.site,
@@ -449,7 +449,7 @@ class PortableReleaseTests(PortableFixture):
                 capture_output=True,
                 env={
                     "HOME": str(self.root),
-                    "BRAIN_INSTALL_TRAINING": opt_in,
+                    "BABILUS_INSTALL_TRAINING": opt_in,
                     "PATH": f"{Path(sys.executable).parent}:{os.environ['PATH']}",
                 },
             )

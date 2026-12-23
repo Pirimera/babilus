@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import httpx
-from brain_shared.remote import remote_target
+from babilus_shared.remote import remote_target
 
 from tests.e2e.check_consumer import Pipeline, wait_state
 from tests.fixtures.remote import certificate
@@ -254,7 +254,7 @@ async def exercise(role, service, keys, model, remote, port, receiver, pipeline)
 
 async def probe(remote, ok):
     target = remote_target(
-        {**remote, "BRAIN_DEPLOYMENT_PROFILE": "cpu-remote"}, cpu=True
+        {**remote, "BABILUS_DEPLOYMENT_PROFILE": "cpu-remote"}, cpu=True
     )
     try:
         await asyncio.to_thread(verify_remote, target)
@@ -283,7 +283,7 @@ async def main():
         await asyncio.start_server(pipeline.serve, "127.0.0.1", 0) as receiver,
     ):
         model.port = server.sockets[0].getsockname()[1]
-        remote["BRAIN_REMOTE_PORT"] = str(model.port)
+        remote["BABILUS_REMOTE_PORT"] = str(model.port)
         port = worker.sockets[0].getsockname()[1]
         callback = receiver.sockets[0].getsockname()[1]
         await probe(remote, True)
@@ -294,8 +294,8 @@ async def main():
         model.fault = None
         model.calls.clear()
         for invalid in (
-            {"BRAIN_REMOTE_HOST": "other.test"},
-            {"BRAIN_REMOTE_CA_DER": other["BRAIN_REMOTE_CA_DER"]},
+            {"BABILUS_REMOTE_HOST": "other.test"},
+            {"BABILUS_REMOTE_CA_DER": other["BABILUS_REMOTE_CA_DER"]},
         ):
             values = {**remote, **invalid}
             await probe(values, False)

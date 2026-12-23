@@ -20,7 +20,7 @@ from tests.performance.workload import (
 START = 1_800_000_000
 STEP = 300
 PRIVATE = "private-marker"
-MARKER = 'brain_process_info{component="gateway"} 1'
+MARKER = 'babilus_process_info{component="gateway"} 1'
 EMPTY = MARKER + "\n"
 
 
@@ -30,16 +30,16 @@ def fixture(decimal: bool = False) -> str:
     lines = [
         MARKER,
         f"# {PRIVATE}",
-        f'brain_other{{tenant_id="{PRIVATE}"}} 1000',
-        f'brain_gateway_duration_ms_count{{component="gateway",operation="{PRIVATE}",status="2xx"}} 1000',
-        f'brain_gateway_duration_ms_count{{{labels},status="2xx"}} 20',
-        f'brain_gateway_duration_ms_count{{{labels},status="4xx"}} 5',
+        f'babilus_other{{tenant_id="{PRIVATE}"}} 1000',
+        f'babilus_gateway_duration_ms_count{{component="gateway",operation="{PRIVATE}",status="2xx"}} 1000',
+        f'babilus_gateway_duration_ms_count{{{labels},status="2xx"}} 20',
+        f'babilus_gateway_duration_ms_count{{{labels},status="4xx"}} 5',
     ]
     for metric, first in (("duration", "500"), ("application", "20")):
         for bound in BUCKETS:
             n = 20 if bound == "+Inf" else 19 if int(bound) >= int(first) else 0
             lines.append(
-                f'brain_gateway_{metric}_ms_bucket{{{labels},status="2xx",le="{bound}"}} {n}'
+                f'babilus_gateway_{metric}_ms_bucket{{{labels},status="2xx",le="{bound}"}} {n}'
             )
     for name, fields, count in (
         ("requests", 'mode="sse",result="completed"', 19),
@@ -51,7 +51,7 @@ def fixture(decimal: bool = False) -> str:
         ("token_lengths", 'mode="sse",part="completion",upper="32"', 19),
     ):
         lines.append(
-            f'brain_chat_{name}_total{{component="gateway",{fields}}} {count}'
+            f'babilus_chat_{name}_total{{component="gateway",{fields}}} {count}'
             + (".0" if decimal else "")
         )
     return "\n".join(lines) + "\n"
@@ -87,7 +87,9 @@ class WorkloadTest(unittest.TestCase):
         for invalid in (
             fixture() + MARKER,
             fixture().replace(MARKER, ""),
-            fixture().replace(MARKER, 'brain_process_info{component="job_consumer"} 1'),
+            fixture().replace(
+                MARKER, 'babilus_process_info{component="job_consumer"} 1'
+            ),
             fixture().replace(
                 'result="completed"', f'result="completed",tenant="{PRIVATE}"'
             ),

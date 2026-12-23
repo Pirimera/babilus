@@ -13,7 +13,7 @@ The public API, tenant policy, routing order, circuit breaker, usage records and
 
 ## Components
 
-One module, [local.rs](../../packages/brain-runtime/src/local.rs), has an adapter for each engine. Three callers use it:
+One module, [local.rs](../../packages/babilus-runtime/src/local.rs), has an adapter for each engine. Three callers use it:
 
 | Caller | Today |
 | --- | --- |
@@ -93,7 +93,7 @@ Each step is a separate change and leaves the system releasable.
 2. **Direct transport (done).** The module and `LOCAL_TEXT_TRANSPORT`, with `worker` as the default. The local engine, GPU and service suites run with both values. The other text and chat suites speak the worker protocol and keep the default.
 3. **Release checks (done).** Compose passes the engine settings to both roles. [release.py](../../tools/lib/release.py) compares them. The [runbook](../operations/runbook.md#local-text-transport) covers the switch and its rollback.
 4. **Change the default.** Release with `direct`. Keep the worker image in the manifest and the container running.
-5. **Retire the worker.** In the following release remove `workers/llm`, its image, `LLM_IMAGE`, the temporary switch and unused parts of `brain-shared`. Update the default and portable release plans.
+5. **Retire the worker.** In the following release remove `workers/llm`, its image, `LLM_IMAGE`, the temporary switch and unused parts of `babilus-shared`. Update the default and portable release plans.
 
 GPU qualification currently runs `gpu_probe.py` inside the worker container. Replace it before step 5.
 

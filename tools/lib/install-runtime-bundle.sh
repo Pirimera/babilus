@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Install the device runtime bundle under BRAIN_ROOT (scripts, training, compose).
+# Install the device runtime bundle under BABILUS_ROOT (scripts, training, compose).
 
-brain_install_runtime_bundle() {
-  local target="${1:?BRAIN_ROOT required}"
+babilus_install_runtime_bundle() {
+  local target="${1:?BABILUS_ROOT required}"
   local repo_root="${2:?repo root required}"
   local manifest="${3:-${repo_root}/deploy/releases/runtime-bundle.txt}"
 
@@ -83,7 +83,7 @@ brain_install_runtime_bundle() {
   echo "    Compose files: ${target}/deploy/"
 }
 
-brain_verify_runtime_bundle_manifest() {
+babilus_verify_runtime_bundle_manifest() {
   local repo_root="${1:?repo root required}"
   local manifest="${2:-${repo_root}/deploy/releases/runtime-bundle.txt}"
   local missing=0
@@ -103,8 +103,8 @@ brain_verify_runtime_bundle_manifest() {
 }
 
 # Both bootstrap and deployment consume the release artifact produced from this checkout.
-brain_install_release() {
-  local target="${1:?BRAIN_ROOT required}"
+babilus_install_release() {
+  local target="${1:?BABILUS_ROOT required}"
   local repo_root="${2:?repo root required}"
   local release_file="${3:?release.env required}"
   local commit
@@ -114,7 +114,7 @@ brain_install_release() {
   fi
   commit="$(git -C "$repo_root" rev-parse --verify HEAD)"
   python3 "$repo_root/tools/lib/release.py" verify "$commit" "$release_file" --installed "$target/release.env" || return 1
-  local training="${BRAIN_INSTALL_TRAINING:-false}"
+  local training="${BABILUS_INSTALL_TRAINING:-false}"
   if [[ -x "$target/apps/training/.venv/bin/python" ]]; then
     training=true
   fi
@@ -124,8 +124,8 @@ brain_install_release() {
       return 1
     }
   fi
-  brain_verify_runtime_bundle_manifest "$repo_root"
-  brain_install_runtime_bundle "$target" "$repo_root"
+  babilus_verify_runtime_bundle_manifest "$repo_root"
+  babilus_install_runtime_bundle "$target" "$repo_root"
   if [[ "$training" == true ]]; then
     python3 "$repo_root/tools/dev/sync-python.py" training --environment "$target/apps/training/.venv"
   fi

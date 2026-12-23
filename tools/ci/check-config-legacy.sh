@@ -7,7 +7,7 @@ SCRIPT_DIR="$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")" && pwd)"
 source "${SCRIPT_DIR}/../lib/common.sh"
 # shellcheck source=../lib/install-runtime-bundle.sh
 source "${SCRIPT_DIR}/../lib/install-runtime-bundle.sh"
-ROOT="$(brain_repo_root "${BASH_SOURCE[0]}")"
+ROOT="$(babilus_repo_root "${BASH_SOURCE[0]}")"
 CONFIG="$ROOT/config"
 
 echo "Checking config legacy cleanup..."
@@ -45,7 +45,7 @@ if [[ ! -f "$CONFIG/README.md" ]]; then
 fi
 
 if [[ -d "$ROOT/cloudflared" ]]; then
-  echo "ERROR: repo-root cloudflared/ must not exist — use BRAIN_ROOT/cloudflared/ on the device (see deploy/networking/cloudflared/README.md)" >&2
+  echo "ERROR: repo-root cloudflared/ must not exist — use BABILUS_ROOT/cloudflared/ on the device (see deploy/networking/cloudflared/README.md)" >&2
   exit 1
 fi
 
@@ -54,7 +54,7 @@ if [[ ! -f "$ROOT/tools/README.md" ]]; then
   exit 1
 fi
 
-if ! brain_verify_runtime_bundle_manifest "$ROOT"; then
+if ! babilus_verify_runtime_bundle_manifest "$ROOT"; then
   exit 1
 fi
 

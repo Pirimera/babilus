@@ -5,10 +5,10 @@ from __future__ import annotations
 import base64
 import shutil
 
-from brain_shared import responses
-from brain_shared.app_factory import create_worker_app
-from brain_shared.async_process import InferenceGuard
-from brain_shared.tts_audio import speech_duration
+from babilus_shared import responses
+from babilus_shared.app_factory import create_worker_app
+from babilus_shared.async_process import InferenceGuard
+from babilus_shared.tts_audio import speech_duration
 
 from src.tts_engine import resolve_voice, synthesize_wav
 

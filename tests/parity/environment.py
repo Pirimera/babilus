@@ -53,18 +53,18 @@ TENANTS = {
 }
 EXE = (
     Path(os.getenv("CARGO_TARGET_DIR", ROOT / "target")).resolve()
-    / "release/brain-gateway"
+    / "release/babilus-gateway"
 )
 
 
 def apply_remote(env, remote):
-    from brain_shared.remote import KEYS
+    from babilus_shared.remote import KEYS
 
     assert remote.keys() == KEYS
-    assert remote["BRAIN_REMOTE_IP"] == "127.0.0.1"
-    assert int(remote["BRAIN_REMOTE_PORT"]) >= 32768
-    assert remote["BRAIN_REMOTE_TOKEN"] == "synthetic-remote-token"
-    env.update(remote, BRAIN_DEPLOYMENT_PROFILE="cpu-remote")
+    assert remote["BABILUS_REMOTE_IP"] == "127.0.0.1"
+    assert int(remote["BABILUS_REMOTE_PORT"]) >= 32768
+    assert remote["BABILUS_REMOTE_TOKEN"] == "synthetic-remote-token"
+    env.update(remote, BABILUS_DEPLOYMENT_PROFILE="cpu-remote")
 
 
 async def seed(directory, keys, schema, timeout_ms):
@@ -165,7 +165,7 @@ async def start_gateway(
         return proc
 
     env.update(
-        BRAIN_RUN_LEDGER="1",
+        BABILUS_RUN_LEDGER="1",
         PLATFORM_ADMIN_KEY=admin,
         OPS_REQUIRE_TAILSCALE=str(identity).lower(),
         JOB_SECRET_KEYS=json.dumps({"v1": job_key}),
@@ -178,16 +178,16 @@ async def start_gateway(
         env["VLM_MOCK"] = "false"
         # Only the local vision fixture needs to load synthetic images from loopback.
         env["SSRF_ALLOWED_HOSTS"] += ",127.0.0.1"
-        env["BRAIN_TEST_MEDIA"] = "1"
+        env["BABILUS_TEST_MEDIA"] = "1"
     if cloud_port is not None:
-        env["BRAIN_TEST_CLOUD_PORT"] = str(cloud_port)
+        env["BABILUS_TEST_CLOUD_PORT"] = str(cloud_port)
     if hardware is not None:
-        env["BRAIN_TEST_HARDWARE"] = json.dumps(hardware)
+        env["BABILUS_TEST_HARDWARE"] = json.dumps(hardware)
     env.update(
-        BRAIN_TEST_DEVICE_PROFILE=device_profile,
-        BRAIN_TEST_SOURCE=role,
-        BRAIN_TEST_DIR=str(root),
-        BRAIN_TEST_WORKER_PORT=str(worker_port),
+        BABILUS_TEST_DEVICE_PROFILE=device_profile,
+        BABILUS_TEST_SOURCE=role,
+        BABILUS_TEST_DIR=str(root),
+        BABILUS_TEST_WORKER_PORT=str(worker_port),
     )
     proc = await child(str(EXE), cwd=root, stdout=asyncio.subprocess.PIPE)
     port = int(await asyncio.wait_for(proc.stdout.readline(), 10))
@@ -236,7 +236,7 @@ async def gateways(
         keys["console"], keys["console_env"] = {}, {}
         keys["console_key"] = console_key
     with (
-        TemporaryDirectory(dir="/tmp", prefix="brain-chat-") as temp,
+        TemporaryDirectory(dir="/tmp", prefix="babilus-chat-") as temp,
         ExitStack() as infrastructure,
     ):
         root = Path(temp)

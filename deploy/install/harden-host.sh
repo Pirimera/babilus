@@ -44,7 +44,7 @@ else
 fi
 
 # SSH hardening recommendations
-SSHD_DROPIN="/etc/ssh/sshd_config.d/99-brain-hardening.conf"
+SSHD_DROPIN="/etc/ssh/sshd_config.d/99-babilus-hardening.conf"
 if [[ "$DRY_RUN" == true ]]; then
   echo "[dry-run] Would write ${SSHD_DROPIN}:"
   cat << 'EOF'

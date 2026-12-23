@@ -5,8 +5,8 @@ from __future__ import annotations
 import base64
 from typing import Any
 
-from brain_shared import ffmpeg_frames
-from brain_shared.media import (
+from babilus_shared import ffmpeg_frames
+from babilus_shared.media import (
     MAX_IMAGE_PIXELS,
     decode_image_base64,
     download_source,

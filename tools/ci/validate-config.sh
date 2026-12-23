@@ -5,7 +5,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")" && pwd)"
 # shellcheck source=../lib/common.sh
 source "${SCRIPT_DIR}/../lib/common.sh"
-ROOT="$(brain_repo_root "${BASH_SOURCE[0]}")"
+ROOT="$(babilus_repo_root "${BASH_SOURCE[0]}")"
 
 python3 "$ROOT/tools/dev/sync-python.py" tools --dev
 PYTHON="$ROOT/tools/.venv/bin/python"
