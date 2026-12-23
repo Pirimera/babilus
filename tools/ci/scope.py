@@ -46,7 +46,7 @@ def plan(paths: list[str] | None, mode: str) -> dict[str, object]:
     python_roles = {item["name"] for item in tests}
     workers = python_roles - {"training"}
     roles: set[str] = set()
-    gateway = native = False
+    gateway = native = console = False
     code = [p for p in paths or [] if not documentation(p)]
     full = paths is None or mode == "release"
 
@@ -64,6 +64,14 @@ def plan(paths: list[str] | None, mode: str) -> dict[str, object]:
             gateway = True  # feedback export integration
         elif path.startswith("apps/ops-console/"):
             roles.add("ops-console")
+        elif path.startswith(("apps/console/", "packages/publikit/")) or path in (
+            "package.json",
+            "bun.lock",
+            "bunfig.toml",
+            "tools/dev/sync-publikit.py",
+        ):
+            # No release image contains the new console yet.
+            console = True
         elif path.startswith(("deploy/images/postgres/", "deploy/images/redis/")):
             roles.add(path.split("/")[2])
             gateway = True
@@ -100,7 +108,7 @@ def plan(paths: list[str] | None, mode: str) -> dict[str, object]:
 
     if full:
         roles = all_roles
-        gateway = native = True
+        gateway = native = console = True
     if mode == "pr":
         # Both Rust targets are built and checked by native runners on PRs.
         roles.difference_update({"gateway", "job-consumer"})
@@ -110,6 +118,7 @@ def plan(paths: list[str] | None, mode: str) -> dict[str, object]:
     return {
         "code": bool(code) or full,
         "gateway": gateway,
+        "console": console,
         "rust_images": native and mode == "pr",
         "tests": {"include": selected} if selected else None,
         "builds": {"include": targets} if targets else None,

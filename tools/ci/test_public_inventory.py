@@ -21,6 +21,9 @@ class PublicInventoryTests(unittest.TestCase):
             ("examples/python/report_outcome.py", "operations"),
             ("examples/quickstart/README.en.md", "documentation"),
             ("examples/python/unknown.py", "unreviewed"),
+            ("packages/publikit/ui/src/index.ts", "code"),
+            ("packages/publikit/ui/src/photo.png", "unreviewed"),
+            ("bun.lock", "dependencies"),
         ):
             self.assertEqual(audit.category(path, entry), group)
             self.assertNotIn(path, audit.REVIEW)

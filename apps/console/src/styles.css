@@ -1,0 +1,23 @@
+/* UI SDK injects its CSS at runtime. Declare its layer first so every other layer wins. */
+@layer ui-sdk, theme, base, components, utilities;
+
+@import "tailwindcss";
+@import "@publikit/ui/utilities.css";
+@import "@publikit/ui/theme.css";
+@import "@publikit/ui/resets.css" layer(base);
+@import "@publikit/ui/palette.css";
+
+/* This path is the same for the workspace copy and an npm install. */
+@source "../node_modules/@publikit/ui/src";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+  }
+}

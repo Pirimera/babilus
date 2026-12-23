@@ -1,0 +1,83 @@
+{
+  "name": "@publikit/hooks",
+  "version": "0.1.0-beta.0",
+  "description": "Generic, reusable React hooks for Publikit packages and applications",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "pack:dist": "bun run build && bun ../scripts/pack-dist.mjs",
+    "prepack": "echo 'Use bun run pack:dist and publish the resulting tarball.' >&2 && exit 1",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
+  },
+  "keywords": [
+    "react",
+    "hooks",
+    "media-query",
+    "infinite-scroll",
+    "pull-to-refresh",
+    "scroll-restoration",
+    "publikit"
+  ],
+  "author": "Pirimera",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pirimera/publikit.git",
+    "directory": "packages/hooks"
+  },
+  "homepage": "https://github.com/pirimera/publikit/tree/main/packages/hooks#readme",
+  "bugs": {
+    "url": "https://github.com/pirimera/publikit/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "tag": "beta",
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      }
+    }
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "peerDependencies": {
+    "react": ">=19.2.0"
+  },
+  "dependencies": {
+    "@publikit/utils": "workspace:*"
+  },
+  "devDependencies": {
+    "@testing-library/react": "^16.3.3",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitest/coverage-v8": "^5.0.5",
+    "jsdom": "^30.1.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tsup": "^9.0.0",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "vitest": "^5.0.5"
+  }
+}

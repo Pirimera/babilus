@@ -1,0 +1,12 @@
+/* UI SDK injects its runtime CSS into `ui-sdk`; declare it first so every package layer wins. */
+@layer ui-sdk, publikit-ui, publikit;
+
+/* Below the utilities, so a utility class on the part still wins. */
+@import "./resets.css" layer(publikit-ui);
+
+@import "tailwindcss/utilities" layer(publikit);
+@import "./theme.css";
+@import "./utilities.css";
+
+@source "../components/**/*.{tsx,ts}";
+

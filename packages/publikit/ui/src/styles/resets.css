@@ -1,0 +1,18 @@
+/*
+ * Resets for @publikit/ui parts that the browser styles by default.
+ * Import it into the layer that sits below your utilities, e.g.
+ * `@import "@publikit/ui/resets.css" layer(base);`.
+ */
+
+/* PersistentLayer is a manual popover: drop the UA popover box. */
+[data-slot="persistent-layer"] {
+  inset: auto;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}

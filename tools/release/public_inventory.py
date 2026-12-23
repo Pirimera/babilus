@@ -160,7 +160,7 @@ def category(path: str, entry: Entry) -> str:
         return "operations"
     if path.startswith("config/models/") or path == "config/models.yaml":
         return "models"
-    if path in LOCKS or path.endswith("/THIRD_PARTY.md"):
+    if path in {*LOCKS, "bun.lock"} or path.endswith("/THIRD_PARTY.md"):
         return "dependencies"
     if path.startswith(
         (
@@ -185,6 +185,11 @@ def category(path: str, entry: Entry) -> str:
         return "unreviewed"
     if path.endswith(".md"):
         return "documentation"
+    if path.startswith(("apps/console/", "packages/publikit/")) and (
+        name in {"LICENSE", "UPSTREAM.sha256", "public-api.snapshot.txt"}
+        or name.endswith((".ts", ".tsx", ".css", ".json", ".html"))
+    ):
+        return "code"
     if path.startswith(("tests/", "apps/", "packages/", "workers/")):
         if PurePosixPath(path).name in {
             "Dockerfile",
@@ -200,6 +205,8 @@ def category(path: str, entry: Entry) -> str:
     if path in (
         "pyproject.toml",
         "Cargo.toml",
+        "package.json",
+        "bunfig.toml",
         "contracts/openapi.yaml",
     ) or path.startswith(("database/", "contracts/schemas/", "config/schemas/")):
         return "code"

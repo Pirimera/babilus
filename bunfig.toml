@@ -1,0 +1,6 @@
+# Vite selects its own mode-specific files. Never load .env into tools.
+env = false
+
+[install]
+linker = "isolated"
+minimumReleaseAge = 86400

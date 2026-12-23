@@ -59,6 +59,7 @@ jobs:
     outputs:
       code: ${{ steps.plan.outputs.code }}
       gateway: ${{ steps.plan.outputs.gateway }}
+      console: ${{ steps.plan.outputs.console }}
       tests: ${{ steps.plan.outputs.tests }}
       native: ${{ steps.plan.outputs.native }}
       fresh: ${{ steps.plan.outputs.fresh }}
@@ -147,6 +148,32 @@ jobs:
           bash tools/ci/scan-images.sh stores
           if [[ "${{ inputs.release }}" == true ]]; then bash tools/ci/scan-images.sh cargo; fi
           docker compose up --pull never --no-build --wait --wait-timeout 90
+
+  console:
+    needs: scope
+    if: needs.scope.outputs.console == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the Publikit copy
+        run: python3 tools/dev/sync-publikit.py --check
+      - name: Install locked dependencies
+        run: |
+          npm install --global bun@1.5.0
+          bun install --frozen-lockfile
+      - name: Check and build the console
+        run: |
+          bun run typecheck
+          bun run test
+          bun run build
+      - name: Test the Publikit copy
+        run: |
+          for package in utils hooks ui; do
+            bun run --cwd "packages/publikit/$package" test
+          done
 
   python-tests:
     needs: scope

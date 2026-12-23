@@ -1,0 +1,123 @@
+/*
+ * The publikit brand palette (packages/publikit/brand): every token the
+ * Publikit packages read, for light (`:root`) and dark (`.dark`). Optional:
+ * import it after `theme.css` to use the brand, or define the same variables
+ * with your own values. HSL components, e.g. `--primary: 243 75% 59%`.
+ */
+
+/* Light: Paper surface, Ink text, Indigo 600 primary. */
+:root {
+  --radius: 0.5rem;
+
+  --background: 60 10% 96%;
+  --foreground: 214 17% 8%;
+
+  --card: 0 0% 100%;
+  --card-foreground: 214 17% 8%;
+
+  --popover: 0 0% 100%;
+  --popover-foreground: 214 17% 8%;
+
+  --primary: 243 75% 59%;
+  --primary-foreground: 0 0% 100%;
+
+  --secondary: 173 63% 30%;
+  --secondary-foreground: 0 0% 100%;
+
+  /* Deeper indigo for multi-stop gradients (e.g. Dynamic Bar orbit). */
+  --tertiary: 243 70% 48%;
+  --tertiary-foreground: 0 0% 100%;
+
+  --muted: 60 6% 92%;
+  --muted-foreground: 214 9% 40%;
+
+  --accent: 243 75% 93%;
+  --accent-foreground: 243 55% 35%;
+
+  --destructive: 356 72% 48%;
+  --destructive-foreground: 0 0% 100%;
+
+  --success: 160 70% 29%;
+  --success-foreground: 0 0% 100%;
+
+  --warning: 24 80% 40%;
+  --warning-foreground: 0 0% 100%;
+
+  --badge: 243 75% 59%;
+  --badge-foreground: 0 0% 100%;
+
+  --border: 60 5% 86%;
+  --input: 0 0% 100%;
+  --ring: 243 75% 59%;
+
+  --sidebar-background: 60 7% 93%;
+  --sidebar-foreground: 214 10% 32%;
+  --sidebar-primary: 243 75% 59%;
+  --sidebar-primary-foreground: 0 0% 100%;
+  --sidebar-accent: 243 75% 90%;
+  --sidebar-accent-foreground: 243 55% 30%;
+  --sidebar-border: 60 5% 86%;
+  --sidebar-ring: 243 75% 59%;
+
+  --surface-1: 60 6% 93%;
+  --surface-2: 60 8% 95%;
+  --surface-3: 60 5% 89%;
+  --surface-hover: 60 5% 86%;
+}
+
+/* Dark: Ink surface, Paper text, Indigo 400 primary, the dark back layer as accent. */
+.dark {
+  --background: 214 17% 8%;
+  --foreground: 60 10% 96%;
+
+  --card: 216 14% 12%;
+  --card-foreground: 60 10% 96%;
+
+  --popover: 216 14% 11%;
+  --popover-foreground: 60 10% 96%;
+
+  --primary: 243 75% 75%;
+  --primary-foreground: 214 17% 8%;
+
+  --secondary: 173 55% 50%;
+  --secondary-foreground: 214 17% 8%;
+
+  --tertiary: 243 70% 68%;
+  --tertiary-foreground: 214 17% 8%;
+
+  --muted: 216 12% 15%;
+  --muted-foreground: 214 10% 64%;
+
+  --accent: 242 45% 29%;
+  --accent-foreground: 243 75% 92%;
+
+  --destructive: 356 78% 62%;
+  --destructive-foreground: 214 17% 8%;
+
+  --success: 165 60% 45%;
+  --success-foreground: 214 17% 8%;
+
+  --warning: 28 75% 58%;
+  --warning-foreground: 214 17% 8%;
+
+  --badge: 243 75% 75%;
+  --badge-foreground: 214 17% 8%;
+
+  --border: 216 12% 20%;
+  --input: 216 12% 15%;
+  --ring: 243 75% 75%;
+
+  --sidebar-background: 216 18% 6%;
+  --sidebar-foreground: 214 10% 64%;
+  --sidebar-primary: 243 75% 75%;
+  --sidebar-primary-foreground: 214 17% 8%;
+  --sidebar-accent: 216 12% 15%;
+  --sidebar-accent-foreground: 60 10% 96%;
+  --sidebar-border: 216 12% 16%;
+  --sidebar-ring: 243 75% 75%;
+
+  --surface-1: 216 12% 15%;
+  --surface-2: 216 15% 10%;
+  --surface-3: 216 14% 13%;
+  --surface-hover: 216 12% 20%;
+}

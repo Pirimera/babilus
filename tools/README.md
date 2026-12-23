@@ -213,6 +213,7 @@ Systemd unit: [`deploy/systemd/brain-weekly-train.service`](../deploy/systemd/br
 | Script | Purpose |
 |--------|---------|
 | [`seed-dev-tenant.py`](dev/seed-dev-tenant.py) | Register a dev tenant via admin API |
+| [`sync-publikit.py`](dev/sync-publikit.py) | Update or verify the [Publikit copy](../packages/publikit/README.md) |
 | [`sync-smoke-tenant.py`](dev/sync-smoke-tenant.py) | Re-sync consumer tenant policy to local Redis |
 | [`smoke-test-stack.py`](diagnostics/smoke-test-stack.py) | Platform smoke (health, text, jobs, F2 admin checks) |
 | [`smoke-editor-brain.py`](diagnostics/smoke-editor-brain.py) | Editor/proxy payload smoke (proofread, SEO, vision) |
