@@ -320,3 +320,51 @@ def test_stream_releases_upstream_during_generation(
                 assert not sent
 
     asyncio.run(asyncio.wait_for(run(), timeout=2))
+
+
+@pytest.mark.parametrize("first", ["timeout", "send-error"])
+def test_second_interruption_does_not_stop_engine_cleanup(
+    first: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(main, "MOCK", False)
+    monkeypatch.setenv("LLM_ENGINE", "ollama")
+
+    async def run() -> None:
+        closing = asyncio.Event()
+
+        class SlowClose(Chunks):
+            async def __aiter__(self) -> AsyncIterator[bytes]:
+                if first == "send-error":
+                    yield b'{"response":"first","done":false}\n'
+                await asyncio.Future()
+
+            async def aclose(self) -> None:
+                closing.set()
+                await asyncio.sleep(0.05)
+                self.closed = True
+
+        chunks = SlowClose()
+        transport = httpx.MockTransport(
+            lambda request: httpx.Response(200, stream=chunks)
+        )
+
+        async def receive() -> dict[str, str]:
+            # The caller leaves while the first interruption is being handled.
+            await closing.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(message: dict[str, Any]) -> None:
+            if message["type"] == "http.response.body" and first == "send-error":
+                raise BrokenPipeError
+
+        async with httpx.AsyncClient(transport=transport) as client:
+            monkeypatch.setattr(main.app.state, "client", client, raising=False)
+            response = await main.infer_stream(
+                {"model": "m", "timeout_seconds": 0.03 if first == "timeout" else 5}
+            )
+            await response(
+                {"type": "http", "asgi": {"spec_version": "2.4"}}, receive, send
+            )
+            assert chunks.closed
+
+    asyncio.run(asyncio.wait_for(run(), timeout=2))

@@ -40,24 +40,54 @@ class InferenceStream(Response):
         self.model = model
         self.timeout_seconds = timeout_seconds
 
+    async def _generate(self, send: Send) -> Completion:
+        """Interrupt the engine request once, then wait for its cleanup.
+
+        A deadline, a failed write and a disconnect often coincide. A second
+        cancellation would stop httpcore while it closes the engine connection,
+        and the engine would continue to generate for a caller that has left.
+        """
+        unwinding = False
+
+        async def emit(content: str) -> None:
+            nonlocal unwinding
+            try:
+                await send(
+                    {
+                        "type": "http.response.body",
+                        "body": _line(content=content),
+                        "more_body": True,
+                    }
+                )
+            except BaseException:
+                unwinding = True
+                raise
+
+        async def produce() -> Completion:
+            return await self.run(emit)
+
+        task = asyncio.create_task(produce())
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            if not unwinding:
+                task.cancel()
+            while not task.done():
+                try:
+                    await asyncio.wait((task,))
+                except asyncio.CancelledError:
+                    continue
+            raise
+
     async def _respond(self, send: Send, deadline: float) -> None:
         await send(
             {"type": "http.response.start", "status": 200, "headers": self.raw_headers}
         )
 
-        async def emit(content: str) -> None:
-            await send(
-                {
-                    "type": "http.response.body",
-                    "body": _line(content=content),
-                    "more_body": True,
-                }
-            )
-
         try:
             with responses.inference_boundary():
                 async with asyncio.timeout_at(deadline):
-                    completion = await self.run(emit)
+                    completion = await self._generate(send)
                 tail = _line(
                     done=True,
                     model=self.model,
