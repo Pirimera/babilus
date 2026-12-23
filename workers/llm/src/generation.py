@@ -19,6 +19,8 @@ class Generation:
     json_mode: bool
     # Name in Ollama from the model registry. Other engines use the model ID.
     ollama_model: str | None = None
+    # Only Ollama applies it, and only in JSON mode.
+    response_schema: dict[str, object] | None = None
 
     @classmethod
     def from_payload(cls, payload: dict[str, object]) -> Generation:
@@ -33,6 +35,8 @@ class Generation:
         max_tokens = options.get("max_tokens")
         temperature = options.get("temperature")
         fmt = options.get("response_format") or options.get("format")
+        # Set by the gateway next to the options, which clients may fill in.
+        schema = payload.get("response_schema")
         return cls(
             prompt=str(payload.get("prompt") or payload.get("input", "")),
             model=str(model) if model else None,
@@ -52,6 +56,7 @@ class Generation:
             else 0.7,
             json_mode=isinstance(fmt, str) and fmt.strip().lower() == "json",
             ollama_model=str(ollama_model) if ollama_model else None,
+            response_schema=schema if isinstance(schema, dict) else None,
         )
 
 

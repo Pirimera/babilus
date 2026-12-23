@@ -325,6 +325,7 @@ async fn attempt(
             prompt,
             messages: None,
             options: &options,
+            schema: None,
         };
         if chat.stream {
             let events = permit

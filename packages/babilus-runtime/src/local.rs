@@ -89,6 +89,8 @@ pub(crate) struct Input<'a> {
     pub prompt: &'a str,
     pub messages: Option<&'a Value>,
     pub options: &'a Value,
+    /// Set by the gateway for a reviewed capability, never from client options.
+    pub schema: Option<&'a Value>,
 }
 
 impl Input<'_> {
@@ -137,7 +139,7 @@ impl Input<'_> {
                 // The client's temperature is not applied by this engine path.
                 body["options"] = json!({"num_predict":limit});
                 if self.json_mode() {
-                    body["format"] = json!("json");
+                    body["format"] = self.schema.cloned().unwrap_or_else(|| json!("json"));
                 }
             }
             Engine::Vllm => {
@@ -387,6 +389,7 @@ mod tests {
             prompt: "prompt",
             messages,
             options,
+            schema: None,
         }
     }
 
@@ -417,6 +420,16 @@ mod tests {
             json!({"model":"example/model","messages":messages,"max_tokens":45,"temperature":1.0,
                 "stream":true,"chat_template_kwargs":{"enable_thinking":false},
                 "response_format":{"type":"json_object"},"stream_options":{"include_usage":true}})
+        );
+        let schema = json!({"type":"object"});
+        let constrained = Input {
+            schema: Some(&schema),
+            ..request
+        };
+        assert_eq!(constrained.body(Engine::Ollama, false)["format"], schema);
+        assert_eq!(
+            constrained.body(Engine::Vllm, false)["response_format"],
+            json!({"type":"json_object"})
         );
         let defaults = json!({"max_tokens":1.5,"temperature":"hot","response_format":{"a":1}});
         let body = input(&defaults, None).body(Engine::Vllm, false);

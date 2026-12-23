@@ -217,6 +217,8 @@ JSON
 
 **Konum.** `start` ve `end`, gönderilen alanda sıfırdan sayılan Unicode kod noktalarıdır. Başlangıç dahil, bitiş hariçtir. JavaScript dizgeleri UTF-16 birimleri kullandığı için `Array.from(text).slice(start, end)` ile kesin. Model konum vermez. Metni alıntılar, geçit konumu hesaplar. Belgede bulunmayan veya birden çok kez geçip sırası belirtilmeyen alıntı yanıtın tamamını geçersiz kılar. Belge değiştiyse eski konumları kullanmayın.
 
+**Model isteği.** Kurumun `text_generate` istem düzenlemesi bu denetime eklenmez. Model yalnızca paketin istemini, yanıt kurallarını ve belgeyi alır. Ollama yanıtı paketin yanıt şemasına göre kısıtlar. Geçit her yanıtı yine de denetler.
+
 **Boş liste.** `checks` yalnızca tamamlanan denetimleri ve karşılaştırılan alanları listeler. Başlık yoksa `fields` yalnızca `body` içerir. HTTP 200 ile gelen boş `findings`, bu denetimlerde bulgu çıkmadığını belirtir. Metnin hatasız olduğunu göstermez. Terim sözlüğü denetimi bu sürümde yoktur.
 
 | Sonuç | Senkron | Kuyruk |

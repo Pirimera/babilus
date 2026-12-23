@@ -255,6 +255,7 @@ async fn infer(
             prompt: plan.payload["prompt"].as_str()?,
             messages: Some(&plan.payload["messages"]),
             options: &plan.payload["options"],
+            schema: plan.payload.get("response_schema"),
         };
         let reply = permit
             .run(crate::local::complete(app, mode, &input, plan.deadline))
@@ -482,6 +483,9 @@ async fn run_plan(
 pub(crate) struct LocalCapability<'a> {
     pub task: &'static str,
     pub instruction: &'a str,
+    /// With a schema the instruction is the whole system message. Without one it
+    /// follows the general prompt of the task.
+    pub reply_schema: Option<Value>,
     pub decode: &'a (dyn Fn(&str) -> Option<Value> + Sync),
     pub references: &'a [String],
     pub grant: &'a str,
