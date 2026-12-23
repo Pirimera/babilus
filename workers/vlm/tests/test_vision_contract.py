@@ -253,6 +253,19 @@ def test_vllm_receives_the_registered_model_and_inline_bytes(
     ]
 
 
+def test_a_job_without_a_model_uses_the_configured_vllm_model(
+    vllm, monkeypatch, image_base64
+) -> None:
+    reply = _choice('{"safe":true}')
+    monkeypatch.setenv("VLLM_VLM_MODEL", "served-id")
+    result, post = vllm(reply, image_base64, model=None, ollama_model=None)
+    assert result.json()["moderation"]["safe"] is True
+    assert json.loads(post.await_args.kwargs["content"])["model"] == "served-id"
+    monkeypatch.delenv("VLLM_VLM_MODEL")
+    result, post = vllm(reply, image_base64, model=None, ollama_model=None)
+    assert result.json()["status"] == "failed"
+    post.assert_not_awaited()
+
 @pytest.mark.parametrize(
     "body",
     [

@@ -334,6 +334,8 @@ def verify_config(
             )
         if plan.profile.vision_engine == "vllm" and (
             vlm.get("VLLM_VLM_URL") != "http://vllm-vlm:8001/v1"
+            or f"--served-model-name={vlm.get('VLLM_VLM_MODEL')}"
+            not in services["vllm-vlm"]["command"]
             or len(
                 {
                     services[role]["environment"].get("VISION_CONCURRENCY")

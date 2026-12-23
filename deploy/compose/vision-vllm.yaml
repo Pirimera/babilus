@@ -67,6 +67,8 @@ services:
       <<: *image-workers
       VLM_ENGINE: vllm
       VLLM_VLM_URL: http://vllm-vlm:8001/v1
+      # Photo analysis jobs name no model. This must match --served-model-name.
+      VLLM_VLM_MODEL: qwen3-vl-8b
 
   face-service:
     environment: *image-workers

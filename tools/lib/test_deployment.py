@@ -232,6 +232,7 @@ class DeploymentTests(unittest.TestCase):
         for role, key, value in (
             ("vlm-service", "VLM_ENGINE", "ollama"),
             ("vlm-service", "VLLM_VLM_URL", "http://other:8001/v1"),
+            ("vlm-service", "VLLM_VLM_MODEL", "other"),
             ("job-consumer", "VISION_CONCURRENCY", "1"),
         ):
             changed = copy.deepcopy(doc)
