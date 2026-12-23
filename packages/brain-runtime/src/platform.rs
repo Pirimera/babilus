@@ -47,6 +47,9 @@ pub fn routes() -> Router<Gateway> {
 
 // Use only an identity or a single client address. Never store the full header set.
 pub(crate) fn actor(headers: &HeaderMap) -> String {
+    if let Some(user) = crate::console::actor() {
+        return user;
+    }
     let value = |key: &str| {
         headers
             .get(key)
@@ -56,7 +59,8 @@ pub(crate) fn actor(headers: &HeaderMap) -> String {
     };
     for key in ["tailscale-user-login", "tailscale-user-name"] {
         let name = value(key);
-        if !name.is_empty() {
+        // Only a console session may be recorded as a console user.
+        if !name.is_empty() && !name.starts_with("user:") {
             return name.to_owned();
         }
     }
@@ -300,6 +304,8 @@ mod tests {
             " user@example.test ".parse().unwrap(),
         );
         assert_eq!(actor(&headers), "user@example.test");
+        headers.insert("tailscale-user-login", "user:ada".parse().unwrap());
+        assert_eq!(actor(&headers), "Alice");
     }
 
     #[test]

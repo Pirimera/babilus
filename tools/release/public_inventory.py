@@ -113,7 +113,7 @@ def category(path: str, entry: Entry) -> str:
     name = PurePosixPath(path).name
     if (
         path.startswith(("docs/archive/", "reports/", "research_notes/"))
-        or name.startswith(".job-keys.env")
+        or name.startswith((".job-keys.env", ".console-keys.env"))
         or name in {"release.env", ".release-source"}
         or (
             path.startswith("config/tenants/")

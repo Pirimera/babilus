@@ -4,31 +4,87 @@ import asyncio
 import re
 import time
 
+import httpx
 from openapi_spec_validator import validate
 
 from tests.contract.client import OPERATIONS, SPEC, ContractClient
 from tests.fixtures.fixture import fixed_worker
 from tests.parity.environment import gateways
 
+PUBLIC_CONSOLE = (
+    "/v1/console/session",
+    "/v1/console/setup",
+    "/v1/console/setup/complete",
+)
+
 
 def operations():
     validate(SPEC)
-    assert len(OPERATIONS) == sum(len(item) for item in SPEC["paths"].values()) == 71
+    assert len(OPERATIONS) == sum(len(item) for item in SPEC["paths"].values()) == 82
     return {
         name: (method.upper(), path) for name, (method, path, _) in OPERATIONS.items()
     }
+
+
+def security(method, path, role):
+    """Sessions reach only admin and console operations. Writes also need the CSRF token."""
+    session = {"consoleSession": []}
+    if method != "GET":
+        session["consoleCsrf"] = []
+    if path in ("/health", "/ready"):
+        return None
+    if path in PUBLIC_CONSOLE and not (path.endswith("/session") and method != "POST"):
+        return []
+    if path.startswith("/v1/console/"):
+        return [session]
+    if path == "/metrics":
+        return [{"adminAuth": []}]
+    if path.startswith("/v1/admin/"):
+        assert role in ("viewer", "operator", "admin"), path
+        return [{"adminAuth": []}, session]
+    assert role is None, path
+    return [{"bearerAuth": []}]
+
+
+async def probe_console(url, public_url, keys, ops):
+    admin = {"Authorization": "Bearer " + keys["admin"]}
+    async with httpx.AsyncClient(
+        base_url=url, trust_env=False, headers=admin
+    ) as client:
+        for name, (method, path) in ops.items():
+            target = re.sub(r"\{[^}]+\}", "synthetic", path)
+            required = OPERATIONS[name][2].get("security")
+            if path in ("/health", "/ready"):
+                expected = 200, None
+            elif not path.startswith(("/v1/admin/", "/v1/console/")):
+                expected = 404, "NOT_FOUND"
+            elif not required:
+                expected = 403, "ORIGIN_REJECTED"
+            else:
+                # The platform key has no meaning on this listener.
+                expected = 401, "UNAUTHORIZED"
+            response = await client.request(method, target)
+            code = response.json().get("detail", {}).get("error", {}).get("code")
+            assert (response.status_code, code) == expected, name
+            assert response.headers["cache-control"] == "no-store", name
+            if path.startswith("/v1/console/"):
+                hidden = await client.request(method, public_url + target)
+                assert hidden.status_code == 404, name
+        assert (await client.get("/unknown")).status_code == 404
 
 
 async def probe(client, keys, ops, role):
     failures = []
     for name, (method, path) in ops.items():
         target = re.sub(r"\{[^}]+\}", "synthetic", path)
-        security = OPERATIONS[name][2].get("security")
+        spec = OPERATIONS[name][2]
+        assert spec.get("security") == security(
+            method, path, spec.get("x-required-role")
+        ), name
+        if path.startswith("/v1/console/"):
+            continue
         public = path in ("/health", "/ready")
         admin = path.startswith("/v1/admin/") or path == "/metrics"
-        assert security == (
-            None if public else [{"adminAuth" if admin else "bearerAuth": []}]
-        )
         if not public:
             wrong = keys["normal" if admin else "admin"]
             rejected = await client.request(
@@ -55,7 +111,8 @@ async def probe(client, keys, ops, role):
             response.text,
         )
     )
-    expected = set(ops) - {"getMetrics"}
+    # The public port does not route the console paths probed above.
+    expected = set(ops) - {"getMetrics"} | {"unmatched"}
     assert not failures and actual == expected, (
         failures,
         sorted(expected - actual),
@@ -97,7 +154,10 @@ async def main():
     async with fixed_worker() as (worker, port):
         for identity in (False, True):
             async with gateways(
-                port, identity=identity, rate_limit=2 if identity else 500
+                port,
+                identity=identity,
+                rate_limit=2 if identity else 500,
+                console=not identity,
             ) as (
                 roles,
                 keys,
@@ -108,6 +168,7 @@ async def main():
                         if identity:
                             await authorization(client, keys, redis)
                         else:
+                            await probe_console(keys["console"][name], url, keys, ops)
                             await probe(client, keys, ops, name)
                             for method, path in ops.values():
                                 if (
@@ -142,13 +203,15 @@ async def main():
                                 "usage_daily",
                                 "job_deliveries",
                                 "feedback",
+                                "console_users",
+                                "console_sessions",
                             ):
                                 assert not await db.fetchval(
                                     f"SELECT EXISTS(SELECT FROM {table})"
                                 ), table
                             assert not await redis.keys("queue:jobs:*")
         assert not worker.calls
-    print("71 HTTP operations, route labels, identity and per-tenant rate limits OK")
+    print("82 HTTP operations, route labels, identity and per-tenant rate limits OK")
 
 
 if __name__ == "__main__":

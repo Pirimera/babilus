@@ -5,6 +5,7 @@ mod cloud;
 mod cloud_routes;
 mod config;
 mod config_write;
+mod console;
 mod consumer;
 mod dispatch;
 mod embedding;
@@ -52,6 +53,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::{net::TcpListener, time::timeout};
+use tokio_util::sync::CancellationToken;
 
 #[derive(Debug)]
 pub struct StartupError(pub &'static str);
@@ -91,6 +93,8 @@ struct Gateway {
     metrics: Arc<operations::Metrics>,
     config: Arc<config::Config>,
     admin_digest: Option<[u8; 32]>,
+    /// Settings of the separate console listener. `None` leaves it closed.
+    console: Option<Arc<console::Console>>,
     require_identity: bool,
     http: reqwest::Client,
     workers: runtime::Workers,
@@ -106,6 +110,10 @@ fn digest(value: &str) -> [u8; 32] {
 impl Gateway {
     fn admin(&self, headers: &HeaderMap) -> Result<(), Error> {
         use subtle::ConstantTimeEq;
+        // The console listener has already checked the session and role.
+        if console::actor().is_some() {
+            return Ok(());
+        }
         let unauthorized = |msg| Error::new(StatusCode::UNAUTHORIZED, "UNAUTHORIZED", msg);
         if self.require_identity
             && !["tailscale-user-login", "x-tailscale-user-login"]
@@ -212,6 +220,8 @@ struct Error {
     message: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     attempts: Option<Vec<Value>>,
+    #[serde(skip)]
+    retry_after: Option<u64>,
 }
 impl Error {
     fn task_unavailable() -> Self {
@@ -228,6 +238,7 @@ impl Error {
             code,
             message,
             attempts: None,
+            retry_after: None,
         }
     }
     fn invalid() -> Self {
@@ -265,7 +276,11 @@ impl Error {
 
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
+        let retry_after = self.retry_after;
         let mut res = (self.status, Json(json!({"detail":{"error":self}}))).into_response();
+        if let Some(seconds) = retry_after {
+            res.headers_mut().insert("retry-after", seconds.into());
+        }
         if self.code == "RATE_LIMIT_EXCEEDED" {
             res.headers_mut()
                 .insert("retry-after", (60 - now() % 60).into());
@@ -301,14 +316,16 @@ pub async fn serve_gateway() -> Result<(), StartupError> {
         [] => serve(state).await,
         [flag] if flag == "--check" && state.bind.is_some() => Ok(()),
         [flag] if flag == "--probe" && state.bind.is_some() => runtime::probe(&state).await,
+        [command, username] if command == "console-setup" => {
+            console::issue_from_server(&state, username).await
+        }
         _ => Err(StartupError("gateway arguments")),
     };
     finish(tracker, result).await
 }
 
-async fn serve(state: Gateway) -> Result<(), StartupError> {
-    let bind = state.bind.unwrap_or_else(|| ([127, 0, 0, 1], 0).into());
-    let routes = Router::new()
+fn routes() -> Router<Gateway> {
+    Router::new()
         .route("/v1/chat/completions", post(complete))
         .merge(audio::routes())
         .merge(capabilities::routes())
@@ -327,33 +344,68 @@ async fn serve(state: Gateway) -> Result<(), StartupError> {
         .merge(text::routes())
         .merge(embedding::routes())
         .merge(feedback::routes())
-        .merge(operations::routes());
+        .merge(operations::routes())
+}
+
+async fn bind(address: SocketAddr) -> Result<TcpListener, StartupError> {
+    let listener = TcpListener::bind(address)
+        .await
+        .map_err(|_| StartupError("listener"))?;
+    let port = listener
+        .local_addr()
+        .map_err(|_| StartupError("listener"))?
+        .port();
+    println!("{port}");
+    Ok(listener)
+}
+
+async fn accept(
+    listener: TcpListener,
+    app: Router,
+    stop: CancellationToken,
+) -> Result<(), StartupError> {
+    let listener = listener.tap_io(|stream| {
+        let _ = stream.set_nodelay(true);
+    });
+    axum::serve(listener, app)
+        .with_graceful_shutdown(stop.cancelled_owned())
+        .await
+        .map_err(|_| StartupError("http server"))
+}
+
+async fn serve(state: Gateway) -> Result<(), StartupError> {
     // Isolated runs refresh on request only, which keeps their traffic deterministic.
     if state.bind.is_some() {
         model_catalog::schedule(state.clone());
     }
-    let app = operations::instrument(routes, &state).with_state(state);
-    let listener = TcpListener::bind(bind)
-        .await
-        .map_err(|_| StartupError("listener"))?;
-    println!(
-        "{}",
-        listener
-            .local_addr()
-            .map_err(|_| StartupError("listener"))?
-            .port()
+    let stop = CancellationToken::new();
+    let public = accept(
+        bind(state.bind.unwrap_or_else(|| ([127, 0, 0, 1], 0).into())).await?,
+        operations::instrument(routes(), &state).with_state(state.clone()),
+        stop.clone(),
     );
-    let listener = listener.tap_io(|stream| {
-        let _ = stream.set_nodelay(true);
-    });
+    // Sessions exist on their own port, because tunnels can expose the public one.
+    let console = match &state.console {
+        Some(console) => {
+            let gated = console::protect(routes().merge(console::routes()), &state);
+            let app = operations::instrument(gated, &state).with_state(state.clone());
+            Some(accept(bind(console.bind).await?, app, stop.clone()))
+        }
+        None => None,
+    };
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
         .map_err(|_| StartupError("signal"))?;
-    axum::serve(listener, app)
-        .with_graceful_shutdown(async move {
-            tokio::select! { _=term.recv()=>(), _=tokio::signal::ctrl_c()=>() }
-        })
-        .await
-        .map_err(|_| StartupError("http server"))
+    tokio::spawn(async move {
+        tokio::select! { _=term.recv()=>(), _=tokio::signal::ctrl_c()=>() }
+        stop.cancel();
+    });
+    tokio::try_join!(public, async {
+        match console {
+            Some(server) => server.await,
+            None => Ok(()),
+        }
+    })
+    .map(|_| ())
 }
 
 #[cfg(test)]

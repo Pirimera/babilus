@@ -283,6 +283,56 @@ async def check_circuit(env, normal, hits):
             await ask(client, skipped=True)
 
 
+async def check_console(db, env):
+    """The console listener opens only with complete settings of its own."""
+    closed = env | {"CONSOLE_BIND_PORT": reserve()}
+    url = address(closed["CONSOLE_BIND_PORT"])
+    async with running(EXE, closed), httpx.AsyncClient(trust_env=False) as client:
+        try:
+            await client.get(url + "/health")
+        except httpx.ConnectError:
+            pass
+        else:
+            raise AssertionError("Console listener opened without an origin")
+    key = json.dumps({"v1": base64.b64encode(secrets.token_bytes(32)).decode()})
+    console = closed | {
+        "CONSOLE_ORIGIN": "https://console.example.test",
+        "CONSOLE_SECRET_KEYS": key,
+    }
+    for stage, changes in (
+        ("CONSOLE_ORIGIN", {"CONSOLE_ORIGIN": "http://console.example.test"}),
+        ("CONSOLE_SECRET_KEYS", {"CONSOLE_SECRET_KEYS": ""}),
+        ("console keyring", {"CONSOLE_SECRET_KEYS": "{}"}),
+        ("CONSOLE_BIND_PORT", {"CONSOLE_BIND_PORT": "0"}),
+        (
+            "CONSOLE_SECRET_KEYS must differ from job keys",
+            {"CONSOLE_SECRET_KEYS": env["JOB_SECRET_KEYS"]},
+        ),
+    ):
+        await reject(EXE, console, stage, **changes)
+    async with process(EXE, console, "console-setup", "ada") as child:
+        out, err = await asyncio.wait_for(child.communicate(), 8)
+        assert child.returncode == 0 and not err and b"ada (admin)" in out
+    async with running(EXE, console) as gateway:
+        assert (await gateway.get("/v1/console/session")).status_code == 404
+        async with httpx.AsyncClient(base_url=url, trust_env=False) as client:
+            assert (await client.get("/health")).json() == {"status": "ok"}
+            assert (await client.get("/v1/console/session")).status_code == 401
+            assert (await client.get("/metrics")).status_code == 404
+    # A missing key version stops the console. The gateway still starts without it.
+    await reject(
+        EXE,
+        console,
+        "console key versions",
+        CONSOLE_SECRET_KEYS=key.replace('"v1"', '"v2"'),
+        CONSOLE_SECRET_ACTIVE_VERSION="v2",
+    )
+    async with process(EXE, env, "--check") as child:
+        assert await asyncio.wait_for(child.communicate(), 6) == (b"", b"")
+        assert child.returncode == 0
+    await db.execute("DELETE FROM console_users")
+
+
 async def check_direct(env, hits):
     """Settings, health and the deployment probe without llm-service."""
     direct = env | {
@@ -590,6 +640,7 @@ async def main():
             )
             await check_provider_catalog(root, env)
             await exercise(db, env, keys["normal"], receiver, cb, hits)
+            await check_console(db, env)
             await check_direct(env, hits)
             await check_circuit(env, keys["normal"], hits)
             await db.execute(

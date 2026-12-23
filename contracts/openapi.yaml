@@ -17,6 +17,13 @@ info:
 
     Auth: Bearer tenant API key. Admin routes use platform admin key.
 
+    The optional console listener serves /v1/console and accepts a signed-in
+    session on /v1/admin. x-required-role is the smallest role for a session:
+    viewer, operator or admin, each including the previous one. The gateway
+    port answers 404 for /v1/console and ignores the session cookie. The console
+    listener answers 404 for every other operation except /health and /ready
+    and ignores the platform key.
+
     On the vps-cpu device, inference is limited to rewrite, summarize, generate,
     translate, chat and queued content.enrich. Each requires tenant permission
     and a configured external text provider. On cpu-cloud, local route slots
@@ -36,6 +43,8 @@ info:
 servers:
   - url: http://127.0.0.1:3080
     description: Local gateway
+  - url: http://127.0.0.1:3082
+    description: Console listener. Reached through the console proxy, never through a tunnel.
 
 tags:
   - name: health
@@ -47,6 +56,7 @@ tags:
   - name: jobs
   - name: training
   - name: admin
+  - name: console
 
 paths:
   /health:
@@ -1145,8 +1155,10 @@ paths:
       tags: [admin]
       summary: Platform default voice profile catalog
       operationId: getAdminVoiceCatalog
+      x-required-role: viewer
       security:
         - adminAuth: []
+        - consoleSession: []
       responses:
         "200":
           description: Voice catalog
@@ -1156,14 +1168,19 @@ paths:
                 $ref: "#/components/schemas/VoiceCatalog"
         "503":
           $ref: "#/components/responses/ConfigUnavailable"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
         "401":
           $ref: "#/components/responses/Unauthorized"
     put:
       tags: [admin]
       summary: Update platform default voice profile catalog
       operationId: putAdminVoiceCatalog
+      x-required-role: admin
       security:
         - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
       requestBody:
         required: true
         content:
@@ -1181,6 +1198,8 @@ paths:
           $ref: "#/components/responses/ConfigRevisionConflict"
         "503":
           $ref: "#/components/responses/ConfigUnavailable"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "422":
@@ -1197,8 +1216,10 @@ paths:
       tags: [admin]
       summary: List synced tenant policies
       operationId: listTenants
+      x-required-role: viewer
       security:
         - adminAuth: []
+        - consoleSession: []
       responses:
         "200":
           description: Tenants in the durable policy store
@@ -1211,6 +1232,8 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/TenantSummary"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "503":
@@ -1221,8 +1244,10 @@ paths:
       tags: [admin]
       summary: Get tenant policy
       operationId: getTenantPolicy
+      x-required-role: admin
       security:
         - adminAuth: []
+        - consoleSession: []
       parameters:
         - $ref: "#/components/parameters/TenantIdPath"
       responses:
@@ -1244,6 +1269,8 @@ paths:
                     properties:
                       tenant_id: {type: string}
                       status: {const: not_synced}
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "503":
@@ -1252,8 +1279,11 @@ paths:
       tags: [admin]
       summary: Sync tenant policy
       operationId: putTenantPolicy
+      x-required-role: admin
       security:
         - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
       parameters:
         - $ref: "#/components/parameters/TenantIdPath"
         - name: If-Match
@@ -1275,6 +1305,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TenantPolicy"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "409":
@@ -1299,8 +1331,10 @@ paths:
       tags: [admin]
       summary: Tenant usage stats
       operationId: getUsage
+      x-required-role: viewer
       security:
         - adminAuth: []
+        - consoleSession: []
       parameters:
         - $ref: "#/components/parameters/TenantIdQuery"
       responses:
@@ -1310,6 +1344,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/UsageResponse"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
+        "503":
+          $ref: "#/components/responses/ConsoleAuthUnavailable"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "422":
@@ -1320,8 +1358,10 @@ paths:
       tags: [admin]
       summary: Platform routing defaults and task catalog
       operationId: getRoutingCatalog
+      x-required-role: viewer
       security:
         - adminAuth: []
+        - consoleSession: []
       responses:
         "200":
           description: Routing catalog
@@ -1331,14 +1371,19 @@ paths:
                 $ref: "#/components/schemas/RoutingCatalogResponse"
         "503":
           $ref: "#/components/responses/ConfigUnavailable"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
         "401":
           $ref: "#/components/responses/Unauthorized"
     put:
       tags: [admin]
       summary: Update platform task routing defaults
       operationId: updateRoutingCatalog
+      x-required-role: admin
       security:
         - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
       requestBody:
         required: true
         content:
@@ -1362,6 +1407,8 @@ paths:
           $ref: "#/components/responses/ConfigRevisionConflict"
         "503":
           $ref: "#/components/responses/ConfigUnavailable"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "422":
@@ -1372,6 +1419,7 @@ paths:
       tags: [admin]
       summary: Effective routing for task (platform or tenant)
       operationId: getEffectiveRouting
+      x-required-role: viewer
       description: |
         For capability access use the exact feature key as task, for example
         capability.evidence.quote@1.0.0. This requires one tenant_id and one task,
@@ -1382,6 +1430,7 @@ paths:
         sources or run inference.
       security:
         - adminAuth: []
+        - consoleSession: []
       parameters:
         - name: tenant_id
           in: query
@@ -1424,6 +1473,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HTTPErrorResponse"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "422":
@@ -1436,6 +1487,7 @@ paths:
       tags: [admin]
       summary: Validate tenant routing policy (dry-run)
       operationId: validateRoutingPolicy
+      x-required-role: operator
       description: |
         Optionally preview a capability under the proposed policy without saving it.
         With a selector, task must be the only query field and occur exactly once.
@@ -1443,6 +1495,8 @@ paths:
         capability_decision.allowed separately. The result does not authorize a run.
       security:
         - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
       parameters:
         - name: task
           in: query
@@ -1466,6 +1520,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RoutingValidationResponse"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
+        "503":
+          $ref: "#/components/responses/ConsoleAuthUnavailable"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "422":
@@ -1476,8 +1534,10 @@ paths:
       tags: [admin]
       summary: Platform prompt templates by task and locale
       operationId: getPromptsCatalog
+      x-required-role: viewer
       security:
         - adminAuth: []
+        - consoleSession: []
       responses:
         "200":
           description: Prompt catalog
@@ -1487,14 +1547,19 @@ paths:
                 $ref: "#/components/schemas/PromptCatalogResponse"
         "503":
           $ref: "#/components/responses/ConfigUnavailable"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
         "401":
           $ref: "#/components/responses/Unauthorized"
     put:
       tags: [admin]
       summary: Update platform prompt templates
       operationId: updatePromptsCatalog
+      x-required-role: admin
       security:
         - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
       requestBody:
         required: true
         content:
@@ -1512,6 +1577,8 @@ paths:
           $ref: "#/components/responses/ConfigRevisionConflict"
         "503":
           $ref: "#/components/responses/ConfigUnavailable"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "422":
@@ -1528,8 +1595,10 @@ paths:
       tags: [admin]
       summary: Effective prompt for task and locale (optional tenant overrides)
       operationId: getEffectivePrompt
+      x-required-role: viewer
       security:
         - adminAuth: []
+        - consoleSession: []
       parameters:
         - name: tenant_id
           in: query
@@ -1569,6 +1638,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HTTPErrorResponse"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "422":
@@ -1581,8 +1652,10 @@ paths:
       tags: [admin]
       summary: Cloud provider registry with key status (no secrets)
       operationId: listProviders
+      x-required-role: viewer
       security:
         - adminAuth: []
+        - consoleSession: []
       responses:
         "200":
           description: Providers
@@ -1595,6 +1668,10 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/ProviderStatus"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
+        "503":
+          $ref: "#/components/responses/ConsoleAuthUnavailable"
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -1603,6 +1680,7 @@ paths:
       tags: [admin]
       summary: Live provider model lists and suggested local models
       operationId: listModelCatalog
+      x-required-role: viewer
       description: |
         Returns the last model list retrieved from each configured provider. A
         failed refresh keeps the previous list and reports an error label. A
@@ -1610,6 +1688,7 @@ paths:
         model grants no access. Only registered models are eligible for routing.
       security:
         - adminAuth: []
+        - consoleSession: []
       responses:
         "200":
           description: Model catalog
@@ -1617,6 +1696,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ModelCatalogResponse"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "503":
@@ -1627,6 +1708,7 @@ paths:
       tags: [admin]
       summary: Retrieve current model lists from configured providers
       operationId: refreshModelCatalog
+      x-required-role: operator
       description: |
         Contacts only providers with a configured credential, at their fixed
         addresses, and reads their public deprecation pages without a credential.
@@ -1635,6 +1717,8 @@ paths:
         provider failures are reported in the response.
       security:
         - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
       responses:
         "200":
           description: Refreshed model catalog
@@ -1642,6 +1726,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ModelCatalogResponse"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "409":
@@ -1658,12 +1744,14 @@ paths:
       tags: [admin]
       summary: Platform routes that use a cloud model
       operationId: listCloudRoutes
+      x-required-role: viewer
       description: |
         Lists the cloud model of each task route and of the device profile. `newer`
         is the highest listed version in the same model series. `retirement` comes
         from the provider's public deprecation page or a manual entry.
       security:
         - adminAuth: []
+        - consoleSession: []
       responses:
         "200":
           description: Current cloud routes
@@ -1671,6 +1759,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CloudRouteList"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "503":
@@ -1685,6 +1775,7 @@ paths:
       tags: [admin]
       summary: Replace the model of a cloud route after a trial
       operationId: updateCloudRoute
+      x-required-role: admin
       description: |
         The provider must list the model and answer a small synthetic request. The
         change registers the model for the route's tasks. A failed trial changes
@@ -1694,6 +1785,8 @@ paths:
         and cloud permissions are not changed.
       security:
         - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
       parameters:
         - name: route_id
           in: path
@@ -1713,6 +1806,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CloudRouteList"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -1741,11 +1836,14 @@ paths:
       tags: [admin]
       summary: Enter or remove a confirmed retirement date
       operationId: setModelRetirement
+      x-required-role: admin
       description: |
         A manual date takes precedence over the provider's page and counts as
         confirmed. Null removes the manual date.
       security:
         - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
       requestBody:
         required: true
         content:
@@ -1765,6 +1863,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CloudRouteList"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -1787,12 +1887,14 @@ paths:
       tags: [admin]
       summary: Search Hugging Face models with device compatibility
       operationId: searchHubModels
+      x-required-role: viewer
       description: |
         An empty query returns the recommended models and saved favorites. A query
         is sent to Hugging Face. Search results estimate memory from the parameter
         count. Open a model for exact file sizes.
       security:
         - adminAuth: []
+        - consoleSession: []
       parameters:
         - name: query
           in: query
@@ -1804,6 +1906,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HubSearchResponse"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "422":
@@ -1820,11 +1924,13 @@ paths:
       tags: [admin]
       summary: Model files and compatibility with this device
       operationId: getHubModel
+      x-required-role: viewer
       description: |
         Lists each downloadable file with its size, estimated memory and the reasons
         that prevent an installation.
       security:
         - adminAuth: []
+        - consoleSession: []
       parameters:
         - $ref: "#/components/parameters/HubPublisher"
         - $ref: "#/components/parameters/HubName"
@@ -1835,6 +1941,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HubModelResponse"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -1857,16 +1965,21 @@ paths:
       tags: [admin]
       summary: Save a model as a favorite
       operationId: addHubFavorite
+      x-required-role: operator
       description: |
         Accepts existing repositories. A site can keep 50 favorites.
       security:
         - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
       parameters:
         - $ref: "#/components/parameters/HubPublisher"
         - $ref: "#/components/parameters/HubName"
       responses:
         "204":
           description: Saved
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -1893,16 +2006,21 @@ paths:
       tags: [admin]
       summary: Remove a favorite
       operationId: removeHubFavorite
+      x-required-role: operator
       description: |
         Installed weights are not affected.
       security:
         - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
       parameters:
         - $ref: "#/components/parameters/HubPublisher"
         - $ref: "#/components/parameters/HubName"
       responses:
         "204":
           description: Saved
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "422":
@@ -1919,10 +2037,12 @@ paths:
       tags: [admin]
       summary: Recent model downloads
       operationId: listModelInstalls
+      x-required-role: viewer
       description: |
         Returns the latest 50 downloads with their progress.
       security:
         - adminAuth: []
+        - consoleSession: []
       responses:
         "200":
           description: Result
@@ -1930,6 +2050,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ModelInstallList"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "503":
@@ -1942,6 +2064,7 @@ paths:
       tags: [admin]
       summary: Download a compatible model file
       operationId: installHubModel
+      x-required-role: admin
       description: |
         Repeats the compatibility check with current file sizes and device facts. The
         local engine downloads the file and must report the reviewed SHA-256 digest.
@@ -1950,6 +2073,8 @@ paths:
         before it can serve requests.
       security:
         - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
       requestBody:
         required: true
         content:
@@ -1963,6 +2088,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ModelInstall"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -1991,11 +2118,13 @@ paths:
       tags: [admin]
       summary: State of the optional vLLM model server
       operationId: getModelServer
+      x-required-role: viewer
       description: |
         The server runs one downloaded safetensors model at a time. It is an optional
         part of an installation. Its state is unavailable when it is not running.
       security:
         - adminAuth: []
+        - consoleSession: []
       responses:
         "200":
           description: Result
@@ -2003,6 +2132,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ModelServer"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "503":
@@ -2015,6 +2146,7 @@ paths:
       tags: [admin]
       summary: Start a downloaded model or stop the server
       operationId: updateModelServer
+      x-required-role: admin
       description: |
         A repository starts that model and stops the current one. Null stops it.
         Starting unloads idle Ollama models and holds the local text GPU until the
@@ -2022,6 +2154,8 @@ paths:
         meanwhile. Starting a model does not change routing.
       security:
         - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
       requestBody:
         required: true
         content:
@@ -2035,6 +2169,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ModelServer"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -2065,10 +2201,13 @@ paths:
       tags: [admin]
       summary: Cancel a running download
       operationId: cancelModelInstall
+      x-required-role: admin
       description: |
         Partially downloaded data stays in the engine and is reused by a new attempt.
       security:
         - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
       parameters:
         - name: install_id
           in: path
@@ -2077,6 +2216,8 @@ paths:
       responses:
         "204":
           description: Saved
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -2099,8 +2240,10 @@ paths:
       tags: [admin]
       summary: List registered models
       operationId: listModels
+      x-required-role: viewer
       security:
         - adminAuth: []
+        - consoleSession: []
       responses:
         "200":
           description: Models
@@ -2113,6 +2256,10 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/ModelInfo"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
+        "503":
+          $ref: "#/components/responses/ConsoleAuthUnavailable"
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -2124,8 +2271,11 @@ paths:
         Publication is blocked until trained weights, an independent evaluation
         and worker activation can be verified. Caller-supplied paths are ignored.
       operationId: promoteModel
+      x-required-role: admin
       security:
         - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
       parameters:
         - name: model_id
           in: path
@@ -2133,6 +2283,10 @@ paths:
           schema:
             type: string
       responses:
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
+        "503":
+          $ref: "#/components/responses/ConsoleAuthUnavailable"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -2153,8 +2307,11 @@ paths:
       tags: [admin]
       summary: Drain job queue
       operationId: drainQueue
+      x-required-role: operator
       security:
         - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
       parameters:
         - name: leave_maintenance_on
           in: query
@@ -2171,6 +2328,10 @@ paths:
                   status: {type: string, enum: [drained, draining]}
                   queue_depth: {type: integer}
                   maintenance_mode: {type: boolean}
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
+        "503":
+          $ref: "#/components/responses/ConsoleAuthUnavailable"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "422":
@@ -2181,8 +2342,11 @@ paths:
       tags: [admin]
       summary: Enable or disable maintenance mode
       operationId: setMaintenanceMode
+      x-required-role: operator
       security:
         - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
       requestBody:
         required: true
         content:
@@ -2203,6 +2367,10 @@ paths:
                 required: [enabled]
                 properties:
                   enabled: {type: boolean}
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
+        "503":
+          $ref: "#/components/responses/ConsoleAuthUnavailable"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "422":
@@ -2213,8 +2381,10 @@ paths:
       tags: [admin]
       summary: Get job-consumer runtime settings
       operationId: getJobConsumerSettings
+      x-required-role: viewer
       security:
         - adminAuth: []
+        - consoleSession: []
       responses:
         "200":
           description: Current concurrency and bounds
@@ -2222,6 +2392,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/JobConsumerSettings"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
+        "503":
+          $ref: "#/components/responses/ConsoleAuthUnavailable"
         "401":
           $ref: "#/components/responses/Unauthorized"
     put:
@@ -2231,8 +2405,11 @@ paths:
         Persists concurrency to Redis. Job-consumer reloads within a few seconds
         without restart. Bounds are 1–16.
       operationId: updateJobConsumerSettings
+      x-required-role: operator
       security:
         - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
       requestBody:
         required: true
         content:
@@ -2254,6 +2431,10 @@ paths:
                 $ref: "#/components/schemas/JobConsumerSettings"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
+        "503":
+          $ref: "#/components/responses/ConsoleAuthUnavailable"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "422":
@@ -2265,8 +2446,11 @@ paths:
       summary: Requeue a failed job
       description: On vps-cpu an eligible route is required before resetting the job or its callback key.
       operationId: requeueJob
+      x-required-role: operator
       security:
         - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
       parameters:
         - $ref: "#/components/parameters/JobId"
       requestBody:
@@ -2305,6 +2489,8 @@ paths:
                 $ref: "#/components/schemas/HTTPErrorResponse"
         "503":
           $ref: "#/components/responses/InferenceUnavailable"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "422":
@@ -2315,8 +2501,10 @@ paths:
       tags: [admin]
       summary: List platform audit log entries
       operationId: listAuditLog
+      x-required-role: operator
       security:
         - adminAuth: []
+        - consoleSession: []
       parameters:
         - name: tenant_id
           in: query
@@ -2359,6 +2547,10 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/AuditLogEntry"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
+        "503":
+          $ref: "#/components/responses/ConsoleAuthUnavailable"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "422":
@@ -2375,8 +2567,10 @@ paths:
       tags: [admin]
       summary: Export audit log as CSV
       operationId: exportAuditLog
+      x-required-role: admin
       security:
         - adminAuth: []
+        - consoleSession: []
       parameters:
         - name: tenant_id
           in: query
@@ -2417,6 +2611,10 @@ paths:
             text/csv:
               schema:
                 type: string
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
+        "503":
+          $ref: "#/components/responses/ConsoleAuthUnavailable"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "422":
@@ -2433,8 +2631,10 @@ paths:
       tags: [admin]
       summary: List whitelisted compose services for log tailing
       operationId: listLogServices
+      x-required-role: operator
       security:
         - adminAuth: []
+        - consoleSession: []
       responses:
         "200":
           description: Service list with container state
@@ -2447,6 +2647,10 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/LogServiceEntry"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
+        "503":
+          $ref: "#/components/responses/ConsoleAuthUnavailable"
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -2455,8 +2659,10 @@ paths:
       tags: [admin]
       summary: Tail recent logs for a whitelisted service
       operationId: getServiceLogs
+      x-required-role: operator
       security:
         - adminAuth: []
+        - consoleSession: []
       parameters:
         - name: service
           in: path
@@ -2478,6 +2684,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ServiceLogsResponse"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "422":
@@ -2506,8 +2714,10 @@ paths:
       tags: [admin]
       summary: Stream service logs (SSE)
       operationId: streamServiceLogs
+      x-required-role: operator
       security:
         - adminAuth: []
+        - consoleSession: []
       parameters:
         - name: service
           in: path
@@ -2536,6 +2746,8 @@ paths:
             text/event-stream:
               schema:
                 type: string
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "422":
@@ -2564,8 +2776,10 @@ paths:
       tags: [admin]
       summary: Detailed health (GPU, queue, workers)
       operationId: getHealthDetail
+      x-required-role: viewer
       security:
         - adminAuth: []
+        - consoleSession: []
       responses:
         "200":
           description: Detail
@@ -2573,6 +2787,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthDetailResponse"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
+        "503":
+          $ref: "#/components/responses/ConsoleAuthUnavailable"
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -2581,8 +2799,11 @@ paths:
       tags: [admin]
       summary: Platform playground — text rewrite (platform defaults)
       operationId: adminPlaygroundTextRewrite
+      x-required-role: operator
       security:
         - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
       requestBody:
         required: true
         content:
@@ -2614,8 +2835,11 @@ paths:
       tags: [admin]
       summary: Platform playground — text summarize (platform defaults)
       operationId: adminPlaygroundTextSummarize
+      x-required-role: operator
       security:
         - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
       requestBody:
         required: true
         content:
@@ -2647,8 +2871,11 @@ paths:
       tags: [admin]
       summary: Platform playground — text generate (platform defaults)
       operationId: adminPlaygroundTextGenerate
+      x-required-role: operator
       security:
         - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
       requestBody:
         required: true
         content:
@@ -2680,8 +2907,11 @@ paths:
       tags: [admin]
       summary: Platform playground — text translate (platform defaults)
       operationId: adminPlaygroundTextTranslate
+      x-required-role: operator
       security:
         - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
       requestBody:
         required: true
         content:
@@ -2713,8 +2943,11 @@ paths:
       tags: [admin]
       summary: Platform playground — vision analyze (platform defaults)
       operationId: adminPlaygroundVisionAnalyze
+      x-required-role: operator
       security:
         - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
       requestBody:
         required: true
         content:
@@ -2744,6 +2977,306 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HTTPErrorResponse"
+  /v1/console/session:
+    post:
+      tags: [console]
+      operationId: createConsoleSession
+      summary: Sign in with a password and a TOTP code
+      description: |
+        Takes both factors in one request. Every failure returns the same 401,
+        so the response does not reveal whether the user, password or code was
+        wrong. An unknown user costs the same password hash as a known one.
+        A code is accepted once. Origin must match the configured console origin.
+        Attempts are limited per user and per client address. Limits delay
+        further attempts and never lock an account permanently.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/ConsoleOrigin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ConsoleSignInRequest"}
+      responses:
+        "201":
+          description: Signed in. A new session token replaces any token the browser sent.
+          headers:
+            Set-Cookie:
+              description: "__Host-babilus_session with Secure, HttpOnly, SameSite=Strict and Path=/"
+              schema: {type: string}
+            Cache-Control: {$ref: "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConsoleSession"}
+        "401": {$ref: "#/components/responses/ConsoleInvalidCredentials"}
+        "403": {$ref: "#/components/responses/ConsoleOriginRejected"}
+        "422": {$ref: "#/components/responses/InvalidRequest"}
+        "429": {$ref: "#/components/responses/SignInLimited"}
+        "503": {$ref: "#/components/responses/ConsoleAuthUnavailable"}
+    get:
+      tags: [console]
+      operationId: getConsoleSession
+      summary: Read the current user, role and CSRF token
+      description: Does not extend the idle timeout, so an open tab cannot keep a session alive by polling.
+      security: [{consoleSession: []}]
+      responses:
+        "200":
+          description: Active session
+          headers:
+            Cache-Control: {$ref: "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConsoleSession"}
+        "401": {$ref: "#/components/responses/ConsoleUnauthorized"}
+        "503": {$ref: "#/components/responses/ConsoleAuthUnavailable"}
+    delete:
+      tags: [console]
+      operationId: deleteConsoleSession
+      summary: Sign out
+      security: [{consoleSession: [], consoleCsrf: []}]
+      responses:
+        "204":
+          description: Session revoked and cookie cleared
+        "401": {$ref: "#/components/responses/ConsoleUnauthorized"}
+        "403": {$ref: "#/components/responses/ConsoleForbidden"}
+        "503": {$ref: "#/components/responses/ConsoleAuthUnavailable"}
+
+  /v1/console/password:
+    put:
+      tags: [console]
+      operationId: changeConsolePassword
+      summary: Change your own password
+      description: Requires the current password and a new TOTP code. Revokes every other session of the user.
+      security: [{consoleSession: [], consoleCsrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [current_password, new_password, code]
+              properties:
+                current_password: {$ref: "#/components/schemas/ConsolePassword"}
+                new_password: {$ref: "#/components/schemas/ConsoleNewPassword"}
+                code: {$ref: "#/components/schemas/ConsoleTotpCode"}
+      responses:
+        "204":
+          description: Password changed
+        "401":
+          description: UNAUTHORIZED for a missing session, INVALID_CREDENTIALS for a wrong password or code.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+        "403": {$ref: "#/components/responses/ConsoleForbidden"}
+        "422": {$ref: "#/components/responses/ConsoleInvalidPassword"}
+        "429": {$ref: "#/components/responses/SignInLimited"}
+        "503": {$ref: "#/components/responses/ConsoleAuthUnavailable"}
+
+  /v1/console/setup:
+    post:
+      tags: [console]
+      operationId: startConsoleSetup
+      summary: Read the TOTP secret for a setup token
+      description: |
+        Used for a new account and after a reset. The token comes from an
+        administrator or from the server command. Repeating the request before
+        completion returns the same secret. The console keeps the token in the
+        URL fragment, which browsers do not send to servers.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/ConsoleOrigin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [setup_token]
+              properties:
+                setup_token: {$ref: "#/components/schemas/ConsoleSetupToken"}
+      responses:
+        "200":
+          description: Pending enrollment
+          headers:
+            Cache-Control: {$ref: "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [username, totp_secret, otpauth_uri, expires_at]
+                properties:
+                  username: {$ref: "#/components/schemas/ConsoleUsername"}
+                  totp_secret:
+                    type: string
+                    description: Base32 secret for manual entry
+                  otpauth_uri: {type: string, format: uri}
+                  expires_at: {type: string, format: date-time}
+        "401": {$ref: "#/components/responses/ConsoleInvalidSetupToken"}
+        "403": {$ref: "#/components/responses/ConsoleOriginRejected"}
+        "422": {$ref: "#/components/responses/InvalidRequest"}
+        "429": {$ref: "#/components/responses/SignInLimited"}
+        "503": {$ref: "#/components/responses/ConsoleAuthUnavailable"}
+
+  /v1/console/setup/complete:
+    post:
+      tags: [console]
+      operationId: completeConsoleSetup
+      summary: Set the password and confirm TOTP
+      description: Activates the account and consumes the token. A wrong code keeps the token valid. The user then signs in.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/ConsoleOrigin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [setup_token, password, code]
+              properties:
+                setup_token: {$ref: "#/components/schemas/ConsoleSetupToken"}
+                password: {$ref: "#/components/schemas/ConsoleNewPassword"}
+                code: {$ref: "#/components/schemas/ConsoleTotpCode"}
+      responses:
+        "204":
+          description: Account ready
+        "401":
+          description: INVALID_SETUP_TOKEN for an unknown, used or expired token. INVALID_CREDENTIALS for a wrong code.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+        "403": {$ref: "#/components/responses/ConsoleOriginRejected"}
+        "422": {$ref: "#/components/responses/ConsoleInvalidPassword"}
+        "429": {$ref: "#/components/responses/SignInLimited"}
+        "503": {$ref: "#/components/responses/ConsoleAuthUnavailable"}
+
+  /v1/console/users:
+    get:
+      tags: [console]
+      operationId: listConsoleUsers
+      summary: List console users
+      x-required-role: admin
+      security: [{consoleSession: []}]
+      responses:
+        "200":
+          description: All users ordered by username, including disabled ones
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [users]
+                properties:
+                  users:
+                    type: array
+                    items: {$ref: "#/components/schemas/ConsoleUser"}
+        "401": {$ref: "#/components/responses/ConsoleUnauthorized"}
+        "403": {$ref: "#/components/responses/ConsoleForbidden"}
+        "503": {$ref: "#/components/responses/ConsoleAuthUnavailable"}
+    post:
+      tags: [console]
+      operationId: createConsoleUser
+      summary: Create a user and a one-time setup token
+      x-required-role: admin
+      security: [{consoleSession: [], consoleCsrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [username, role]
+              properties:
+                username: {$ref: "#/components/schemas/ConsoleUsername"}
+                role: {$ref: "#/components/schemas/ConsoleRole"}
+      responses:
+        "201": {$ref: "#/components/responses/ConsoleSetupIssued"}
+        "401": {$ref: "#/components/responses/ConsoleUnauthorized"}
+        "403": {$ref: "#/components/responses/ConsoleForbidden"}
+        "409":
+          description: USERNAME_TAKEN. Names of disabled users stay reserved so audit records remain unambiguous.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+        "422": {$ref: "#/components/responses/InvalidRequest"}
+        "503": {$ref: "#/components/responses/ConsoleAuthUnavailable"}
+
+  /v1/console/users/{user_id}:
+    patch:
+      tags: [console]
+      operationId: updateConsoleUser
+      summary: Change the role or disable a user
+      description: |
+        Applies to the next request of every open session. Disabling also
+        revokes the sessions. Users are never deleted.
+      x-required-role: admin
+      security: [{consoleSession: [], consoleCsrf: []}]
+      parameters:
+        - $ref: "#/components/parameters/ConsoleUserId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                role: {$ref: "#/components/schemas/ConsoleRole"}
+                disabled: {type: boolean}
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ConsoleUser"}
+        "401": {$ref: "#/components/responses/ConsoleUnauthorized"}
+        "403": {$ref: "#/components/responses/ConsoleForbidden"}
+        "404": {$ref: "#/components/responses/ConsoleUserNotFound"}
+        "409": {$ref: "#/components/responses/ConsoleLastAdmin"}
+        "422": {$ref: "#/components/responses/InvalidRequest"}
+        "503": {$ref: "#/components/responses/ConsoleAuthUnavailable"}
+
+  /v1/console/users/{user_id}/reset:
+    post:
+      tags: [console]
+      operationId: resetConsoleUser
+      summary: Replace lost credentials with a new setup token
+      description: |
+        Removes the password and TOTP secret and revokes all sessions. Older
+        setup tokens stop working. Refused for the last active administrator,
+        who uses the server command instead.
+      x-required-role: admin
+      security: [{consoleSession: [], consoleCsrf: []}]
+      parameters:
+        - $ref: "#/components/parameters/ConsoleUserId"
+      responses:
+        "201": {$ref: "#/components/responses/ConsoleSetupIssued"}
+        "401": {$ref: "#/components/responses/ConsoleUnauthorized"}
+        "403": {$ref: "#/components/responses/ConsoleForbidden"}
+        "404": {$ref: "#/components/responses/ConsoleUserNotFound"}
+        "409": {$ref: "#/components/responses/ConsoleLastAdmin"}
+        "503": {$ref: "#/components/responses/ConsoleAuthUnavailable"}
+
+  /v1/console/users/{user_id}/sessions:
+    delete:
+      tags: [console]
+      operationId: revokeConsoleUserSessions
+      summary: Sign a user out everywhere
+      x-required-role: admin
+      security: [{consoleSession: [], consoleCsrf: []}]
+      parameters:
+        - $ref: "#/components/parameters/ConsoleUserId"
+      responses:
+        "204":
+          description: All sessions revoked
+        "401": {$ref: "#/components/responses/ConsoleUnauthorized"}
+        "403": {$ref: "#/components/responses/ConsoleForbidden"}
+        "404": {$ref: "#/components/responses/ConsoleUserNotFound"}
+        "503": {$ref: "#/components/responses/ConsoleAuthUnavailable"}
 
 components:
   securitySchemes:
@@ -2755,10 +3288,30 @@ components:
       type: http
       scheme: bearer
       description: |
-        Platform admin key. When OPS_REQUIRE_TAILSCALE is enabled, the gateway
+        Platform admin key, accepted on the gateway port only. When OPS_REQUIRE_TAILSCALE is enabled, the gateway
         also requires a Tailscale-User-Login or X-Tailscale-User-Login header.
+    consoleSession:
+      type: apiKey
+      in: cookie
+      name: __Host-babilus_session
+      description: Random 256-bit token. The database stores only its SHA-256 digest.
+    consoleCsrf:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: Value from getConsoleSession. Required with the cookie on every method except GET.
 
   parameters:
+    ConsoleOrigin:
+      name: Origin
+      in: header
+      required: true
+      schema: {type: string}
+    ConsoleUserId:
+      name: user_id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
     HubPublisher:
       name: publisher
       in: path
@@ -2799,7 +3352,82 @@ components:
       schema:
         type: string
 
+  headers:
+    NoStore:
+      schema: {type: string, const: no-store}
+
   responses:
+    ConsoleSetupIssued:
+      description: The token is shown once. Only its digest is stored.
+      headers:
+        Cache-Control: {$ref: "#/components/headers/NoStore"}
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [user, setup_token, expires_at]
+            properties:
+              user: {$ref: "#/components/schemas/ConsoleUser"}
+              setup_token: {$ref: "#/components/schemas/ConsoleSetupToken"}
+              expires_at:
+                type: string
+                format: date-time
+                description: 24 hours after creation
+    ConsoleUnauthorized:
+      description: UNAUTHORIZED. The session is missing, expired or revoked.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+    ConsoleInvalidCredentials:
+      description: INVALID_CREDENTIALS. The reason is not disclosed.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+          example: {detail: {error: {code: INVALID_CREDENTIALS, message: Sign-in failed}}}
+    ConsoleInvalidSetupToken:
+      description: INVALID_SETUP_TOKEN for an unknown, used or expired token.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+    ConsoleForbidden:
+      description: ROLE_FORBIDDEN for an insufficient role, CSRF_REJECTED for a missing or wrong token.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+          example: {detail: {error: {code: ROLE_FORBIDDEN, message: Your role does not allow this action}}}
+    ConsoleOriginRejected:
+      description: ORIGIN_REJECTED. The request did not come from the configured console origin.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+    ConsoleInvalidPassword:
+      description: INVALID_REQUEST, or PASSWORD_REJECTED for a common password or one containing the username.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+    SignInLimited:
+      description: SIGN_IN_LIMITED. The credentials were not checked.
+      headers:
+        Retry-After:
+          schema: {type: integer, minimum: 1}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+    ConsoleUserNotFound:
+      description: USER_NOT_FOUND
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+    ConsoleLastAdmin:
+      description: LAST_ADMIN. At least one active administrator must remain.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+    ConsoleAuthUnavailable:
+      description: AUTH_BACKEND_UNAVAILABLE. Access is refused while sessions or limits cannot be checked.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
     ConfigRevisionConflict:
       description: The catalog changed since the draft was loaded. Reload and reconcile edits.
       content:
@@ -2892,6 +3520,62 @@ components:
             $ref: "#/components/schemas/HTTPErrorResponse"
 
   schemas:
+    ConsoleRole:
+      type: string
+      enum: [viewer, operator, admin]
+      description: Each role includes the permissions of the previous one.
+    ConsoleUsername:
+      type: string
+      pattern: "^[a-z0-9][a-z0-9._-]{2,63}$"
+    ConsolePassword:
+      type: string
+      minLength: 1
+      maxLength: 256
+    ConsoleNewPassword:
+      type: string
+      minLength: 12
+      maxLength: 256
+      description: Length and a common-password list are checked. No character class rules apply.
+    ConsoleTotpCode:
+      type: string
+      pattern: "^[0-9]{6}$"
+    ConsoleSetupToken:
+      type: string
+      pattern: "^[A-Za-z0-9_-]{43}$"
+    ConsoleSignInRequest:
+      type: object
+      additionalProperties: false
+      required: [username, password, code]
+      properties:
+        username: {$ref: "#/components/schemas/ConsoleUsername"}
+        password: {$ref: "#/components/schemas/ConsolePassword"}
+        code: {$ref: "#/components/schemas/ConsoleTotpCode"}
+    ConsoleSession:
+      type: object
+      required: [user, csrf_token, idle_expires_at, expires_at]
+      properties:
+        user: {$ref: "#/components/schemas/ConsoleUser"}
+        csrf_token: {type: string}
+        idle_expires_at:
+          type: string
+          format: date-time
+          description: 30 minutes after the last authorized request
+        expires_at:
+          type: string
+          format: date-time
+          description: 12 hours after sign-in, regardless of activity
+    ConsoleUser:
+      type: object
+      required: [id, username, role, status, created_at, last_sign_in_at]
+      properties:
+        id: {type: string, format: uuid}
+        username: {$ref: "#/components/schemas/ConsoleUsername"}
+        role: {$ref: "#/components/schemas/ConsoleRole"}
+        status:
+          type: string
+          enum: [setup_pending, active, disabled]
+        created_at: {type: string, format: date-time}
+        last_sign_in_at: {type: [string, "null"], format: date-time}
     CapabilitySummary:
       type: object
       additionalProperties: false
@@ -4971,6 +5655,16 @@ components:
                 - CLOUD_FALLBACK_DISABLED
                 - MAINTENANCE_MODE
                 - GPU_BUSY
+                - CSRF_REJECTED
+                - INVALID_CREDENTIALS
+                - INVALID_SETUP_TOKEN
+                - LAST_ADMIN
+                - ORIGIN_REJECTED
+                - PASSWORD_REJECTED
+                - ROLE_FORBIDDEN
+                - SIGN_IN_LIMITED
+                - USER_NOT_FOUND
+                - USERNAME_TAKEN
             message:
               type: string
             retry_after_seconds:

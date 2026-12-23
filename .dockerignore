@@ -31,5 +31,6 @@
 **/*.pyc
 **/.env*
 **/.job-keys.env*
+**/.console-keys.env*
 **/*.pem
 **/*.key

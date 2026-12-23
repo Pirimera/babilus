@@ -1,6 +1,6 @@
 # 0005 · Give console administrators their own accounts
 
-**Status**. Accepted. The gateway does not serve any of it yet.
+**Status**. Accepted. The gateway serves the console listener. The console application has no sign-in screen yet.
 
 ## Context
 
@@ -10,10 +10,10 @@ The gateway port is not a private boundary. Consumers sync tenant policy through
 
 ## Decision
 
-Keep accounts, sessions and role checks in the Rust gateway and PostgreSQL. The [draft contract](0005-console-identity.openapi.yaml) lists 11 operations and the smallest role for each existing admin operation.
+Keep accounts, sessions and role checks in the Rust gateway and PostgreSQL. The [contract](../../contracts/openapi.yaml) lists 11 console operations. `x-required-role` gives the smallest role for each admin operation.
 
-- **Separate listener.** Serve `/v1/console/*` and session access to `/v1/admin/*` on a second port, proposed as 3082. Only the console proxy on the Compose network reaches it, and no host port is published. The public port keeps accepting the platform key and ignores cookies.
-- **Network path.** Bind the console to loopback and publish it inside the tailnet with Tailscale Serve, which terminates HTTPS with a certificate for the device name. Never use Tailscale Funnel. The network limits who can reach the form. The session decides who the person is, so Tailscale headers grant nothing. An SSH port forward remains the recovery path. Set the exact console origin in the gateway configuration.
+- **Separate listener.** Serve `/v1/console/*` and session access to `/v1/admin/*` on a second port, 3082 by default. Only the console proxy on the Compose network reaches it, and no host port is published. The public port keeps accepting the platform key and ignores cookies.
+- **Network path.** Bind the console to loopback and publish it inside the tailnet with Tailscale Serve, which terminates HTTPS with a certificate for the device name. Never use Tailscale Funnel. The network limits who can reach the form. The session decides who the person is, so Tailscale headers grant nothing. An SSH port forward remains the recovery path. List the exact console origins in the gateway configuration, including the loopback address used by the port forward.
 - **Sign-in.** Require a password and a TOTP code in one request. Hash passwords with Argon2id and bound the number of parallel hashes. Encrypt TOTP secrets with a dedicated key. Never reuse the job keyring.
 - **Sessions.** Store a digest of a random token. End a session after 30 idle minutes or 12 hours. Read the user and role on every request, so a change applies at once. Close log streams when their session ends.
 - **Browser protection.** Use a `__Host-` cookie with `Secure`, `HttpOnly` and `SameSite=Strict`. Also require a CSRF token on writes, because other ports on the same host count as the same site.

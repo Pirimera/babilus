@@ -69,6 +69,12 @@ every six hours to read its model list. Remove the provider key to stop that
 request. Copy `models/library.yaml` from the release defaults to the site's
 `config/` directory to show the suggested local models.
 
+**Upgrading to schema 016.** This migration adds two empty tables for console
+accounts and sessions. It changes no existing data. Replace the gateway and
+consumer together. An image built for 015 refuses 016, so an application rollback
+needs an image with the same migration history. The console listener stays closed
+until it is [configured](#console-accounts).
+
 **Before an upgrade that includes 009 or 010**, read the [protocol switch](#job-protocol-versions-009-and-010) before running the commands below. If the upgrade also includes 008, follow [the job key preparation steps](#job-keys-and-version-008). Keep the existing Redis instance available until the migration finishes.
 
 The gateway and job consumer require the migration history included in their image. An empty database starts from [the current schema](../../database/schema/init.sql). An existing database needs the [numbered migrations](../../database/migrations/). Run maintenance utilities from a secure checkout of the exact target revision, with Python 3.11. Supply `DATABASE_URL` through the private operator environment and load the original `JOB_SECRET_KEYS` and `JOB_SECRET_ACTIVE_VERSION`. Supply the original `REDIS_URL` for legacy secret migration and queue rebuild. Keep stores private. The service images contain only Rust binaries.
@@ -108,6 +114,26 @@ Version 007 adds `jobs.queued_at`. Drain active work and stop older gateway and 
 **Retries.** For a given tenant and idempotency key, preserve the original input URLs including query strings, options, priority, callback URL and signing secret. A matching request returns the current job. HTTP 409 `IDEMPOTENCY_CONFLICT` means the input changed or the original admission cannot be verified, including jobs created before 008. Check the original job by ID before starting any distinct operation. An admin replacement changes delivery for the new attempt only.
 
 Queued and processing jobs retain their encrypted keys. Cancellation and confirmed delivery of a successful job remove the delivery key. Failed jobs and unconfirmed successful deliveries have a retry window of `CALLBACK_SECRET_TTL_SECONDS` (default seven days). The import preserves a shorter remaining Redis lifetime for these jobs. The consumer refuses unsigned delivery.
+
+### Console accounts
+
+The console listener is optional and uses its own port, 3082 on the Compose network. The platform key keeps working on the gateway port. No console application uses the listener yet. The portable package does not support it, because a new release directory would not receive the key file.
+
+1. Run `python3 deploy/install/init-console-keys.py` in the installation directory. It creates `.console-keys.env` with mode `0600` and keeps an existing file. Back it up separately from the database. Without this key nobody can sign in, and every account needs a new setup token.
+2. Set `CONSOLE_ORIGIN` in `.env` to the exact addresses browsers use, separated by commas. Use HTTPS, or HTTP on loopback for an SSH port forward. Run the release check and recreate the gateway.
+3. Create the first administrator. The token works once and expires after 24 hours. Treat it like a password.
+
+   ```bash
+   ./tools/release/production-stack-up.sh compose exec gateway brain-gateway console-setup USERNAME
+   ```
+
+The same command replaces the credentials of an existing user, keeps the role and ends open sessions. Use it when the last administrator loses a device. It refuses a disabled user.
+
+A proxy in front of the listener must overwrite `X-Real-IP`. Sign-in limits and audit records use that address. Ten attempts per user and 60 per address are allowed in five minutes. Codes depend on the server clock, so check time synchronization when valid codes fail.
+
+To rotate the key, add a new version to `CONSOLE_SECRET_KEYS`, set `CONSOLE_SECRET_ACTIVE_VERSION` and recreate the gateway. Existing users keep the old version until their next reset. Remove a version only when no `console_users.totp_key_version` refers to it.
+
+To close the listener, clear `CONSOLE_ORIGIN` and recreate the gateway. Accounts stay in the database.
 
 ### Job protocol versions 009 and 010
 

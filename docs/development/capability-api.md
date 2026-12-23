@@ -1,6 +1,6 @@
 # Yetenek API’siyle alıntı denetimi ve yerel özetler
 
-**Sürüm koşulu.** 014 veya sonraki şema gerekir. Güncel imajlar 015 ister. 010'dan yükseltirken
+**Sürüm koşulu.** 014 veya sonraki şema gerekir. Güncel imajlar 016 ister. 010'dan yükseltirken
 [011–014 geçişlerini birlikte uygulayın](../deployment/README.md#schema-014-compatibility-rehearsal).
 Tek bir yeteneğin iznini açmak veya kaldırmak ek şema değişikliği gerektirmez.
 

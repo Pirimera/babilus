@@ -41,7 +41,7 @@ ENTRYPOINT ["/usr/local/bin/brain-consumer"]
 FROM runtime AS gateway
 COPY --from=build /out/brain-gateway /usr/local/bin/
 ENV BRAIN_BIND_HOST=0.0.0.0
-EXPOSE 3080
+EXPOSE 3080 3082
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=5 \
     CMD ["/usr/local/bin/brain-health", "gateway"]
 ENTRYPOINT ["/usr/local/bin/brain-gateway"]

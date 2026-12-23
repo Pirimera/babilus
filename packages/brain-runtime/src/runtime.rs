@@ -1,5 +1,6 @@
 //! Service mode is explicit. Harness addresses, roots and test-only switches
 //! cannot participate in service startup. Only static error labels leave here.
+use crate::console::Console;
 use crate::local::{self, Mode};
 use crate::{Gateway, LEDGER, StartupError, Stores, config, digest, gpu, logs, routing_catalog};
 use brain_jobs::{Keyring, outbound::Policy};
@@ -142,12 +143,62 @@ fn keys() -> Result<Arc<Keyring>, StartupError> {
     .map_err(|_| StartupError("job keyring"))
 }
 
-fn bind(consumer: bool) -> Result<SocketAddr, StartupError> {
-    let (host, port, default) = if consumer {
-        ("JOB_METRICS_HOST", "JOB_METRICS_PORT", "3081")
+/// Origins must match what browsers send exactly. Plain HTTP works only on loopback.
+fn console_origins(raw: &str) -> Option<Vec<String>> {
+    raw.split(',')
+        .map(|item| {
+            let item = item.trim();
+            let loopback = |scheme: &str| {
+                item.strip_prefix(scheme).is_some_and(|rest| {
+                    ["localhost", "127.0.0.1", "[::1]"].iter().any(|host| {
+                        rest.strip_prefix(host)
+                            .is_some_and(|port| port.is_empty() || port.starts_with(':'))
+                    })
+                })
+            };
+            (origin(item).as_deref() == Some(item)
+                && (item.starts_with("https://") || loopback("http://")))
+            .then(|| item.to_owned())
+        })
+        .collect()
+}
+
+/// The console listener stays closed until `CONSOLE_ORIGIN` names its address.
+fn console(isolated: bool) -> Result<Option<Arc<Console>>, StartupError> {
+    let raw = env::var("CONSOLE_ORIGIN").unwrap_or_default();
+    if raw.trim().is_empty() {
+        return Ok(None);
+    }
+    let origins = console_origins(&raw).ok_or(StartupError("CONSOLE_ORIGIN"))?;
+    let keys = value("CONSOLE_SECRET_KEYS", "")?;
+    if env::var("JOB_SECRET_KEYS").is_ok_and(|jobs| jobs == keys) {
+        return Err(StartupError(
+            "CONSOLE_SECRET_KEYS must differ from job keys",
+        ));
+    }
+    let keys = Keyring::parse(&keys, value("CONSOLE_SECRET_ACTIVE_VERSION", "v1")?)
+        .map_err(|_| StartupError("console keyring"))?;
+    let bind = if isolated {
+        ([127, 0, 0, 1], 0).into()
     } else {
-        ("BRAIN_BIND_HOST", "BRAIN_BIND_PORT", "3080")
+        address("CONSOLE_BIND_HOST", "CONSOLE_BIND_PORT", "3082")?
     };
+    Ok(Some(Arc::new(Console::new(bind, origins, keys))))
+}
+
+fn bind(consumer: bool) -> Result<SocketAddr, StartupError> {
+    if consumer {
+        address("JOB_METRICS_HOST", "JOB_METRICS_PORT", "3081")
+    } else {
+        address("BRAIN_BIND_HOST", "BRAIN_BIND_PORT", "3080")
+    }
+}
+
+fn address(
+    host: &'static str,
+    port: &'static str,
+    default: &str,
+) -> Result<SocketAddr, StartupError> {
     let ip = value(host, "127.0.0.1")?
         .parse()
         .map_err(|_| StartupError(host))?;
@@ -225,6 +276,23 @@ async fn verify(stores: &Stores, keys: &Keyring) -> Result<(), StartupError> {
     Ok(())
 }
 
+async fn verify_console(stores: &Stores, console: &Console) -> Result<(), StartupError> {
+    let failed = || StartupError("console key versions");
+    let db = stores.pg.get().await.map_err(|_| failed())?;
+    let versions = db
+        .query("SELECT DISTINCT totp_key_version FROM console_users", &[])
+        .await
+        .map_err(|_| failed())?;
+    versions
+        .iter()
+        .all(|row| {
+            row.try_get::<_, &str>(0)
+                .is_ok_and(|version| console.keys.contains(version))
+        })
+        .then_some(())
+        .ok_or_else(failed)
+}
+
 async fn service(consumer: bool) -> Result<Gateway, StartupError> {
     if env::vars_os().any(|(k, _)| k.as_encoded_bytes().starts_with(b"BRAIN_TEST_"))
         || ["BRAIN_DEPLOYMENT_PROFILE", "DEVICE_PROFILE"]
@@ -297,6 +365,7 @@ async fn service(consumer: bool) -> Result<Gateway, StartupError> {
         check_vllm(env::var("VLLM_LLM_URL").ok().as_deref(), server)?;
     }
     let bind = Some(bind(consumer)?);
+    let console = if consumer { None } else { console(false)? };
     let require_identity = flag("OPS_REQUIRE_TAILSCALE")?;
     let outbound = Policy::service(&env::var("SSRF_ALLOWED_HOSTS").unwrap_or_default())
         .map_err(|_| StartupError("SSRF_ALLOWED_HOSTS"))?;
@@ -305,6 +374,9 @@ async fn service(consumer: bool) -> Result<Gateway, StartupError> {
         .await
         .map_err(|_| StartupError("stores"))?;
     verify(&stores, &job_keys).await?;
+    if let Some(console) = &console {
+        verify_console(&stores, console).await?;
+    }
     let app = Gateway {
         cloud: Arc::new(cloud),
         gpu_leases: Default::default(),
@@ -313,6 +385,7 @@ async fn service(consumer: bool) -> Result<Gateway, StartupError> {
         bind,
         logs: None,
         admin_digest: Some(digest(&admin)),
+        console,
         require_identity,
         config: Arc::new(cfg),
         http: http()?,
@@ -481,6 +554,11 @@ async fn isolated(consumer: bool) -> Result<Gateway, ()> {
         metrics: Arc::default(),
         config: Arc::new(config),
         admin_digest,
+        console: if consumer {
+            None
+        } else {
+            console(true).map_err(|_| ())?
+        },
         require_identity: env::var("OPS_REQUIRE_TAILSCALE").as_deref() == Ok("true"),
         http: http().map_err(|_| ())?,
         workers: Workers::isolated(port),
@@ -512,6 +590,29 @@ mod tests {
             Some("https://llm-service:8010")
         );
         assert!(Workers::isolated(53000).url("attacker").is_none());
+    }
+    #[test]
+    fn console_origins_need_https_or_loopback() {
+        for raw in [
+            "https://console.example.test",
+            "https://console.example.test:8443,http://localhost:3091",
+            "http://127.0.0.1:3091, http://[::1]:3091",
+        ] {
+            assert!(console_origins(raw).is_some(), "{raw}");
+        }
+        for raw in [
+            "*",
+            "null",
+            "https://console.example.test/",
+            "https://console.example.test:443",
+            "https://Console.example.test",
+            "http://console.example.test",
+            "http://localhost.example.test",
+            "http://100.64.0.1:3091",
+            "https://a.example.test,",
+        ] {
+            assert!(console_origins(raw).is_none(), "{raw}");
+        }
     }
     #[test]
     fn direct_text_accepts_only_the_managed_vllm_server() {

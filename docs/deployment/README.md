@@ -136,6 +136,7 @@ After `deploy/install/bootstrap.sh` (see `docs/deployment/fresh-install.md`):
 ├── .release-source
 ├── releases/
 ├── .job-keys.env             # chmod 600, backed up separately
+├── .console-keys.env         # optional, chmod 600, backed up separately
 ├── .env                      # chmod 600
 ├── config/
 │   ├── providers/registry.yaml

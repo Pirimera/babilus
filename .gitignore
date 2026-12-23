@@ -23,6 +23,7 @@ apps/ops-console/dist/
 .env.*
 !/.env.example
 .job-keys.env*
+.console-keys.env*
 /release.env
 /.release-source
 /.runtime.lock

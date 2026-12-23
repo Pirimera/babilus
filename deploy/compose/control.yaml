@@ -51,6 +51,9 @@ services:
       - ../../.env
       - path: ../../.job-keys.env
         required: true
+      # Present only when the console listener is configured.
+      - path: ../../.console-keys.env
+        required: false
     volumes:
       - ../../config:/app/config
       - /proc:/host/proc:ro
@@ -62,6 +65,9 @@ services:
       DEVICE_PROFILE: ${DEVICE_PROFILE:?DEVICE_PROFILE required}
       BRAIN_BIND_HOST: "0.0.0.0"
       BRAIN_BIND_PORT: "3080"
+      # Closed unless CONSOLE_ORIGIN is set. Never publish this port on the host.
+      CONSOLE_BIND_HOST: "0.0.0.0"
+      CONSOLE_BIND_PORT: "3082"
       REDIS_URL: redis://redis:6379/0
       DATABASE_URL: postgresql://brain:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}@postgres:5432/brain
       BRAIN_CONFIG_DIR: /app/config

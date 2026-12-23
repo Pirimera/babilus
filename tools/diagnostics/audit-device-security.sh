@@ -128,7 +128,7 @@ done
 endsection
 
 section "Secrets & paths"
-for path in /opt/brain/.env /opt/brain/.job-keys.env /opt/brain/cloudflared/credentials.json; do
+for path in /opt/brain/.env /opt/brain/.job-keys.env /opt/brain/.console-keys.env /opt/brain/cloudflared/credentials.json; do
   if [[ -f "$path" ]]; then
     perm=$(stat -c '%a' "$path")
     echo "$path permissions: $perm" >> "$REPORT"

@@ -6,6 +6,7 @@ NOTICE
 DEPENDENCIES.md
 packages/brain-runtime/THIRD_PARTY.md
 deploy/install/init-job-keys.py
+deploy/install/init-console-keys.py
 tools/diagnostics/sample-gpu.py
 tools/diagnostics/release_inventory.py
 tools/models/weekly-train.sh

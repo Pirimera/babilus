@@ -22,6 +22,7 @@ from tools.lib.isolated import environment, snapshot, stores
 ROOT = Path(__file__).resolve().parents[2]
 MODEL = "qwen3-30b-a3b"
 ROLES = ("upgraded", "fresh")
+CONSOLE_ORIGIN = "https://console.example.test"
 TENANTS = {
     "normal": {},
     "disabled": {"enabled": False},
@@ -76,7 +77,7 @@ async def seed(directory, keys, schema, timeout_ms):
     try:
         if directory.name == "upgraded":
             await db.execute((ROOT / "tests/fixtures/schema_010.sql").read_text())
-            assert await migrate(db, apply=True) == [11, 12, 13, 14, 15]
+            assert await migrate(db, apply=True) == [11, 12, 13, 14, 15, 16]
         else:
             await db.execute(schema)
         assert await migrate(db) == []
@@ -190,7 +191,12 @@ async def start_gateway(
     )
     proc = await child(str(EXE), cwd=root, stdout=asyncio.subprocess.PIPE)
     port = int(await asyncio.wait_for(proc.stdout.readline(), 10))
-    return proc.pid, port
+    console = (
+        int(await asyncio.wait_for(proc.stdout.readline(), 10))
+        if env.get("CONSOLE_ORIGIN")
+        else None
+    )
+    return proc.pid, port, console, env
 
 
 @asynccontextmanager
@@ -209,6 +215,7 @@ async def gateways(
     include_upgraded=True,
     hardware=None,
     settings=None,
+    console=False,
 ):
     if not 32768 <= worker_port <= 65535 or not 1 <= rate_limit <= 1_000_000:
         raise ValueError("Invalid test worker or rate limit")
@@ -219,6 +226,15 @@ async def gateways(
     keys["admin"] = secrets.token_hex(32)
     job_key = base64.b64encode(os.urandom(32)).decode()
     keys["job_key"] = job_key
+    if console:
+        # The listener URLs of each installation are added once the gateways run.
+        console_key = base64.b64encode(os.urandom(32)).decode()
+        settings = (settings or {}) | {
+            "CONSOLE_ORIGIN": CONSOLE_ORIGIN,
+            "CONSOLE_SECRET_KEYS": json.dumps({"v1": console_key}),
+        }
+        keys["console"], keys["console_env"] = {}, {}
+        keys["console_key"] = console_key
     with (
         TemporaryDirectory(dir="/tmp", prefix="brain-chat-") as temp,
         ExitStack() as infrastructure,
@@ -245,7 +261,7 @@ async def gateways(
             for role in ROLES if include_upgraded else ("fresh",):
                 stores(root, role, infrastructure)
                 await seed(root / role, keys, schema, timeout_ms)
-                pid, port = await start_gateway(
+                pid, port, console_port, env = await start_gateway(
                     root,
                     role,
                     worker_port,
@@ -269,4 +285,7 @@ async def gateways(
                 redis = Redis(unix_socket_path=str(root / role / "redis.sock"))
                 services.push_async_callback(redis.aclose)
                 by_role[role] = (pid, f"http://127.0.0.1:{port}", db, redis)
+                if console:
+                    keys["console"][role] = f"http://127.0.0.1:{console_port}"
+                    keys["console_env"][role] = env
             yield by_role, keys, cpu

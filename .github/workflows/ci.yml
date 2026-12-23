@@ -117,7 +117,7 @@ jobs:
         run: >-
           tools/.venv/bin/ruff check tools/database tools/dev/demo.py tools/lib/config_write.py
           tools/dev/sync-python.py tools/lib/test_python_sync.py tools/dev/migrate-prompt-catalog.py
-          deploy/install/init-job-keys.py tools/lib/release.py tools/lib/test_release.py
+          deploy/install/init-job-keys.py deploy/install/init-console-keys.py tools/lib/release.py tools/lib/test_release.py
           tools/lib/deployment.py tools/lib/test_deployment.py
           tools/lib/offline.py tools/lib/image_archive.py tools/lib/gpu_qualification.py
           tools/release/build_bundle.py tools/release/public_inventory.py tests/distribution.py deploy/install/portable.py deploy/install/babilusctl.py tools/lib/rollout.py

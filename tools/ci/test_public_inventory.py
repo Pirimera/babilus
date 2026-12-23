@@ -130,6 +130,7 @@ class PublicInventoryTests(unittest.TestCase):
     def test_local_files_block_source_review(self) -> None:
         for path in (
             "deploy/.job-keys.env",
+            "deploy/.console-keys.env",
             "tools/release.env",
             "config/tenants/site.yaml",
             "docs/archive/results.json",
@@ -139,7 +140,7 @@ class PublicInventoryTests(unittest.TestCase):
             self.write(path, "private-sentinel")
         self.commit()
         report = json.loads(self.check(1, "--details"))
-        self.assertEqual(report["categories"]["private"], 6)
+        self.assertEqual(report["categories"]["private"], 7)
         self.assertEqual(report["source_review"], "blocked")
         self.assertFalse(report["reviewed_examples"])
 

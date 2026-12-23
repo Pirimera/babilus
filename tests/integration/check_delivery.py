@@ -420,16 +420,17 @@ async def check_order(service, keys, receiver):
     )
 
 
-def check_key_setup():
+def check_key_setup(name, prefix):
     with TemporaryDirectory() as directory:
-        path = Path(directory) / ".job-keys.env"
-        command = [sys.executable, ROOT / "deploy/install/init-job-keys.py", directory]
+        path = Path(directory) / f".{name}-keys.env"
+        script = ROOT / f"deploy/install/init-{name}-keys.py"
+        command = [sys.executable, script, directory]
         first = subprocess.run(command, capture_output=True, check=True)
         assert path.stat().st_mode & 0o777 == 0o600
         original = path.read_bytes()
         version, encoded = original.decode().splitlines()
-        assert version == "JOB_SECRET_ACTIVE_VERSION=v1"
-        key = json.loads(encoded.removeprefix("JOB_SECRET_KEYS="))["v1"]
+        assert version == f"{prefix}_SECRET_ACTIVE_VERSION=v1"
+        key = json.loads(encoded.removeprefix(f"{prefix}_SECRET_KEYS="))["v1"]
         assert len(base64.b64decode(key, validate=True)) == 32
         second = subprocess.run(command, capture_output=True, check=True)
         assert original == path.read_bytes()
@@ -438,7 +439,8 @@ def check_key_setup():
 
 
 async def main():
-    check_key_setup()
+    check_key_setup("job", "JOB")
+    check_key_setup("console", "CONSOLE")
     receiver = Receiver()
     server = await asyncio.start_server(receiver.handle, "127.0.0.1", 0)
     port = server.sockets[0].getsockname()[1]

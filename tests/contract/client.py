@@ -65,7 +65,11 @@ def check_input(spec, request, path):
         )
     for parameter in spec.get("parameters", []):
         param = resolve(parameter)
-        values = path if param["in"] == "path" else request.url.params
+        values = {
+            "path": path,
+            "query": request.url.params,
+            "header": request.headers,
+        }[param["in"]]
         name = param["name"]
         if name not in values:
             if param.get("required"):
@@ -93,6 +97,7 @@ def check_output(spec, response, stream):
         payload = response.json() if media == "application/json" else response.text
     validate(expected["content"][media]["schema"], payload)
     for key, header in expected.get("headers", {}).items():
+        header = resolve(header)
         if key in response.headers:
             raw = response.headers[key]
             validate(

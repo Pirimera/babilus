@@ -1,6 +1,6 @@
 # Rust geçidi ve iş tüketicisi için izole doğrulama
 
-[Rust geçişi](../docs/deployment/README.md#rust-control-plane) iki Rust sürecini aynı sözleşmeyle sınar. `brain-gateway` tüm [OpenAPI işlemlerini](../contracts/openapi.yaml) sunar. `brain-consumer` PostgreSQL'de kayıtlı işleri sahiplenir, yürütür ve imzalı teslimatları yeniden dener. İki kopya aynı Rust ikililerini kullanır. Birinde sıfırdan şema 015 kurulur, diğerinde [010 örneğine](fixtures/schema_010.sql) numaralı geçişler uygulanır. Testler HTTP sözleşmesini, beklenen yan etkileri ve iki kurulumun eşdeğerliğini denetler. Aynı kodda iki kurulumu da etkileyen hatalar için bağımsız beklentiler gerekir.
+[Rust geçişi](../docs/deployment/README.md#rust-control-plane) iki Rust sürecini aynı sözleşmeyle sınar. `brain-gateway` tüm [OpenAPI işlemlerini](../contracts/openapi.yaml) sunar. `brain-consumer` PostgreSQL'de kayıtlı işleri sahiplenir, yürütür ve imzalı teslimatları yeniden dener. İki kopya aynı Rust ikililerini kullanır. Birinde sıfırdan şema 016 kurulur, diğerinde [010 örneğine](fixtures/schema_010.sql) numaralı geçişler uygulanır. Testler HTTP sözleşmesini, beklenen yan etkileri ve iki kurulumun eşdeğerliğini denetler. Aynı kodda iki kurulumu da etkileyen hatalar için bağımsız beklentiler gerekir.
 
 ## Dizinler
 
