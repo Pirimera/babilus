@@ -11,7 +11,6 @@ from tests.e2e.check_consumer import Pipeline
 from tests.e2e.check_job_diagnostics import RECEIVER, SUBMIT, terminal
 from tests.parity.check_proofread import (
     CASES,
-    GRANT,
     NAME,
     ProofreadWorker,
     policy_patch,
