@@ -135,7 +135,9 @@ jobs:
             tools/lib/release.py tools/lib/test_release.py
 
       - name: Audit locked tools
-        run: tools/.venv/bin/pip-audit
+        # Pillow 13.0.0 has no fixed release yet. CVE-2026-137940 needs ImageMath, which
+        # Babilus does not use. Remove this exception when Pillow 13.1.0 is available.
+        run: tools/.venv/bin/pip-audit --ignore-vuln CVE-2026-137940
 
       - name: Check disposable store recipes
         if: needs.scope.outputs.gateway == 'true' && (inputs.release || github.event_name == 'pull_request')
@@ -172,7 +174,9 @@ jobs:
           python tools/dev/sync-python.py "$PROJECT" --dev
           python tools/dev/sync-python.py "$PROJECT" --check-wheel
           "$PROJECT/.venv/bin/ruff" check "$PROJECT"
-          "$PROJECT/.venv/bin/pip-audit"
+          # Pillow 13.0.0 has no fixed release yet. CVE-2026-137940 needs ImageMath, which
+          # Babilus does not use. Remove this exception when Pillow 13.1.0 is available.
+          "$PROJECT/.venv/bin/pip-audit" --ignore-vuln CVE-2026-137940
       - name: Run source tests on push
         if: github.event_name == 'push' && !inputs.release
         env:
