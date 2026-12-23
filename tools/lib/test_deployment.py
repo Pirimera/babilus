@@ -198,6 +198,74 @@ class DeploymentTests(unittest.TestCase):
         with self.assertRaises(dp.ReleaseError):
             dp.verify_topology(doc, plan)
 
+    def test_gb10_can_add_vllm_vision_and_speech(self) -> None:
+        profile = self.target("nvidia-single", vision_engine="vllm", speech=True)
+        pins = manifest()
+        plan = dp.resolve(self.root, profile, pins)
+        self.assertEqual(
+            plan.layers, ["prod", "inference", "gpu", "vision-vllm", "speech"]
+        )
+        self.assertEqual(
+            set(plan.images) - release.REQUIRED, {"vllm-vlm", "tts-service"}
+        )
+        self.assertEqual(plan.images["tts-service"], pins["TTS_IMAGE"])
+        self.assertEqual(plan.gpu, {"ollama": 1, "vlm-service": 1, "vllm-vlm": 1})
+        doc = self.render(profile, pins)
+        services = doc["services"]
+        self.assertEqual(services["vlm-service"]["environment"]["VLM_ENGINE"], "vllm")
+        # Speech receives neither site secrets nor a GPU.
+        self.assertEqual(
+            set(services["tts-service"]["environment"]), {"LOG_LEVEL", "TTS_MOCK"}
+        )
+        server = services["vllm-vlm"]
+        model = json.loads(
+            (release.ROOT / "deploy/vllm/vision-model.json").read_bytes()
+        )["id"]
+        self.assertIn(f"/models/{model}", server["command"])
+        self.assertIn(f"--served-model-name={model}", server["command"])
+        catalog = json.dumps(dp.site_models(self.root, profile.device))
+        self.assertIn(model.replace("-8b", ":8b"), catalog)
+        # The text server and the vision server run the same reviewed image.
+        text = (release.ROOT / "deploy/compose/vllm.yaml").read_text()
+        self.assertIn(dp.declared_vllm(self.root), text)
+
+        for role, key, value in (
+            ("vlm-service", "VLM_ENGINE", "ollama"),
+            ("vlm-service", "VLLM_VLM_URL", "http://other:8001/v1"),
+            ("job-consumer", "VISION_CONCURRENCY", "1"),
+        ):
+            changed = copy.deepcopy(doc)
+            changed["services"][role]["environment"][key] = value
+            with self.subTest(key=key), self.assertRaises(dp.ReleaseError):
+                release.verify_config(
+                    json.dumps(changed), pins, native=False, plan=plan, root=self.root
+                )
+        broken: tuple[dict[str, Any], ...] = (
+            {"ports": [{"target": 8001}]},
+            {"volumes": []},
+            {"image": "vllm/vllm-openai:latest"},
+        )
+        for change in broken:
+            with (
+                self.subTest(change=change),
+                patch.dict(server, change),
+                self.assertRaises(dp.ReleaseError),
+            ):
+                dp.verify_topology(doc, plan, root=self.root)
+
+        for name, changes in (
+            ("nvidia-single", {"vision_engine": "auto"}),
+            ("nvidia-single", {"speech": "yes"}),
+            ("nvidia-single", {"offline": True, "speech": True}),
+            ("cpu-cloud", {"vision_engine": "vllm"}),
+            ("cpu-cloud", {"speech": True}),
+        ):
+            with self.subTest(changes=changes), self.assertRaises(dp.ReleaseError):
+                self.target(name, **changes)
+        (self.root / "portable.json").touch()
+        with self.assertRaisesRegex(dp.ReleaseError, "Portable"):
+            dp.resolve(self.root, profile, pins)
+
     def test_rejects_unknown_ambiguous_or_unimplemented_profiles(self) -> None:
         for changes in (
             {"profile": "demo"},

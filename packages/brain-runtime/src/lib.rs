@@ -85,6 +85,7 @@ struct Gateway {
     stores: Stores,
     cloud: Arc<cloud::Cloud>,
     gpu_leases: tokio_util::task::TaskTracker,
+    gpu_shared: Arc<gpu::Shared>,
     logs: Option<reqwest::Client>,
     job_keys: Arc<brain_jobs::Keyring>,
     outbound: Arc<brain_jobs::outbound::Policy>,

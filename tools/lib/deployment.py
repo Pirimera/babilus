@@ -65,6 +65,7 @@ MOUNTS = {
     "vlm-service": {"/app/config": ("config", True)},
     "face-service": {"/data/face": ("FACE_DATA_DIR", True)},
     "ollama": {"/root/.ollama": ("ollama_data", False)},
+    "vllm-vlm": {"/models": ("vllm_vision", True)},
 }
 
 
@@ -87,6 +88,14 @@ def declared_ollama(root: Path) -> str:
     if len(pins) != 1:
         raise ReleaseError("Expected one immutable Ollama image")
     return pins[0]
+
+
+def declared_vllm(root: Path) -> str:
+    layer = (root / "deploy/compose/vision-vllm.yaml").read_text(encoding="utf-8")
+    pins = re.findall(rf"^    image: (vllm/vllm-openai@{DIGEST})$", layer, re.MULTILINE)
+    if len(pins) != 1:
+        raise ReleaseError("Expected one immutable vLLM image")
+    return str(pins[0])
 
 
 def host_platform() -> str:
@@ -112,6 +121,8 @@ class Profile:
     console_port: int | None
     offline: bool = False
     weights_sha256: str | None = None
+    vision_engine: str = "ollama"
+    speech: bool = False
 
     @property
     def qualification(self) -> bool:
@@ -149,7 +160,7 @@ class Profile:
         if self.qualification:
             return {"llm": "llm-service"}
         if not self.cpu:
-            return SERVICES
+            return {**SERVICES, **({"tts": "tts-service"} if self.speech else {})}
         return {
             **CONTROL,
             **({"ops-console": "ops-console"} if self.console_port else {}),
@@ -157,7 +168,10 @@ class Profile:
 
     @property
     def required(self) -> set[str]:
-        return set(self.roles.values()) | (set() if self.cpu else {"ollama"})
+        engines = set() if self.cpu else {"ollama"}
+        if self.vision_engine == "vllm":
+            engines.add("vllm-vlm")
+        return set(self.roles.values()) | engines
 
     @property
     def ports(self) -> dict[str, tuple[int, int]]:
@@ -185,6 +199,10 @@ class Profile:
                 layers.append("gpu")
             if self.offline:
                 layers.append("offline-models")
+            if self.vision_engine == "vllm":
+                layers.append("vision-vllm")
+            if self.speech:
+                layers.append("speech")
         return layers
 
 
@@ -246,7 +264,14 @@ def _profile_fields(data: dict[str, Any]) -> set[str]:
         or not required <= data.keys()
         or data.keys()
         - required
-        - {"gateway_port", "console_port", "purpose", "weights_sha256"}
+        - {
+            "gateway_port",
+            "console_port",
+            "purpose",
+            "weights_sha256",
+            "vision_engine",
+            "speech",
+        }
     ):
         raise ReleaseError("Invalid deployment profile fields")
     if type(data["version"]) is not int or data["version"] != 1:
@@ -321,7 +346,22 @@ def parse_profile(data: dict[str, Any]) -> Profile:
             raise ReleaseError("Expected an approved offline GB10 model list digest")
     elif "weights_sha256" in data:
         raise ReleaseError("Model list approval requires an offline GB10 deployment")
-    return Profile(name, device, target, gateway, console, data["offline"], approval)
+    vision, speech = data.get("vision_engine", "ollama"), data.get("speech", False)
+    if vision not in ("ollama", "vllm") or type(speech) is not bool:
+        raise ReleaseError("Invalid vision engine or speech setting")
+    if (vision != "ollama" or speech) and (name != LEGACY.name or data["offline"]):
+        raise ReleaseError("vLLM vision and speech require an online GB10 deployment")
+    return Profile(
+        name,
+        device,
+        target,
+        gateway,
+        console,
+        data["offline"],
+        approval,
+        vision,
+        speech,
+    )
 
 
 def _device(root: Path, profile: Profile | DemoProfile) -> None:
@@ -537,6 +577,7 @@ class Plan:
                 "gateway-ready",
                 *(["remote-tls-model"] if p.name == "cpu-remote" else []),
                 *(["ollama-show", "local-inference"] if self.model else []),
+                *(["vision-model"] if p.vision_engine == "vllm" else []),
             ],
         }
 
@@ -548,6 +589,8 @@ def resolve(root: Path, profile: Profile, pins: dict[str, str]) -> Plan:
     }
     if not profile.cpu:
         images["ollama"] = declared_ollama(root)
+    if profile.vision_engine == "vllm":
+        images["vllm-vlm"] = declared_vllm(root)
     if profile.qualification:
         import yaml
 
@@ -567,15 +610,21 @@ def resolve(root: Path, profile: Profile, pins: dict[str, str]) -> Plan:
         except (OSError, yaml.YAMLError, KeyError, TypeError) as exc:
             raise ReleaseError("Missing or malformed model registry") from exc
         return Plan(profile, profile.layers(), images, {"ollama": spec.count}, tag)
+    portable = (root / "portable.json").exists()
+    if portable and (profile.vision_engine != "ollama" or profile.speech):
+        # The signed package neither lists these images nor rehearses their switch.
+        raise ReleaseError("Portable sites support neither vLLM vision nor speech")
     local = not profile.cpu and not profile.native
     model, vision = site_models(root, profile.device) if local else (None, None)
     return Plan(
         profile,
         profile.layers(),
         images,
-        {"ollama": 1, "vlm-service": 1} if local else {},
+        {name: 1 for name in ("ollama", "vlm-service", "vllm-vlm") if name in images}
+        if local
+        else {},
         model,
-        (root / "portable.json").exists(),
+        portable,
         vision,
     )
 
@@ -598,7 +647,7 @@ def _verify_mounts(
     for volume in volumes:
         source, read_only = expected[volume["target"]]
         actual = volume["source"]
-        if source in {"postgres_data", "valkey_data", "ollama_data"}:
+        if source in {"postgres_data", "valkey_data", "ollama_data", "vllm_vision"}:
             valid = volume["type"] == "volume" and actual == source
         else:
             valid = volume["type"] == "bind" and not Path(actual).is_relative_to("/dev")

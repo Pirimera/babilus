@@ -4,7 +4,8 @@ import pytest
 from brain_shared.ollama_base import resolve_model
 from fastapi.testclient import TestClient
 from src.main import app
-from src.ollama_client import _MODEL_ENV, _parse_task_result
+from src.ollama_client import _MODEL_ENV
+from src.vision import _parse_task_result
 
 client = TestClient(app)
 

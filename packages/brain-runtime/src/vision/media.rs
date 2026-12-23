@@ -8,7 +8,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use brain_jobs::outbound::Blocked;
 use image::{AnimationDecoder, ImageDecoder, ImageFormat, ImageReader};
 use reqwest::Url;
-use std::io::Cursor;
+use std::{io::Cursor, sync::LazyLock};
 use tokio::sync::{Semaphore, SemaphorePermit};
 
 mod avif;
@@ -16,7 +16,12 @@ mod avif;
 // Keep both equal to the MAX_IMAGE_BYTES and MAX_IMAGE_PIXELS defaults of the workers.
 const MAX_IMAGE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_PIXELS: u64 = 50_000_000;
-static SLOTS: Semaphore = Semaphore::const_new(2);
+// An image stays in memory until its last model has answered. Hold no more than the
+// GPU can work on, with one more in preparation. Startup has checked the setting.
+static SLOTS: LazyLock<Semaphore> = LazyLock::new(|| {
+    let running = crate::runtime::vision_concurrency().unwrap_or(1);
+    Semaphore::new(running + 1)
+});
 
 pub(crate) struct Image {
     pub data: String,

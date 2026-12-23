@@ -25,6 +25,15 @@ fn value(key: &'static str, default: &str) -> Result<String, StartupError> {
         _ => Err(StartupError(key)),
     }
 }
+/// Vision requests that may run on the GPU together. Above one needs an engine
+/// that answers them in one batch.
+pub(crate) fn vision_concurrency() -> Result<usize, StartupError> {
+    value("VISION_CONCURRENCY", "1")?
+        .parse::<usize>()
+        .ok()
+        .filter(|n| (1..=16).contains(n))
+        .ok_or(StartupError("VISION_CONCURRENCY"))
+}
 fn flag(key: &'static str) -> Result<bool, StartupError> {
     match value(key, "false")?.to_ascii_lowercase().as_str() {
         "true" | "1" | "yes" | "on" => Ok(true),
@@ -351,6 +360,7 @@ async fn service(consumer: bool) -> Result<Gateway, StartupError> {
         return Err(StartupError("embedding model"));
     }
     let cloud = crate::cloud::Cloud::service(cfg.cpu_only())?;
+    let vision = vision_concurrency()?;
     let providers = cfg
         .shared_yaml("providers.yaml")
         .await
@@ -386,6 +396,7 @@ async fn service(consumer: bool) -> Result<Gateway, StartupError> {
     let app = Gateway {
         cloud: Arc::new(cloud),
         gpu_leases: Default::default(),
+        gpu_shared: Arc::new(crate::gpu::Shared::new(vision)),
         stores,
         job_keys,
         bind,
@@ -551,6 +562,9 @@ async fn isolated(consumer: bool) -> Result<Gateway, ()> {
     Ok(Gateway {
         cloud: Arc::new(crate::cloud::Cloud::isolated(config.cpu_only())?),
         gpu_leases: Default::default(),
+        gpu_shared: Arc::new(crate::gpu::Shared::new(
+            vision_concurrency().map_err(|_| ())?,
+        )),
         stores,
         logs: logs::isolated(&path)?,
         job_keys: keys().map_err(|_| ())?,

@@ -243,7 +243,7 @@ class RolloutTests(PortableFixture):
         self.assertEqual(sum(c[-1] == "SAVE" for c in self.commands), 1)
         with (
             patch.object(self, "valkey_volume", "unrelated"),
-            self.assertRaisesRegex(deployment.ReleaseError, "Volume identity"),
+            self.assertRaisesRegex(deployment.ReleaseError, "Unexpected valkey volume"),
         ):
             self.perform("rollback")
         self.perform("rollback")

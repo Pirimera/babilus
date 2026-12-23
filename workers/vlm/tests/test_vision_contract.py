@@ -10,8 +10,8 @@ import pytest
 from brain_shared import media
 from fastapi.testclient import TestClient
 from PIL import Image
-from src import main, ollama_client
-from src.ollama_client import _parse_task_result
+from src import main, vision, vllm_client
+from src.vision import _parse_task_result
 
 MARKER = "synthetic-private-output"
 
@@ -174,9 +174,7 @@ def test_worker_sends_only_checked_image_to_model(
     )
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("BRAIN_CONFIG_DIR", raising=False)
-    monkeypatch.setattr(
-        ollama_client, "__file__", str(worker / "src" / "ollama_client.py")
-    )
+    monkeypatch.setattr(vision, "__file__", str(worker / "src" / "vision.py"))
     monkeypatch.setattr(main, "MOCK", False)
     response = httpx.Response(
         200,
@@ -202,6 +200,91 @@ def test_worker_sends_only_checked_image_to_model(
     assert payload["messages"] == [
         {"role": "user", "images": [image_base64], "content": expected_prompt}
     ]
+
+
+@pytest.fixture
+def vllm(monkeypatch):
+    monkeypatch.setattr(main, "MOCK", False)
+    monkeypatch.setattr(vision, "ENGINE", vllm_client)
+
+    def ask(body: dict[str, object], image: str, **fields: object):
+        response = httpx.Response(
+            200,
+            request=httpx.Request("POST", "http://model.invalid/v1/chat/completions"),
+            json=body,
+        )
+        with patch.object(
+            httpx.AsyncClient, "post", AsyncMock(return_value=response)
+        ) as post:
+            result = TestClient(main.app).post(
+                "/infer",
+                json={
+                    "task": "moderation",
+                    "model": "registered-id",
+                    "ollama_model": "site:8b",
+                    "image_base64": image,
+                    "instruction": "Inspect",
+                    **fields,
+                },
+            )
+        return result, post
+
+    return ask
+
+
+def _choice(content: object, reason: str = "stop") -> dict[str, object]:
+    return {"choices": [{"message": {"content": content}, "finish_reason": reason}]}
+
+
+def test_vllm_receives_the_registered_model_and_inline_bytes(
+    vllm, image_base64
+) -> None:
+    result, post = vllm(_choice('{"safe":true}'), image_base64)
+    assert result.json()["moderation"] == {"safe": True, "categories": {}}
+    assert post.await_args.args[0].endswith("/v1/chat/completions")
+    payload = json.loads(post.await_args.kwargs["content"])
+    assert payload["model"] == "registered-id"
+    assert payload["messages"][0]["content"] == [
+        {
+            "type": "image_url",
+            "image_url": {"url": f"data:image/png;base64,{image_base64}"},
+        },
+        {"type": "text", "text": "Inspect"},
+    ]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"choices": []},
+        {"choices": [None]},
+        {"error": {"message": MARKER}, **_choice('{"safe":true}')},
+        _choice('{"safe":true}', "length"),
+        _choice(None),
+        _choice(MARKER),
+        {"choices": _choice('{"safe":true}')["choices"] * 2},
+    ],
+)
+def test_unusable_vllm_reply_never_returns_a_decision(vllm, body, image_base64) -> None:
+    result, _ = vllm(body, image_base64)
+    assert result.json()["error"] == "INVALID_RESPONSE"
+    assert "moderation" not in result.json()
+    assert MARKER not in result.text
+
+
+def test_invalid_image_never_reaches_vllm(vllm) -> None:
+    result, post = vllm(_choice('{"safe":true}'), "JVBERi0=")
+    assert result.json()["status"] == "failed"
+    post.assert_not_awaited()
+
+
+def test_engine_selection_is_strict() -> None:
+    assert vision.select_engine(None).NAME == "ollama"
+    assert vision.select_engine(" vLLM ").NAME == "vllm"
+    for name in ("auto", "openai"):
+        with pytest.raises(ValueError, match="VLM_ENGINE"):
+            vision.select_engine(name)
 
 
 def test_camera_photos_fit_the_default_pixel_limit() -> None:

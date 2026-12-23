@@ -1,6 +1,6 @@
 //! A PostgreSQL session lock survives loss of the Redis key. A renewable lease
 //! protects a device if the database connection closes while the worker is active.
-use super::{Gateway, PROBE, Permit, event, key};
+use super::{Gateway, PROBE, Permit, SHARED, event, key};
 use deadpool_postgres::Client;
 use redis::aio::ConnectionManager;
 use std::time::Duration;
@@ -184,8 +184,17 @@ impl Lease {
     }
 }
 
-pub(super) async fn admit(app: &Gateway, group: &str, device: i32) -> Result<Permit, ()> {
+pub(super) async fn admit(
+    app: &Gateway,
+    service: &str,
+    group: &str,
+    device: i32,
+) -> Result<Permit, ()> {
+    let shared = service == SHARED;
     loop {
+        if shared && let Some(permit) = app.gpu_shared.join(device, Instant::now()) {
+            return Ok(permit);
+        }
         if let Some(fence) = Fence::attempt(app, device).await? {
             let lease = Lease {
                 redis: app.stores.redis.clone(),
@@ -196,7 +205,11 @@ pub(super) async fn admit(app: &Gateway, group: &str, device: i32) -> Result<Per
             let (state, lost) = watch::channel(false);
             app.gpu_leases.spawn(lease.own(fence, ready, state));
             if installed.await.map_err(|_| ())?? {
-                return Ok(Permit(Some(lost)));
+                return Ok(if shared {
+                    app.gpu_shared.publish(device, lost)
+                } else {
+                    Permit(Some(lost), None)
+                });
             }
         }
         sleep(POLL).await;

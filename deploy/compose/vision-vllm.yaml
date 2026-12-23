@@ -1,0 +1,84 @@
+# Vision on vLLM. Selected by "vision_engine": "vllm" in the deployment profile.
+# Download the model first: bash tools/models/install-vision-model.sh COMPOSE_PROJECT
+
+x-image-workers: &image-workers
+  # Both control-plane roles can hold VISION_CONCURRENCY + 1 images each.
+  IMAGE_INFERENCE_CONCURRENCY: "10"
+
+services:
+  vllm-vlm:
+    # vLLM 0.35.0, linux/amd64 and linux/arm64
+    image: vllm/vllm-openai@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56
+    restart: unless-stopped
+    init: true
+    user: "2000:0"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    shm_size: 4gb
+    # Under memory pressure the kernel must end this process before the database.
+    oom_score_adj: 800
+    command:
+      - /models/qwen3-vl-8b
+      - --served-model-name=qwen3-vl-8b
+      - --host=0.0.0.0
+      - --port=8001
+      - --load-format=safetensors
+      # Weights and context use a fixed amount, not a share of the unified memory.
+      - --kv-cache-memory-bytes=6442450944
+      - --max-model-len=8192
+      - --max-num-seqs=8
+      # One image of at most two megapixels. A larger photo is scaled down.
+      - --limit-mm-per-prompt={"image":1,"video":0}
+      - --mm-processor-kwargs={"max_pixels":2097152}
+      # Do not keep customer images after the answer.
+      - --mm-processor-cache-gb=0
+      - --no-enable-prefix-caching
+      - --no-trust-remote-code
+      - --disable-uvicorn-access-log
+      - --disable-fastapi-docs
+    environment:
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      VLLM_NO_USAGE_STATS: "1"
+      DO_NOT_TRACK: "1"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=5)"]
+      interval: 10s
+      timeout: 10s
+      retries: 6
+      start_period: 600s
+    volumes:
+      - vllm_vision:/models:ro
+    networks: [internal]
+    deploy:
+      resources:
+        limits:
+          memory: 40G
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  vlm-service:
+    environment:
+      <<: *image-workers
+      VLM_ENGINE: vllm
+      VLLM_VLM_URL: http://vllm-vlm:8001/v1
+
+  face-service:
+    environment: *image-workers
+
+  ocr-service:
+    environment: *image-workers
+
+  gateway:
+    environment:
+      VISION_CONCURRENCY: "4"
+
+  job-consumer:
+    environment:
+      VISION_CONCURRENCY: "4"
+
+volumes:
+  vllm_vision:

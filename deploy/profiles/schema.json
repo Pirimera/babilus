@@ -13,6 +13,12 @@
     "access": {"const": "loopback"},
     "offline": {"type": "boolean"},
     "weights_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "vision_engine": {
+      "description": "Server for image labels and moderation. vllm needs the downloaded model.",
+      "enum": ["ollama", "vllm"],
+      "default": "ollama"
+    },
+    "speech": {"description": "Start the CPU speech service.", "type": "boolean", "default": false},
     "gateway_port": {"$ref": "#/$defs/port", "default": 3080},
     "console_port": {
       "description": "A private console is optional on CPU. The legacy GB10 stack requires it.",
@@ -24,6 +30,9 @@
     "if": {"properties": {"profile": {"const": "nvidia-single"}, "offline": {"const": true}}},
     "then": {"required": ["weights_sha256"]},
     "else": {"properties": {"weights_sha256": false}}
+  }, {
+    "if": {"properties": {"profile": {"const": "nvidia-single"}, "device_profile": {"const": "dgx-spark-gb10"}, "offline": {"const": false}}},
+    "else": {"properties": {"vision_engine": {"const": "ollama"}, "speech": {"const": false}}}
   }],
   "if": {"required": ["purpose"]},
   "then": {

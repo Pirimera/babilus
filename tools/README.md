@@ -151,7 +151,6 @@ python3 tools/lib/load_registry.py field qwen3-30b-a3b huggingface
 |----------|---------|---------|
 | `BRAIN_ROOT` | bootstrap, setup-cloudflared | `/opt/brain` |
 | `BRAIN_DATA` | install-model | `/opt/brain/data/models` or repo `data/models` |
-| `ENV_FILE` | vllm-isolated-* | `{repo}/.env` |
 | `COMPOSE_PROJECT` | docker compose wrappers | `deploy` |
 | `GATEWAY_URL` | smoke | `http://127.0.0.1:3080` |
 | `PLATFORM_ADMIN_KEY` | admin smoke, seed | from `.env` |
@@ -193,8 +192,7 @@ Repo `.env` is loaded by Python smoke scripts via `brain_cli.load_repo_env()` an
 |--------|---------|
 | [`install-model.sh`](models/install-model.sh) | Install one registry model (plan from `config/models/registry.yaml`) |
 | [`install-all-models.sh`](models/install-all-models.sh) | Install all models in registry order |
-| [`vllm-isolated-boot.sh`](models/vllm-isolated-boot.sh) | Isolated boot of the experimental vLLM vision server on single-GPU hosts |
-| [`vllm-isolated-stop.sh`](models/vllm-isolated-stop.sh) | Stop both vLLM services and return to Ollama |
+| [`install-vision-model.sh`](models/install-vision-model.sh) | Download the pinned vision model for `vllm-vlm` and verify it |
 | [`production-stack-up.sh`](release/production-stack-up.sh) | [Verified GB10 release](../docs/deployment/README.md#production-release) with Ollama and independent gateway and consumer images |
 | [`build-tr-face-index.py`](models/build-tr-face-index.py) | Build TR celebrity FAISS index |
 

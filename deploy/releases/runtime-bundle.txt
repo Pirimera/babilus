@@ -13,8 +13,7 @@ tools/models/weekly-train.sh
 tools/models/run-training-pipeline.py
 tools/models/install-model.sh
 tools/models/install-all-models.sh
-tools/models/vllm-isolated-boot.sh
-tools/models/vllm-isolated-stop.sh
+tools/models/install-vision-model.sh
 tools/release/production-stack-up.sh
 tools/diagnostics/audit-device-security.sh
 tools/models/build-tr-face-index.py
@@ -57,5 +56,9 @@ deploy/compose/generation.yaml
 deploy/compose/training.yaml
 deploy/compose/gpu.yaml
 deploy/compose/vllm.yaml
+deploy/compose/vision-vllm.yaml
+deploy/compose/speech.yaml
+deploy/vllm/fetch_model.py
 deploy/vllm/server.py
+deploy/vllm/vision-model.json
 deploy/compose/cloud.yaml

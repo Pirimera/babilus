@@ -4,7 +4,13 @@ mod fence;
 
 use crate::{Gateway, operations::Histogram};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, fmt::Write, future::Future, sync::Mutex, time::Duration};
+use std::{
+    collections::BTreeMap,
+    fmt::Write,
+    future::Future,
+    sync::{Arc, Mutex, Weak},
+    time::Duration,
+};
 use tokio::{
     sync::watch,
     time::{Instant, timeout},
@@ -169,7 +175,7 @@ pub(crate) async fn active(app: &Gateway) -> Value {
 /// Dropping the last receiver notifies the independent cleanup task, even when a
 /// caller times out while Redis is answering SET or a browser closes an SSE stream.
 #[derive(Default)]
-pub(crate) struct Permit(Option<watch::Receiver<bool>>);
+pub(crate) struct Permit(Option<watch::Receiver<bool>>, Option<Arc<Open>>);
 impl Permit {
     pub(crate) fn lost(&self) -> bool {
         self.0
@@ -179,7 +185,7 @@ impl Permit {
 
     /// Move the lease to the producer when it takes over a running stream.
     pub(crate) fn transfer(&mut self) -> Self {
-        Self(self.0.take())
+        Self(self.0.take(), self.1.take())
     }
 
     /// Hold the device for the lifetime of a producer, interrupting on ownership loss.
@@ -206,6 +212,56 @@ impl Permit {
     }
 }
 
+/// Only vision requests share a lease. The vLLM server answers them in one batch.
+/// Other groups, and other processes, still wait for the whole device.
+const SHARED: &str = "vlm-service";
+/// A steady stream of vision requests must let other groups compete for the device.
+const JOIN: Duration = Duration::from_secs(20);
+
+struct Open {
+    device: i32,
+    since: Instant,
+    lost: watch::Receiver<bool>,
+}
+
+/// The running vision lease of this process and the number of requests it may carry.
+pub(crate) struct Shared {
+    limit: usize,
+    open: Mutex<Weak<Open>>,
+}
+
+impl Shared {
+    pub(crate) fn new(limit: usize) -> Self {
+        Self {
+            limit,
+            open: Mutex::default(),
+        }
+    }
+
+    fn publish(&self, device: i32, lost: watch::Receiver<bool>) -> Permit {
+        let open = Arc::new(Open {
+            device,
+            since: Instant::now(),
+            lost: lost.clone(),
+        });
+        *self.open.lock().unwrap() = Arc::downgrade(&open);
+        Permit(Some(lost), Some(open))
+    }
+
+    /// The lease ends when its last request ends, so a joined request extends it.
+    fn join(&self, device: i32, now: Instant) -> Option<Permit> {
+        let slot = self.open.lock().unwrap();
+        // Counted under the lock, so the limit holds for concurrent callers.
+        if slot.strong_count() >= self.limit {
+            return None;
+        }
+        let open = slot.upgrade()?;
+        let permit = Permit(Some(open.lost.clone()), Some(open.clone()));
+        (open.device == device && now.duration_since(open.since) < JOIN && !permit.lost())
+            .then_some(permit)
+    }
+}
+
 fn budget(service: &str, remaining: Duration) -> Duration {
     if matches!(service, "llm-service" | "vllm-llm") {
         remaining.min((remaining / 4).clamp(Duration::from_secs(5), Duration::from_secs(15)))
@@ -222,7 +278,7 @@ pub(crate) async fn acquire(
     let start = Instant::now();
     let assignments = devices(app).await?;
     if assignments.is_empty() {
-        return Ok(Permit(None));
+        return Ok(Permit(None, None));
     }
     let groups = app
         .config
@@ -231,7 +287,7 @@ pub(crate) async fn acquire(
         .map_err(|_| ())?;
     let name = group(&groups["gpu_mutex_groups"], service)?;
     if name == "light" {
-        return Ok(Permit(None));
+        return Ok(Permit(None, None));
     }
     let device = assignments[name];
     let mut wait = Wait {
@@ -244,7 +300,7 @@ pub(crate) async fn acquire(
         wait.status = "timeout";
         return Err(());
     }
-    let result = timeout(limit, fence::admit(app, name, device)).await;
+    let result = timeout(limit, fence::admit(app, service, name, device)).await;
     wait.status = match &result {
         Err(_) => "timeout",
         Ok(Err(())) => "error",
@@ -311,9 +367,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn vision_requests_share_one_lease_within_its_limits() {
+        let now = Instant::now;
+        let shared = Shared::new(3);
+        assert!(shared.join(0, now()).is_none());
+        let (state, rx) = watch::channel(false);
+        let first = shared.publish(0, rx);
+        assert!(shared.join(1, now()).is_none());
+        let second = shared.join(0, now()).unwrap();
+        let mut third = shared.join(0, now()).unwrap();
+        assert!(shared.join(0, now()).is_none());
+        // The device stays held until the last of them ends.
+        drop((first, second));
+        assert!(!state.is_closed());
+        let last = third.transfer();
+        drop(third);
+        assert!(!state.is_closed());
+        // Later requests wait for a new lease, so other groups get their turn.
+        assert!(shared.join(0, now() + JOIN).is_none());
+        drop(last);
+        assert!(state.is_closed() && shared.join(0, now()).is_none());
+
+        let (state, rx) = watch::channel(false);
+        let mut owner = shared.publish(0, rx);
+        let mut joined = shared.join(0, now()).unwrap();
+        state.send(true).unwrap();
+        assert!(shared.join(0, now()).is_none());
+        for permit in [&mut owner, &mut joined] {
+            assert_eq!(permit.run(async { 1 }).await, Err(()));
+        }
+
+        // The default keeps one request per lease.
+        let single = Shared::new(1);
+        let (_state, rx) = watch::channel(false);
+        let _held = single.publish(0, rx);
+        assert!(single.join(0, now()).is_none());
+    }
+
+    #[tokio::test]
     async fn revocation_survives_multiple_reads_and_early_disconnect() {
         let (state, rx) = watch::channel(false);
-        let mut permit = Permit(Some(rx));
+        let mut permit = Permit(Some(rx), None);
         assert_eq!(permit.run(async { 1 }).await, Ok(1));
         assert!(!permit.lost());
         state.send(true).unwrap();

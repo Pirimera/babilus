@@ -101,7 +101,9 @@ class ReleaseTests(unittest.TestCase):
             deploy.verify_release("b" * 40, previous)
         with self.assertRaises(deploy.ReleaseError):
             deploy.parse_manifest(
-                self.manifest.read_text().replace("babilus-valkey@", "babilus-postgres@")
+                self.manifest.read_text().replace(
+                    "babilus-valkey@", "babilus-postgres@"
+                )
             )
 
     def test_former_store_name_is_archival_only(self) -> None:

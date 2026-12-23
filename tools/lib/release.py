@@ -317,7 +317,7 @@ def verify_config(
             llm["LLM_ENGINE"] != "ollama"
             or llm["OLLAMA_MODEL"] != plan.model
             or llm["LLM_MOCK"].lower() != "false"
-            or vlm["VLM_ENGINE"] != "ollama"
+            or vlm["VLM_ENGINE"] != plan.profile.vision_engine
             or vlm["VLM_MOCK"].lower() != "false"
             or any(
                 services[role]["environment"]["LLM_ENGINE"] != "ollama"
@@ -330,8 +330,19 @@ def verify_config(
             )
         ):
             raise ReleaseError(
-                "GB10 requires real Ollama engines. OLLAMA_MODEL must match the device profile"
+                "GB10 requires real engines. OLLAMA_MODEL and VLM_ENGINE must match the deployment profile"
             )
+        if plan.profile.vision_engine == "vllm" and (
+            vlm.get("VLLM_VLM_URL") != "http://vllm-vlm:8001/v1"
+            or len(
+                {
+                    services[role]["environment"].get("VISION_CONCURRENCY")
+                    for role in ("gateway", "job-consumer")
+                }
+            )
+            != 1
+        ):
+            raise ReleaseError("Vision settings differ from the vLLM server")
     return target
 
 
@@ -588,7 +599,9 @@ def deploy(
         # A Compose run passes arguments to the binary entrypoint.
         for service in [role] if role else ["gateway", "job-consumer"]:
             compose("run", "--rm", "--no-deps", *local, service, "--check")
-        up = ["up", "-d", "--no-build", *local, "--wait", "--wait-timeout", "180"]
+        up = ["up", "-d", "--no-build", *local, "--wait", "--wait-timeout"]
+        # vLLM loads its weights before it reports healthy.
+        up.append("900" if profile.vision_engine == "vllm" else "180")
         if role:
             up.append("--no-deps")
         if mode == "stage":

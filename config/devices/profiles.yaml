@@ -35,11 +35,7 @@ profiles:
       face: auraface-v1-tr-celeb
     gpu_mutex:
       mode: single_heavy
-      notes: One heavy group (A/B/C) at a time; vLLM boot via tools/models/vllm-isolated-boot.sh only
-    vllm:
-      default_engine: ollama
-      boot_script: tools/models/vllm-isolated-boot.sh
-      never_auto_start_with_inference: true
+      notes: One heavy group (A/B/C) at a time
 
   # --- Datacenter NVIDIA ---
   h100-80gb:

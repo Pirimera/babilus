@@ -1,11 +1,11 @@
-"""vlm-service — vision inference worker (Ollama in F1, vLLM in F2)."""
+"""vlm-service — vision inference worker on Ollama or vLLM."""
 
 from __future__ import annotations
 
 from brain_shared import image_inference, responses
 from brain_shared.app_factory import create_worker_app
 
-from src.ollama_client import InvalidVisionOutput, analyze
+from src.vision import InvalidVisionOutput, analyze
 
 SERVICE = "vlm-service"
 app, MOCK = create_worker_app(service=SERVICE, mock_env="VLM_MOCK")

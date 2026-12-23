@@ -127,6 +127,13 @@ async def verify(service, worker, keys):
         assert result.status_code == 200 and worker.calls == 1
         assert await redis.get(key) == OTHER
 
+        # Treat speech as a GPU engine. The shipped eSpeak NG needs no device.
+        groups = root / "models/gpu.yaml"
+        catalog = yaml.safe_load(groups.read_bytes())
+        assert "tts-service" in catalog["gpu_mutex_groups"]["light"]
+        catalog["gpu_mutex_groups"]["light"].remove("tts-service")
+        catalog["gpu_mutex_groups"]["B"].append("tts-service")
+        replace(groups, catalog)
         profile["gpu"]["count"] = 1
         profile["gpu_mutex"] = {"mode": "single_heavy"}
         replace(devices, config)
@@ -236,8 +243,6 @@ async def verify(service, worker, keys):
         assert audio.status_code == 200 and worker.calls == calls + 1
         await released(1)
 
-        groups = root / "models/gpu.yaml"
-        catalog = yaml.safe_load(groups.read_bytes())
         catalog["gpu_mutex_groups"]["light"].append("llm-service")
         replace(groups, catalog)
         await blocked()

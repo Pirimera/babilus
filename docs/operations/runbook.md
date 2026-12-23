@@ -452,11 +452,40 @@ release check stops if the two point to different servers.
 To stop, press **stop** in the console. To remove the service, run the same compose
 command with `down`. Downloaded models stay in the `vllm_data` volume.
 
-`vllm-vlm` is still a manual experiment. **Do not** start it with the normal inference
-stack. `./tools/models/vllm-isolated-boot.sh vlm` stops the other GPU services first and
-`./tools/models/vllm-isolated-stop.sh` returns to Ollama.
+### Vision on vLLM (GB10)
 
-**Symptoms of too little memory:** `cicc died signal 9`, SSH lag, containers exit 255.
+Image labels and moderation can run on the separate `vllm-vlm` service instead of
+Ollama. The release starts it with the stack when the deployment profile selects it.
+Text and embeddings stay on Ollama.
+
+1. Copy [nvidia-single.json](../../deploy/profiles/nvidia-single.json) to a private file
+   and add `"vision_engine": "vllm"`.
+2. Download the model while the old stack serves traffic. The files are about 11 GB.
+   The script checks each size and SHA-256 and starts nothing.
+
+   ```bash
+   bash tools/models/install-vision-model.sh COMPOSE_PROJECT
+   ```
+
+3. Run `./tools/release/production-stack-up.sh check --profile FILE`, then `up` with the
+   same profile. The server needs several minutes to load and about 20 GB of memory.
+4. Analyze a synthetic image and check that `vlm-service` answers.
+
+`VLM_ENGINE` is strict. If the server is down, the request fails in the worker and the
+gateway uses the permitted cloud fallback, if any. It never falls back to Ollama.
+
+`VISION_CONCURRENCY` lets that many vision requests of one process share the GPU lease,
+because vLLM answers them in one batch. After 20 seconds no more requests join, so text
+and other processes get their turn. With Ollama the value stays 1.
+
+To go back, use the previous profile and run `up`, then stop the unused server with
+`docker stop`. The Ollama vision model must still be installed.
+
+### Speech service
+
+Add `"speech": true` to the deployment profile. The release then starts `tts-service`
+with eSpeak NG on the CPU. The tenant still needs the `tts` feature. Image generation has
+no engine and training only prepares datasets, so neither has a profile setting.
 ## Alerts (target)
 
 | Signal | Threshold | Action |

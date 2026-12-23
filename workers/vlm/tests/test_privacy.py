@@ -9,7 +9,7 @@ import pytest
 from brain_shared.url_security import UrlSecurityError, validate_outbound_url
 from fastapi.testclient import TestClient
 from src import main
-from src.ollama_client import _parse_task_result
+from src.vision import _parse_task_result
 from uvicorn.logging import AccessFormatter, DefaultFormatter
 
 MARKER = "synthetic-private-input"

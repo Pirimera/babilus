@@ -208,6 +208,8 @@ def engine(role: str, rust: list[str]) -> str:
         return "rust"
     if role in (*release.STORES, "ollama"):
         return role
+    if role == "vllm-vlm":
+        return "vllm"
     return "nginx" if role == "ops-console" else "python"
 
 
@@ -224,6 +226,8 @@ def observed_role(
     known: dict[str, str] = {}
     if role == "ollama":
         known["ollama/ollama"] = "ollama"
+    elif role == "vllm-vlm":
+        known["vllm/vllm-openai"] = "vllm"
     else:
         for registry in (release.REGISTRY, release.LEGACY_REGISTRY):
             known[f"{registry}-{role}"] = engine(role, [])
@@ -238,7 +242,11 @@ def observed_role(
         status = "no_reference"
     elif item.image != image:
         status = "image_mismatch"
-    elif role != "ollama" and item.revision and item.revision != revision:
+    elif (
+        role not in ("ollama", "vllm-vlm")
+        and item.revision
+        and item.revision != revision
+    ):
         status = "revision_mismatch"
     else:
         status = "image_match"
@@ -287,6 +295,8 @@ def inventory(
     }
     roles = []
     services = {**release.SERVICES, "ollama": "ollama", **OPTIONAL}
+    if profile.vision_engine == "vllm":
+        services["vllm-vlm"] = "vllm-vlm"
     for role, service in services.items():
         if selected:
             image = selected.images.get(service)

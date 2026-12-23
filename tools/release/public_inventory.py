@@ -158,7 +158,10 @@ def category(path: str, entry: Entry) -> str:
         "workers/worker-images.yaml",
     }:
         return "operations"
-    if path.startswith("config/models/") or path == "config/models.yaml":
+    if path.startswith("config/models/") or path in (
+        "config/models.yaml",
+        "workers/face/models.json",
+    ):
         return "models"
     if path in {*LOCKS, "bun.lock"} or path.endswith("/THIRD_PARTY.md"):
         return "dependencies"

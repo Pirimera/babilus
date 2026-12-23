@@ -1,38 +1,8 @@
-# Optional vLLM services. The normal release does not start them.
-#
-# vllm-llm: managed text server, controlled from the console's catalog page.
+# Optional managed vLLM text server, controlled from the console's catalog page.
+# The normal release does not start it.
 #   docker compose -p brain-vllm --env-file .env -f deploy/compose/vllm.yaml --profile vllm up -d vllm-llm
 #
-# vllm-vlm: experimental manual vision server. Needs an isolated boot on one GPU:
-#   ./tools/models/vllm-isolated-boot.sh vlm
-
-x-vllm-boot-env: &vllm-boot-env
-  BRAIN_DATA: /data/models
-  TRITON_PTXAS_PATH: /usr/local/cuda/bin/ptxas
-  TORCH_CUDA_ARCH_LIST: 12.1+PTX
-  MAX_JOBS: "1"
-  NINJAFLAGS: "-j1"
-
-x-vllm-vlm-cmd: &vllm-vlm-cmd
-  - /data/models/vlm/qwen3-vl-8b
-  - --served-model-name
-  - qwen3-vl-8b
-  - --host
-  - "0.0.0.0"
-  - --port
-  - "8001"
-  - --dtype
-  - auto
-  - --max-model-len
-  - "${VLLM_MAX_MODEL_LEN:-4096}"
-  - --gpu-memory-utilization
-  - "${VLLM_GPU_MEMORY_UTIL:-0.50}"
-  - --moe-backend
-  - triton
-  - --trust-remote-code
-  - --limit-mm-per-prompt
-  - image=1
-  - --enforce-eager
+# Vision on vLLM is separate. See vision-vllm.yaml.
 
 services:
   # Managed text server. It starts without a model. An administrator downloads and
@@ -73,31 +43,6 @@ services:
               count: 1
               capabilities: [gpu]
 
-  vllm-vlm:
-    image: brain-vllm-server:${IMAGE_TAG:-local}
-    build:
-      context: ../../
-      dockerfile: deploy/vllm/Dockerfile.server
-    profiles: [vllm]
-    ipc: host
-    restart: "no"
-    command: *vllm-vlm-cmd
-    volumes:
-      - ../../data/models:/data/models:ro
-      - vllm_torch_compile_cache:/root/.cache/vllm
-      - vllm_flashinfer_cache:/root/.cache/flashinfer
-    environment: *vllm-boot-env
-    networks: [internal]
-    deploy:
-      resources:
-        limits:
-          memory: 110G
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [gpu]
-
 networks:
   internal:
     external: true
@@ -105,5 +50,3 @@ networks:
 
 volumes:
   vllm_data:
-  vllm_torch_compile_cache:
-  vllm_flashinfer_cache:

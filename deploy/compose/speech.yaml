@@ -1,0 +1,18 @@
+# Speech synthesis with eSpeak NG on the CPU. Selected by "speech": true in the
+# deployment profile. Tenant policy still decides who may use it.
+
+services:
+  tts-service:
+    image: ${TTS_IMAGE:?TTS_IMAGE required}
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      LOG_LEVEL: "${LOG_LEVEL:-info}"
+      TTS_MOCK: "false"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8060/ready')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks: [internal]

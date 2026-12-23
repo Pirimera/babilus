@@ -14,7 +14,9 @@
 | `ops-console` | Nginx | `OPS_CONSOLE_IMAGE`, [arayüz imajı](../../apps/ops-console/Dockerfile) |
 | `llm`, `vlm`, `face`, `ocr`, `transform`, `video` | Python | [Worker kaydı](../../workers/worker-images.yaml) ve rol başına imaj özeti |
 | `ollama` | Yerel model sunucusu | Sunucu imajı, kurulu model ağırlıklarının sürümünü göstermez. |
-| `image-gen`, `tts`, `training` | İsteğe bağlı | Sürümde yer alır. Normal profilde başlatılmaz. |
+| `vllm-vlm` | vLLM | İsteğe bağlı. [Kurulum profilinde](../../deploy/profiles/README.md) `"vision_engine": "vllm"` ile seçilir. İmaj [katmanda](../../deploy/compose/vision-vllm.yaml) sabitlenir. |
+| `tts` | Python, işlemcide eSpeak NG | İsteğe bağlı. Profilde `"speech": true` ile seçilir. |
+| `image-gen`, `training` | İsteğe bağlı | Sürümde yer alır. Üretim motoru veya eğitim adımı bulunmadığı için başlatılmaz. |
 
 Eski Python manifestleri envanterde okunabilir. [Geçiş ve geri dönüş](README.md#rust-control-plane) için uyumlu paket ve özgün iş anahtarları gerekir.
 

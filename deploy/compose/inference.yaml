@@ -1,7 +1,7 @@
 name: deploy
-# Inference overlay — Ollama default (stable). vLLM is a separate optional profile.
+# Inference overlay with Ollama. vision-vllm.yaml moves vision to vLLM.
 # Normal stack:  --profile inference  (Ollama path, LLM_ENGINE=ollama|auto)
-# vLLM: deploy/compose/vllm.yaml  (never auto-start a vLLM model with inference)
+# Managed vLLM text server: deploy/compose/vllm.yaml
 
 x-worker-security: &worker-security
   restart: unless-stopped

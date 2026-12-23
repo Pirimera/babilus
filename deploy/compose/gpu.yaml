@@ -26,15 +26,7 @@ services:
     <<: *gpu-deploy
     profiles: [vllm]
 
-  vllm-vlm:
-    <<: *gpu-deploy
-    profiles: [vllm]
-
   image-gen-service:
-    <<: *gpu-deploy
-    profiles: [generation]
-
-  tts-service:
     <<: *gpu-deploy
     profiles: [generation]
 
