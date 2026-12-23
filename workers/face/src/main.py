@@ -6,6 +6,7 @@ from brain_shared import image_inference, responses
 from brain_shared.app_factory import create_worker_app
 from brain_shared.media import decode_image_base64, run_media_sync
 
+from src import models
 from src.celebrity_index import index_file, load_index
 from src.detect import detect_faces
 
@@ -13,6 +14,8 @@ SERVICE = "face-service"
 
 
 def _ready_extra() -> dict[str, object]:
+    if not MOCK:
+        models.load()
     index = load_index()
     return {
         "celebrity_entries": len(index.get("entries", [])),

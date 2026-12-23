@@ -16,4 +16,6 @@ Text and embeddings stay on Ollama. The managed `vllm-llm` server needs an admin
 
 ## Consequences
 
+On a DGX Spark with no other load, the site's prompts and photos of ordinary size gave 7 answers a minute with Ollama (Q4) and 6 with vLLM (FP8) one at a time. With four at once vLLM gave 15. The samples were short, with 2 to 9 answers each, so treat the numbers as an estimate. A single answer is not faster. The gain is throughput and memory: 17 GB instead of 45 GB.
+
 The weights are a separate verified download. Portable and offline sites cannot select vLLM vision, because their signed package does not contain the image or the weights. A photo is scaled to at most two megapixels before the model reads it.

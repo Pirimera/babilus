@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import threading
+from functools import cache
 from pathlib import Path
 
 import cv2
@@ -17,16 +18,25 @@ _OVERLAP = 0.3
 
 # Both networks own mutable state.
 _LOCK = threading.Lock()
-_detector = cv2.FaceDetectorYN.create(
-    str(_DIR / "face_detection_yunet_2023mar.onnx"),
-    "",
-    (320, 320),
-    _MIN_SCORE,
-    _OVERLAP,
-)
-_recognizer = cv2.FaceRecognizerSF.create(
-    str(_DIR / "face_recognition_sface_2021dec.onnx"), ""
-)
+
+
+@cache
+def _detector() -> cv2.FaceDetectorYN:
+    path = str(_DIR / "face_detection_yunet_2023mar.onnx")
+    return cv2.FaceDetectorYN.create(path, "", (320, 320), _MIN_SCORE, _OVERLAP)
+
+
+@cache
+def _recognizer() -> cv2.FaceRecognizerSF:
+    path = str(_DIR / "face_recognition_sface_2021dec.onnx")
+    return cv2.FaceRecognizerSF.create(path, "")
+
+
+def load() -> None:
+    """Fail when a model file is missing or damaged."""
+    with _LOCK:
+        _detector()
+        _recognizer()
 
 
 def detect(image: np.ndarray) -> np.ndarray:
@@ -38,8 +48,9 @@ def detect(image: np.ndarray) -> np.ndarray:
     if scale < 1:
         small = cv2.resize(image, size, interpolation=cv2.INTER_AREA)
     with _LOCK:
-        _detector.setInputSize(size)
-        _, faces = _detector.detect(small)
+        detector = _detector()
+        detector.setInputSize(size)
+        _, faces = detector.detect(small)
     if faces is None:
         return np.empty((0, 15), dtype=np.float32)
     faces[:, :14] /= scale
@@ -50,8 +61,9 @@ def detect(image: np.ndarray) -> np.ndarray:
 def embed(image: np.ndarray, face: np.ndarray) -> np.ndarray:
     """Align one detected face by its landmarks and return a unit vector."""
     with _LOCK:
-        crop = _recognizer.alignCrop(image, face)
-        vector = _recognizer.feature(crop).reshape(-1).copy()
+        recognizer = _recognizer()
+        crop = recognizer.alignCrop(image, face)
+        vector = recognizer.feature(crop).reshape(-1).copy()
     norm = float(np.linalg.norm(vector))
     if not np.isfinite(norm) or norm < 1e-8:
         raise ValueError("degenerate face embedding")

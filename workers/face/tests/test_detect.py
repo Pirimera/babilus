@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import threading
+from pathlib import Path
 from unittest.mock import Mock
 
 import cv2
@@ -48,7 +49,8 @@ def test_boxes_are_scaled_to_the_photo_and_clipped(
             rows[2, :4] = 1950, 10, 20, 20
             return 1, rows
 
-    monkeypatch.setattr(models, "_detector", Detector())
+    detector = Detector()
+    monkeypatch.setattr(models, "_detector", lambda: detector)
     monkeypatch.setattr(detect, "has_entries", lambda: False)
     faces = [face["bounding_box"] for face in detect_faces(_photo(2000, 3840))]
     assert sizes == [(1920, 1000)]
@@ -76,6 +78,17 @@ def test_match_uses_the_detected_landmarks(monkeypatch: pytest.MonkeyPatch) -> N
     assert seen == [row.tolist()] * 2
     # One face that cannot be matched must not hide the others.
     assert [face["celebrity"] for face in faces] == [{"id": "p"}, None]
+
+
+def test_readiness_needs_the_model_files(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(main, "MOCK", False)
+    with TestClient(main.app, raise_server_exceptions=False) as http:
+        assert http.get("/ready").status_code == 200
+        monkeypatch.setattr(models, "_DIR", tmp_path)
+        models._detector.cache_clear()
+        assert http.get("/ready").status_code == 500
 
 
 def _input() -> str:

@@ -468,7 +468,8 @@ Text and embeddings stay on Ollama.
    ```
 
 3. Run `./tools/release/production-stack-up.sh check --profile FILE`, then `up` with the
-   same profile. The server needs several minutes to load and about 20 GB of memory.
+   same profile. The server needs several minutes to load. It starts
+   only with 25 GB of free memory and then uses about 20 GB.
 4. Analyze a synthetic image and check that `vlm-service` answers.
 
 `VLM_ENGINE` is strict. If the server is down, the request fails in the worker and the

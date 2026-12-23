@@ -24,6 +24,8 @@ services:
       - --port=8001
       - --load-format=safetensors
       # Weights and context use a fixed amount, not a share of the unified memory.
+      # vLLM still refuses to start unless this share of the device is free.
+      - --gpu-memory-utilization=0.2
       - --kv-cache-memory-bytes=6442450944
       - --max-model-len=8192
       - --max-num-seqs=8
