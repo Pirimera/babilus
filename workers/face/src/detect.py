@@ -1,21 +1,16 @@
-"""Face detection — F1 CPU path with optional TR celebrity index."""
+"""Face detection with an optional index of public figures."""
 
 from __future__ import annotations
 
 import logging
-import threading
 
 import cv2
 import numpy as np
 
-from src.celebrity_index import match_face_crop
+from src import models
+from src.celebrity_index import has_entries, match_embedding
 
 logger = logging.getLogger(__name__)
-
-_DETECTION_LOCK = threading.Lock()
-_CASCADE = cv2.CascadeClassifier(
-    cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
-)
 
 
 def detect_faces(
@@ -26,30 +21,31 @@ def detect_faces(
     if image is None:
         raise ValueError("invalid image data")
 
-    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-    # The classifier owns mutable per-detection state.
-    with _DETECTION_LOCK:
-        regions = _CASCADE.detectMultiScale(
-            gray, scaleFactor=1.1, minNeighbors=4, minSize=(32, 32)
-        )
-
+    recognize = recognize and has_entries()
+    height, width = image.shape[:2]
     faces: list[dict[str, object]] = []
-    for x, y, w, h in regions:
+    for face in models.detect(image):
+        # A box can extend past the edge of the photo.
+        left, top = max(0, round(float(face[0]))), max(0, round(float(face[1])))
+        right = min(width, round(float(face[0] + face[2])))
+        bottom = min(height, round(float(face[1] + face[3])))
+        if right <= left or bottom <= top:
+            continue
+
         celebrity = None
         if recognize:
-            crop = image[y : y + h, x : x + w]
             try:
-                celebrity = match_face_crop(crop)
-            except Exception:  # noqa: BLE001
+                celebrity = match_embedding(models.embed(image, face))
+            except (ValueError, cv2.error):
                 logger.debug("Celebrity match skipped")
 
         faces.append(
             {
                 "bounding_box": {
-                    "x": int(x),
-                    "y": int(y),
-                    "width": int(w),
-                    "height": int(h),
+                    "x": left,
+                    "y": top,
+                    "width": right - left,
+                    "height": bottom - top,
                 },
                 "celebrity": celebrity,
             }

@@ -45,13 +45,19 @@ def check_worker(role: str) -> None:
         if status != {"ready": True, "mock": False, "engine": "espeak-ng"}:
             raise SystemExit("Speech engine unavailable")
     elif role == "face":
-        import cv2
+        import numpy as np
+        from src import models
 
         if version("opencv-python-headless") != "4.14.0.94":
             raise SystemExit("Unexpected OpenCV version")
-        cascade = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
-        if cv2.CascadeClassifier(cascade).empty():
-            raise SystemExit("Missing OpenCV face classifier")
+        # Importing the module loads both networks. Run them once.
+        blank = np.zeros((160, 160, 3), dtype=np.uint8)
+        landmarks = np.array(
+            [40, 40, 80, 80, 60, 70, 100, 70, 80, 90, 65, 105, 95, 105, 1],
+            dtype=np.float32,
+        )
+        if len(models.detect(blank)) or models.embed(blank, landmarks).size != 128:
+            raise SystemExit("Face models unavailable")
     elif role == "ocr":
         result = subprocess.run(
             ["tesseract", "--list-langs"],

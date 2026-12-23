@@ -12,15 +12,70 @@ import pytest
 from brain_shared import image_inference, media
 from brain_shared.app_factory import create_worker_app
 from fastapi.testclient import TestClient
-from src import main
+from src import detect, main, models
 from src.detect import detect_faces
 
 
-def test_detect_faces_on_blank_image() -> None:
-    image = np.zeros((64, 64, 3), dtype=np.uint8)
-    ok, encoded = cv2.imencode(".jpg", image)
+def _photo(height: int, width: int) -> bytes:
+    ok, encoded = cv2.imencode(".jpg", np.zeros((height, width, 3), dtype=np.uint8))
     assert ok
-    assert detect_faces(encoded.tobytes()) == []
+    return encoded.tobytes()
+
+
+def test_models_run_on_blank_images() -> None:
+    assert detect_faces(_photo(64, 64)) == []
+    assert detect_faces(_photo(1, 3000)) == []
+    face = np.array([8, 8, 40, 40, 20, 24, 40, 24, 30, 34, 22, 42, 38, 42, 1.0])
+    vector = models.embed(np.zeros((64, 64, 3), dtype=np.uint8), face.astype("f4"))
+    assert vector.shape == (128,)
+    assert np.linalg.norm(vector) == pytest.approx(1)
+
+
+def test_boxes_are_scaled_to_the_photo_and_clipped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sizes = []
+
+    class Detector:
+        def setInputSize(self, size: tuple[int, int]) -> None:
+            sizes.append(size)
+
+        def detect(self, image: np.ndarray) -> tuple[int, np.ndarray]:
+            assert image.shape[1::-1] == sizes[-1]
+            rows = np.zeros((3, 15), dtype=np.float32)
+            rows[0, :4] = 100, 50, 30, 40
+            rows[1, :4] = -10, 900, 30, 200
+            rows[2, :4] = 1950, 10, 20, 20
+            return 1, rows
+
+    monkeypatch.setattr(models, "_detector", Detector())
+    monkeypatch.setattr(detect, "has_entries", lambda: False)
+    faces = [face["bounding_box"] for face in detect_faces(_photo(2000, 3840))]
+    assert sizes == [(1920, 1000)]
+    assert faces == [
+        {"x": 200, "y": 100, "width": 60, "height": 80},
+        {"x": 0, "y": 1800, "width": 40, "height": 200},
+    ]
+
+
+def test_match_uses_the_detected_landmarks(monkeypatch: pytest.MonkeyPatch) -> None:
+    row = np.arange(15, dtype=np.float32) + 1
+    seen = []
+    monkeypatch.setattr(models, "detect", lambda image: np.stack([row, row]))
+    monkeypatch.setattr(detect, "has_entries", lambda: True)
+
+    def embed(image: np.ndarray, face: np.ndarray) -> np.ndarray:
+        seen.append(face.tolist())
+        if len(seen) == 2:
+            raise ValueError("degenerate face embedding")
+        return face
+
+    monkeypatch.setattr(models, "embed", embed)
+    monkeypatch.setattr(detect, "match_embedding", lambda vector: {"id": "p"})
+    faces = detect_faces(_photo(64, 64))
+    assert seen == [row.tolist()] * 2
+    # One face that cannot be matched must not hide the others.
+    assert [face["celebrity"] for face in faces] == [{"id": "p"}, None]
 
 
 def _input() -> str:

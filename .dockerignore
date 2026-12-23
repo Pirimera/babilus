@@ -5,6 +5,7 @@
 !pyproject.toml
 !uv.lock
 !tools/dev/sync-python.py
+!tools/dev/fetch-models.py
 !tools/lib/python-runtime.sh
 !tools/ci/check_image_runtime.py
 !tools/ci/run_image_tests.py
@@ -14,6 +15,7 @@
 !contracts/schemas/text-summarize.v1.json
 !contracts/schemas/runtime-packs.v1.json
 !workers/*/pyproject.toml
+!workers/*/models.json
 !workers/*/src/**
 !workers/*/tests/**/*.py
 !workers/tests/test_contract.py

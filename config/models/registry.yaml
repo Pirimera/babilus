@@ -96,11 +96,11 @@ registry:
   auraface-v1-tr-celeb:
     family: face
     detector: yunet
-    embedder: fal/AuraFace-v1
+    embedder: opencv/face_recognition_sface
     index: tr-celebrity-index
     license: apache-2.0
     commercial_ok: true
     mutex_group: light
-    serving_stack: onnxruntime
-    notes: Replaces insightface buffalo_l (OSS license ambiguity); FAISS index at
-      /opt/brain/data/face/
+    serving_stack: opencv
+    notes: The face worker image contains YuNet (MIT) and SFace (Apache-2.0). The ID
+      predates them and stays for installed catalogs.

@@ -200,6 +200,7 @@ jobs:
         run: |
           python tools/dev/sync-python.py "$PROJECT" --dev
           python tools/dev/sync-python.py "$PROJECT" --check-wheel
+          python tools/dev/fetch-models.py "$PROJECT"
           "$PROJECT/.venv/bin/ruff" check "$PROJECT"
           # Pillow 13.0.0 has no fixed release yet. CVE-2026-137940 needs ImageMath, which
           # Babilus does not use. Remove this exception when Pillow 13.1.0 is available.

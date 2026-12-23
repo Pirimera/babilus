@@ -1,4 +1,4 @@
-"""TR celebrity index loader and matcher."""
+"""Index of public figures and matching by face embedding."""
 
 from __future__ import annotations
 
@@ -8,15 +8,17 @@ import os
 from pathlib import Path
 from typing import Any
 
-import cv2
 import numpy as np
-
-from src.embedding import compute_embedding, cosine_similarity
 
 logger = logging.getLogger(__name__)
 
+# Vectors of another model are not comparable. Rebuild the index after a change.
+ENGINE = "sface-2021dec"
+_EMPTY: dict[str, Any] = {"version": 1, "engine": ENGINE, "entries": []}
 _INDEX_CACHE: dict[str, Any] | None = None
-_MATCH_THRESHOLD = float(os.environ.get("FACE_MATCH_THRESHOLD", "0.92"))
+# The model authors use 0.363 for one comparison. A photo is compared with every
+# entry and a wrong name is worse than none, so ask for more.
+_MATCH_THRESHOLD = float(os.environ.get("FACE_MATCH_THRESHOLD", "0.5"))
 
 
 def _data_dir() -> Path:
@@ -27,53 +29,47 @@ def index_file() -> Path:
     return _data_dir() / "tr-celebrity-index" / "index.json"
 
 
-def load_index(*, force: bool = False) -> dict[str, Any]:
-    global _INDEX_CACHE
-    if _INDEX_CACHE is not None and not force:
-        return _INDEX_CACHE
-
-    path = index_file()
+def _read(path: Path) -> dict[str, Any]:
     if not path.is_file():
-        _INDEX_CACHE = {"version": 1, "entries": []}
-        return _INDEX_CACHE
-
+        return _EMPTY
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         logger.warning("Failed to load celebrity index")
-        _INDEX_CACHE = {"version": 1, "entries": []}
-        return _INDEX_CACHE
-
+        return _EMPTY
     if not isinstance(data, dict) or not isinstance(data.get("entries"), list):
-        _INDEX_CACHE = {"version": 1, "entries": []}
-        return _INDEX_CACHE
+        logger.warning("Invalid celebrity index")
+        return _EMPTY
+    if data.get("engine") != ENGINE:
+        logger.warning("Celebrity index was built for another model. Rebuild it")
+        return _EMPTY
+    return data
 
-    _INDEX_CACHE = data
+
+def load_index(*, force: bool = False) -> dict[str, Any]:
+    global _INDEX_CACHE
+    if _INDEX_CACHE is None or force:
+        _INDEX_CACHE = _read(index_file())
     return _INDEX_CACHE
 
 
-def match_face_crop(face_bgr: np.ndarray) -> dict[str, object] | None:
-    entries = load_index().get("entries", [])
-    if not entries:
-        return None
+def has_entries() -> bool:
+    return bool(load_index()["entries"])
 
-    try:
-        query = compute_embedding(face_bgr)
-    except ValueError:
-        return None
 
+def match_embedding(query: np.ndarray) -> dict[str, object] | None:
     best_entry: dict[str, Any] | None = None
     best_score = -1.0
-    for entry in entries:
+    for entry in load_index()["entries"]:
         if not isinstance(entry, dict):
             continue
         embeddings = entry.get("embeddings")
         if not isinstance(embeddings, list):
             continue
         for raw in embeddings:
-            if not isinstance(raw, list) or not raw:
+            if not isinstance(raw, list) or len(raw) != query.size:
                 continue
-            score = cosine_similarity(query, np.asarray(raw, dtype=np.float32))
+            score = float(np.dot(query, np.asarray(raw, dtype=np.float32)))
             if score > best_score:
                 best_score = score
                 best_entry = entry
@@ -86,13 +82,3 @@ def match_face_crop(face_bgr: np.ndarray) -> dict[str, object] | None:
         "name": str(best_entry.get("name", best_entry.get("id", ""))),
         "confidence": round(best_score * 100, 1),
     }
-
-
-def detect_largest_face(image_bgr: np.ndarray) -> np.ndarray | None:
-    cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
-    gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
-    regions = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=4, minSize=(32, 32))
-    if len(regions) == 0:
-        return None
-    x, y, w, h = max(regions, key=lambda item: item[2] * item[3])
-    return image_bgr[y : y + h, x : x + w]

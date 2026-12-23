@@ -3,7 +3,8 @@ Copyright 2026 Pirimera
 
 Third-party dependencies retain their respective licenses. See DEPENDENCIES.md
 and packages/brain-runtime/THIRD_PARTY.md for the dependency inventory and
-source information.
+source information. The face worker image includes the YuNet (MIT) and SFace
+(Apache-2.0) models from OpenCV Zoo with their licenses in /app/models.
 
 packages/publikit contains source copies of the Publikit packages, copyright
 2025 Pirimera, under the MIT License. Each package includes its license text.

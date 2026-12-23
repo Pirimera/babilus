@@ -31,6 +31,8 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     UV_LINK_MODE=copy \
     python /source/tools/dev/sync-python.py --environment /opt/venv "workers/$WORKER"
 ENV PATH="/opt/venv/bin:$PATH"
+RUN --mount=type=bind,target=/source \
+    python -B /source/tools/dev/fetch-models.py "workers/$WORKER" --output /app/models
 COPY workers/${WORKER}/src/ ./src/
 
 ENV SERVICE_NAME=${SERVICE_NAME}

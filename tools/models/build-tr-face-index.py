@@ -9,7 +9,7 @@ Source layout (under --source, default data/face/tr-public-figures):
 
 Writes data/face/tr-celebrity-index/index.json for face-service.
 
-Requires OpenCV (same as face worker): pip install opencv-python-headless numpy
+Run it in the face worker's environment after tools/dev/fetch-models.py workers/face.
 """
 
 from __future__ import annotations
@@ -26,8 +26,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 FACE_SRC = REPO_ROOT / "workers" / "face"
 sys.path.insert(0, str(FACE_SRC))
 
-from src.celebrity_index import detect_largest_face  # noqa: E402
-from src.embedding import compute_embedding  # noqa: E402
+from src import models  # noqa: E402
+from src.celebrity_index import ENGINE  # noqa: E402
 
 DEFAULT_DATA = REPO_ROOT / "data" / "face"
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
@@ -54,13 +54,13 @@ def _embed_image(path: Path) -> list[float] | None:
         print(f"  skip unreadable image: {path}")
         return None
 
-    crop = detect_largest_face(image)
-    if crop is None:
+    faces = models.detect(image)
+    if len(faces) == 0:
         print(f"  skip (no face): {path}")
         return None
 
-    embedding = compute_embedding(crop)
-    return embedding.astype(float).tolist()
+    largest = max(faces, key=lambda face: face[2] * face[3])
+    return models.embed(image, largest).astype(float).tolist()
 
 
 def build_index(source: Path, index_dir: Path) -> dict[str, object]:
@@ -88,7 +88,7 @@ def build_index(source: Path, index_dir: Path) -> dict[str, object]:
         entries.append({"id": celebrity_id, "name": display_name, "embeddings": embeddings})
         print(f"indexed {display_name}: {len(embeddings)} embedding(s)")
 
-    return {"version": 1, "engine": "opencv-histogram-f1", "entries": entries}
+    return {"version": 1, "engine": ENGINE, "entries": entries}
 
 
 def main() -> int:
