@@ -16,6 +16,10 @@ RUN --network=none ! /entrypoint.sh true \
     && PLATFORM_ADMIN_KEY=build-check /entrypoint.sh nginx -t \
     && grep -Fq 'Bearer build-check' /run/brain/default.conf \
     && grep -Fq 'proxy_pass http://$gateway_upstream' /run/brain/default.conf \
+    && ! grep -Fq 'http_tailscale' /run/brain/default.conf \
+    && ! PLATFORM_ADMIN_KEY=build-check OPS_REQUIRE_TAILSCALE=maybe /entrypoint.sh true \
+    && PLATFORM_ADMIN_KEY=build-check OPS_REQUIRE_TAILSCALE=true /entrypoint.sh nginx -t \
+    && grep -Fq 'Tailscale-User-Login "$http_tailscale_user_login"' /run/brain/default.conf \
     && rm /run/brain/default.conf
 EXPOSE 3090
 ENTRYPOINT ["/entrypoint.sh"]

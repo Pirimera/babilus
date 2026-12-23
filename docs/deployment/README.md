@@ -300,6 +300,8 @@ The [PostgreSQL](../../deploy/images/postgres/Dockerfile) and [Redis](../../depl
 
 The ops console uses the Ubuntu Nginx package and runs as `www-data`. Its entrypoint accepts a nonempty bearer token made of letters, digits and `_ . / + = ~ -`. The documented hexadecimal admin key format works unchanged. A missing or unsafe value stops startup. The generated configuration stays under `/run/brain` and must be writable by that user.
 
+The console removes `Tailscale-User-Login`, `Tailscale-User-Name` and `X-Tailscale-User-Login` from client requests, so audit records use the client address. With `OPS_REQUIRE_TAILSCALE=true` it forwards them. Enable that setting only when a trusted reverse proxy sets these headers and is the only route to the console. Update the console image together with its Compose file. If the setting does not reach the container, a gateway that requires an identity rejects console requests.
+
 ## Release reuse
 
 Wait for the main push CI to finish before starting Release if you want to avoid

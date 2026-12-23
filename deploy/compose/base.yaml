@@ -163,6 +163,7 @@ services:
       - ../../.env
     environment:
       PLATFORM_ADMIN_KEY: ${PLATFORM_ADMIN_KEY:?PLATFORM_ADMIN_KEY required}
+      OPS_REQUIRE_TAILSCALE: ${OPS_REQUIRE_TAILSCALE:-false}
     depends_on:
       - gateway
     networks: [internal]
