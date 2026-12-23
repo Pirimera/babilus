@@ -63,7 +63,7 @@ Metin ve sohbet için `cloud_fallback.enabled` ile `allow_text` birlikte açık 
 
 Görselde `enabled` ve `allow_vision` birlikte gerekir. Yalnız Google etiketleme ve moderasyon adımları doğrulanmış görsel baytlarını alabilir. Belge, yüz ve OCR verisi yerelde kalır. Başarılı görsel analiz bir istek sayar. Sağlayıcının görsel tokenları günlük bulut toplamına eklenmez.
 
-[AVIF denetimi](../../packages/brain-runtime/src/vision/media/avif.rs) özgün dosyanın kapsayıcısını, süre ve kare tablolarını, AV1 başlıklarını tarar. Piksel çözme işçide kalır. 16 MiB, toplam 25 milyon piksel ve 10.000 kare üst sınırları uygulanır. Eksik dosyalar ve doğrulanamayan düzenler reddedilir. [Ayrıştırıcı kaynağı](../../packages/brain-runtime/THIRD_PARTY.md) imajda `/usr/share/doc/brain/THIRD_PARTY.md` dosyasında da belirtilir.
+[AVIF denetimi](../../packages/brain-runtime/src/vision/media/avif.rs) özgün dosyanın kapsayıcısını, süre ve kare tablolarını, AV1 başlıklarını tarar. Piksel çözme işçide kalır. 16 MiB, toplam 50 milyon piksel ve 10.000 kare üst sınırları uygulanır. Eksik dosyalar ve doğrulanamayan düzenler reddedilir. [Ayrıştırıcı kaynağı](../../packages/brain-runtime/THIRD_PARTY.md) imajda `/usr/share/doc/brain/THIRD_PARTY.md` dosyasında da belirtilir.
 
 ## Gözlem ve devir sınırı
 

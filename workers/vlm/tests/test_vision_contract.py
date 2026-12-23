@@ -1,5 +1,6 @@
 """The worker must never infer safety from malformed, missing or simulated output."""
 
+import io
 import json
 from unittest.mock import AsyncMock, patch
 
@@ -7,6 +8,7 @@ import httpx
 import pytest
 from brain_shared import media
 from fastapi.testclient import TestClient
+from PIL import Image
 from src import main, ollama_client
 from src.ollama_client import _parse_task_result
 
@@ -199,6 +201,18 @@ def test_worker_sends_only_checked_image_to_model(
     assert payload["messages"] == [
         {"role": "user", "images": [image_base64], "content": expected_prompt}
     ]
+
+
+def test_camera_photos_fit_the_default_pixel_limit() -> None:
+    def photo(width: int, height: int) -> bytes:
+        with io.BytesIO() as out:
+            Image.new("L", (width, height)).save(out, "JPEG")
+            return out.getvalue()
+
+    # 45 MP is a common full-frame camera size.
+    assert media.validate_image(photo(8256, 5504)) == "image/jpeg"
+    with pytest.raises(media.MediaTooLargeError):
+        media.validate_image(photo(10001, 5000))
 
 
 @pytest.mark.parametrize("invalid", ["url", "base64", "pdf", "pixels", "size"])

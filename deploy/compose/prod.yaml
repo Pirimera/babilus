@@ -11,7 +11,7 @@ x-healthcheck-defaults: &healthcheck-defaults
 x-image-limits: &image-limits
   MAX_DOWNLOAD_BYTES: "${MAX_DOWNLOAD_BYTES:-268435456}"
   MAX_IMAGE_BYTES: "${MAX_IMAGE_BYTES:-16777216}"
-  MAX_IMAGE_PIXELS: "${MAX_IMAGE_PIXELS:-25000000}"
+  MAX_IMAGE_PIXELS: "${MAX_IMAGE_PIXELS:-50000000}"
 
 x-inference-limits: &inference-limits
   <<: *image-limits

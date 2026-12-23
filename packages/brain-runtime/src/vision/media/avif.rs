@@ -266,9 +266,9 @@ mod tests {
 
     #[test]
     fn cumulative_frame_pixels_must_be_positive_and_bounded() {
-        assert_eq!(budget((2500, 2500), 4), Some(()));
+        assert_eq!(budget((5000, 2500), 4), Some(()));
         for (dims, count) in [
-            ((2500, 2500), 5),
+            ((5000, 2500), 5),
             ((0, 1), 1),
             ((1, 1), 0),
             ((u32::MAX, u32::MAX), 2),

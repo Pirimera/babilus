@@ -14,7 +14,8 @@ use tokio::sync::{Semaphore, SemaphorePermit};
 mod avif;
 
 const MAX_IMAGE_BYTES: usize = 16 * 1024 * 1024;
-const MAX_PIXELS: u64 = 25_000_000;
+// Keep equal to the MAX_IMAGE_PIXELS default of the workers.
+const MAX_PIXELS: u64 = 50_000_000;
 static SLOTS: Semaphore = Semaphore::const_new(2);
 
 pub(crate) struct Image {
@@ -275,6 +276,30 @@ mod tests {
                 "HTTP/1.1 307 Temporary Redirect\r\nLocation: {dest}\r\nContent-Length: 0\r\n\r\n"
             );
             assert_eq!(fetch(&[("/start", &response)]).await, Err(Failure::Failed));
+        }
+    }
+
+    #[test]
+    fn camera_photos_fit_the_pixel_limit() {
+        // 45 MP is a common full-frame camera size.
+        let mut photo = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new(&mut photo)
+            .encode(
+                &vec![128; 8256 * 5504],
+                8256,
+                5504,
+                image::ExtendedColorType::L8,
+            )
+            .unwrap();
+        assert_eq!(raster(&photo), Some("image/jpeg"));
+        // Raise the declared height in the frame header above the limit.
+        let header = photo.windows(2).position(|s| s == b"\xff\xc0").unwrap();
+        assert_eq!(photo[header + 5..header + 7], 5504_u16.to_be_bytes());
+        photo[header + 5..header + 7].copy_from_slice(&6057_u16.to_be_bytes());
+        assert!(raster(&photo).is_none());
+        for (dimensions, fits) in [((10_000, 5000), true), ((10_001, 5000), false)] {
+            let mut remaining = MAX_PIXELS;
+            assert_eq!(charge(&mut remaining, dimensions).is_some(), fits);
         }
     }
 
