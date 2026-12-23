@@ -34,6 +34,15 @@ FILES = frozenset(
 )
 MAX_BYTES = 1024 * 1024
 DRAFT = "https://json-schema.org/draft/2020-12/schema"
+# Do not run arbitrary package-supplied expressions.
+PATTERNS = frozenset(
+    {
+        r"\S",
+        "^[a-zA-Z0-9_.-]+@[1-9][0-9]*$",
+        "^[a-zA-Z0-9_.-]+$",
+    }
+)
+EVIDENCE = "evidence_draft"
 
 
 class PackError(ValueError):
@@ -49,6 +58,7 @@ class EvidencePack:
     _schemas: Mapping[str, str] = field(repr=False)
     _manifest: str = field(repr=False)
     _cases: str = field(repr=False)
+    _example: str = field(repr=False)
 
     def evaluation_case(self, case_id: str) -> dict[str, Any]:
         """Read from the same validated snapshot as the pack digest."""
@@ -61,6 +71,15 @@ class EvidencePack:
     @property
     def manifest(self) -> dict[str, Any]:
         return dict(json.loads(self._manifest))
+
+    @property
+    def behavior(self) -> str:
+        """The runtime behaviour this pack selects. It cannot define a new one."""
+        return str(self.manifest.get("result", {}).get("behavior", EVIDENCE))
+
+    @property
+    def example(self) -> dict[str, Any]:
+        return dict(json.loads(self._example))
 
     def prompt(self, locale: str) -> str:
         if locale not in self.prompts:
@@ -186,10 +205,8 @@ def _resolve(documents: dict[str, Any], name: str) -> dict[str, Any]:
             raise PackError("unsupported schema keyword")
         if "$schema" in value and (depth or value["$schema"] != DRAFT):
             raise PackError("unsupported schema dialect")
-        # v1 has two patterns. Do not run arbitrary package-supplied regexes.
         if "patternProperties" in value or (
-            "pattern" in value
-            and value["pattern"] not in (r"\S", "^[a-zA-Z0-9_.-]+@[1-9][0-9]*$")
+            "pattern" in value and value["pattern"] not in PATTERNS
         ):
             raise PackError("unsupported schema pattern")
         return {key: expand(item, current, depth + 1) for key, item in value.items()}
@@ -205,13 +222,44 @@ def _resolve(documents: dict[str, Any], name: str) -> dict[str, Any]:
     return resolved
 
 
-def _check_examples(files: dict[str, str], schemas: dict[str, dict[str, Any]]) -> None:
+def _check_findings(
+    document: dict[str, Any], report: dict[str, Any], rules: dict[str, Any]
+) -> None:
+    """Python string indexes are code points, the unit used by the contract."""
+    fields = [name for name in ("title", "body") if document.get(name) is not None]
+    if (
+        report["document_revision"] != document["document_revision"]
+        or sorted(report["checks"]) != sorted(rules["checks"])
+        or any(check["fields"] != fields for check in report["checks"].values())
+    ):
+        raise PackError("report does not match its document or checks")
+    for finding in report["findings"]:
+        if (
+            finding["kind"] not in rules["kinds"]
+            or finding["action"] not in rules["actions"]
+            or len(finding["spans"]) < rules["min_spans"]
+        ):
+            raise PackError("finding outside the declared result")
+        for span in finding["spans"]:
+            source = document.get(span["field"]) or ""
+            if source[span["start"] : span["end"]] != span["text"]:
+                raise PackError("span differs from the document")
+
+
+def _check_examples(
+    files: dict[str, str],
+    schemas: dict[str, dict[str, Any]],
+    rules: dict[str, Any] | None,
+) -> None:
     inputs = Draft202012Validator(schemas["input"])
     outputs = Draft202012Validator(schemas["output"])
 
     def check(data: Any, expected: Any) -> None:
         inputs.validate(data)
         outputs.validate(expected)
+        if rules:
+            _check_findings(data, expected, rules)
+            return
         refs = {s["ref"] for s in data["sources"]}
         if len(refs) != len(data["sources"]):
             raise PackError("duplicate source reference")
@@ -226,17 +274,16 @@ def _check_examples(files: dict[str, str], schemas: dict[str, dict[str, Any]]) -
     seen = set()
     for line in files["eval/cases.jsonl"].splitlines():
         case = strict_json(line)
-        if not isinstance(case, dict) or set(case) != {
-            "case_id",
-            "sources",
-            "expected",
-        }:
+        given = "input" if rules else "sources"
+        if not isinstance(case, dict) or set(case) != {"case_id", given, "expected"}:
             raise PackError("invalid evaluation case")
         key = case["case_id"]
         if not isinstance(key, str) or not key.strip() or key in seen:
             raise PackError("invalid or duplicate case ID")
         seen.add(key)
-        check({"sources": case["sources"]}, case["expected"])
+        check(
+            case["input"] if rules else {"sources": case["sources"]}, case["expected"]
+        )
 
 
 def load_pack(folder: Path) -> EvidencePack:
@@ -272,7 +319,7 @@ def load_pack(folder: Path) -> EvidencePack:
             kind: _resolve(documents, f"{kind}.json") for kind in spec["schemas"]
         }
         where = "examples or evaluation cases"
-        _check_examples(files, schemas)
+        _check_examples(files, schemas, spec.get("result"))
         return EvidencePack(
             spec["capability_id"],
             spec["version"],
@@ -283,6 +330,7 @@ def load_pack(folder: Path) -> EvidencePack:
             ),
             json.dumps(spec, allow_nan=False),
             files["eval/cases.jsonl"],
+            files["examples/input.json"],
         )
     except PackError:
         raise

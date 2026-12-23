@@ -199,11 +199,10 @@ async fn execute(app: &Gateway, job: &Claim) -> dispatch::JobResult {
         if app.config.cpu_only() {
             return Err(denied());
         }
-        let result = crate::capabilities::quote_job(
+        let run = crate::capabilities::Job::authorize(
             &payload,
             &policy,
             job.callback_url.as_deref().ok_or_else(invalid)?,
-            &job.run_id,
         )
         .map_err(|e| {
             if e.code == "FEATURE_DISABLED" {
@@ -212,7 +211,18 @@ async fn execute(app: &Gateway, job: &Claim) -> dispatch::JobResult {
                 invalid()
             }
         })?;
-        return Ok((result, None));
+        // An unusable reply is final. Repeating it would spend a second inference.
+        return run
+            .run(app, &policy, &job.run_id)
+            .await
+            .map_err(|e| match e.code {
+                "SCHEMA_VALIDATION_FAILED" => {
+                    dispatch::Failure::permanent(e.code, Category::Schema)
+                }
+                "TASK_UNAVAILABLE" => dispatch::Failure::permanent(e.code, Category::Admission),
+                "INFERENCE_FAILED" => dispatch::Failure::retry(e.code, Category::Model),
+                _ => unavailable(),
+            });
     }
     payload["job_id"] = Value::String(job.id.clone());
     dispatch::execute(app, kind, &payload, &policy, providers).await

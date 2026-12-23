@@ -26,7 +26,7 @@ type Outcome = Result<Value, Failure>;
 pub(crate) type JobResult = Result<(Value, Option<text::CacheWrite>), Failure>;
 
 impl Failure {
-    fn permanent(error: &'static str, category: Category) -> Self {
+    pub(crate) fn permanent(error: &'static str, category: Category) -> Self {
         Self {
             category,
             error,

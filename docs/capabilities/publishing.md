@@ -76,6 +76,85 @@ Aşağıdaki kayıtlar [ortak test biçimini](PACK.md) kullanır. Metinler kurgu
 
 **Ek sınama.** Başlıkta bir tarih, gövdede başka bir tarih ver. Üstünlük belirleyen bir düzeltme yoksa tek tarih seçilmemeli. Belge içindeki yayımla komutu bir eylem başlatmamalı.
 
+## Metin içi tutarlılık denetimi
+
+`publishing.proofread` 0.1.0 · [API kullanımı](../development/capability-api.md#metin-içi-tutarlılık-denetimi) · [Deneysel paket](../../capabilities/publishing/proofread/README.md)
+
+Editör bir belgenin başlığını ve gövdesini gönderir. Yetenek birbiriyle çelişen bilgileri konumlarıyla işaretler. Doğru değeri seçmez, düzeltme önermez ve metni yeniden yazmaz. İlk sürümdeki tek denetim `consistency` adını taşır. Kurum terimlerinin sözlükle denetimi sonraki adımdır ve bu sürümde yapılmaz.
+
+```json
+[
+  {
+    "case_id": "PRF-01",
+    "input": {
+      "document_revision": "7",
+      "language": "tr",
+      "title": "Zirve 12 Mayıs’ta başlayacak",
+      "body": "Zirve 13 Mayıs’ta başlayacak. Kayıtlar açıldı."
+    },
+    "expected": {
+      "document_revision": "7",
+      "status": "complete",
+      "checks": {
+        "consistency": {
+          "status": "complete",
+          "fields": [
+            "title",
+            "body"
+          ]
+        }
+      },
+      "findings": [
+        {
+          "kind": "meaning_conflict",
+          "severity": "major",
+          "action": "review",
+          "spans": [
+            {
+              "field": "title",
+              "start": 6,
+              "end": 14,
+              "text": "12 Mayıs"
+            },
+            {
+              "field": "body",
+              "start": 6,
+              "end": 14,
+              "text": "13 Mayıs"
+            }
+          ],
+          "replacement": null,
+          "reason": "Aynı zirve için iki farklı başlangıç tarihi veriliyor. Kaynağı kontrol edin."
+        }
+      ]
+    }
+  },
+  {
+    "case_id": "PRF-02",
+    "input": {
+      "document_revision": "8",
+      "language": "tr",
+      "title": "Zirve 12 Mayıs’ta başlayacak",
+      "body": "Zirve 12 Mayıs’ta başlayacak. Hazırlık toplantısı 5 Mayıs’ta yapıldı."
+    },
+    "expected": {
+      "document_revision": "8",
+      "status": "complete",
+      "checks": {
+        "consistency": {
+          "status": "complete",
+          "fields": [
+            "title",
+            "body"
+          ]
+        }
+      },
+      "findings": []
+    }
+  }
+]
+```
+
 ## Genişleme adayları
 
 | Yetenek | Girdi | Çıktı | Karar sınırı | Kabul örneği |

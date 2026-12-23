@@ -1,0 +1,166 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "description": "checks lists exactly what ran. An empty findings list does not claim that\nthe document is free of errors.\n",
+  "additionalProperties": false,
+  "required": [
+    "document_revision",
+    "status",
+    "checks",
+    "findings"
+  ],
+  "properties": {
+    "document_revision": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-zA-Z0-9_.-]+$"
+    },
+    "status": {
+      "const": "complete"
+    },
+    "checks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "consistency"
+      ],
+      "properties": {
+        "consistency": {
+          "type": "object",
+          "description": "A completed check and the fields it compared. Without a title only the body\nis compared. An unfinished check fails the run and is never reported here.\n",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "fields"
+          ],
+          "properties": {
+            "status": {
+              "const": "complete"
+            },
+            "fields": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "title",
+                  "body"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "description": "A proposal for an editor. review never carries a replacement.",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "severity",
+          "action",
+          "spans",
+          "replacement",
+          "reason"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "meaning_conflict"
+            ]
+          },
+          "severity": {
+            "enum": [
+              "major",
+              "minor"
+            ]
+          },
+          "action": {
+            "enum": [
+              "review"
+            ]
+          },
+          "spans": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 8,
+            "uniqueItems": true,
+            "items": {
+              "type": "object",
+              "description": "An exact range of one submitted field. Offsets count Unicode code points\nfrom zero in the unmodified text. start is inclusive and end is exclusive.\n",
+              "additionalProperties": false,
+              "required": [
+                "field",
+                "start",
+                "end",
+                "text"
+              ],
+              "properties": {
+                "field": {
+                  "enum": [
+                    "title",
+                    "body"
+                  ]
+                },
+                "start": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "end": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                }
+              }
+            }
+          },
+          "replacement": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "\\S"
+          }
+        },
+        "if": {
+          "properties": {
+            "action": {
+              "const": "suggest"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "replacement": {
+              "type": "string"
+            },
+            "spans": {
+              "maxItems": 1
+            }
+          }
+        },
+        "else": {
+          "properties": {
+            "replacement": {
+              "type": "null"
+            }
+          }
+        }
+      }
+    }
+  }
+}

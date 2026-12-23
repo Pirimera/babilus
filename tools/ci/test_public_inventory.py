@@ -103,7 +103,7 @@ class PublicInventoryTests(unittest.TestCase):
         self.assertEqual(report["categories"]["automation"], 2)
         self.assertEqual(report["source_review"], "ready_for_review")
         files = report["reviewed_examples"]
-        self.assertEqual(len(files), 68)
+        self.assertEqual(len(files), 79)
         self.assertEqual(
             {f["category"] for f in files}, {"code", "documentation", "data"}
         )

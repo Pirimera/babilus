@@ -1,10 +1,11 @@
 # Deneysel yetenek paketleri
 
-Her klasör bir görev için taşınabilir veri dosyaları içerir. Paketleri kopyalamak bir API açmaz ve çalışma izni vermez. Python ve Rust geçitleri [`publishing.brief` 0.1.0](../docs/development/capability-api.md#kaynaklı-editoryal-özet) ve `legal.clauses` 0.1.0 paketlerinin sabitlenmiş sürümlerini açık izinle çalıştırır. Diğer dört paket çevrimdışı incelenebilir.
+Her klasör bir görev için taşınabilir veri dosyaları içerir. Paketleri kopyalamak bir API açmaz ve çalışma izni vermez. Rust geçidi [`publishing.brief` 0.1.0](../docs/development/capability-api.md#kaynaklı-editoryal-özet), `legal.clauses` 0.1.0 ve [`publishing.proofread` 0.1.0](../docs/development/capability-api.md#metin-içi-tutarlılık-denetimi) paketlerinin sabitlenmiş sürümlerini açık izinle çalıştırır. [Yeni bir paketi çalıştırılabilir yapma](../docs/capabilities/PACK.md#yeni-bir-paketi-çalıştırılabilir-yapma) adımları inceleme gerektirir. Diğer dört paket çevrimdışı incelenebilir.
 
 | Paket | Görev | İnceleyici |
 | --- | --- | --- |
 | [`publishing.brief`](publishing/brief/README.md) | Kaynak gösteren editoryal özet | editör |
+| [`publishing.proofread`](publishing/proofread/README.md) | Metin içindeki çelişkileri konumuyla gösterme | editör |
 | [`legal.clauses`](legal/clauses/README.md) | Sözleşme yükümlülükleri ve istisnalar | sözleşme inceleyen hukukçu |
 | [`finance.invoice_match`](finance/invoice_match/README.md) | Fatura ve sipariş farklarını açıklama | mali kontrol uzmanı |
 | [`hr.policy_answer`](hr/policy_answer/README.md) | Kurum politikası için kaynaklı yanıt | İK politika sorumlusu |

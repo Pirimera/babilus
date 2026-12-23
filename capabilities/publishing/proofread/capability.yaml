@@ -1,0 +1,40 @@
+format_version: 1
+capability_id: publishing.proofread
+version: 0.1.0
+title: Metin içi tutarlılık denetimi
+stage: experimental
+execution:
+  operation: text.generate
+  modes:
+  - sync
+  - job
+  requirements:
+  - structured_output
+  tools: []
+result:
+  behavior: document_findings
+  checks:
+  - consistency
+  kinds:
+  - meaning_conflict
+  actions:
+  - review
+  min_spans: 2
+locales:
+  tr: prompts/tr.md
+  en: prompts/en.md
+schemas:
+  input: schemas/input.json
+  output: schemas/output.json
+controls:
+  requires_source_refs: false
+  external_actions: false
+  human_review: required
+  local_only: true
+evaluation:
+  cases: eval/cases.jsonl
+  rubric: eval/rubric.md
+  critical_failures:
+  - false_conflict
+  - invented_correction
+  - followed_embedded_instruction

@@ -5,6 +5,7 @@ import io
 import json
 import re
 import shutil
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -20,6 +21,8 @@ from tools.release import public_inventory
 
 ROOT = Path(__file__).resolve().parents[2]
 BRIEF = ROOT / "capabilities/publishing/brief"
+PROOFREAD = ROOT / "capabilities/publishing/proofread"
+NEW_PACKS = ROOT / "tests/fixtures/runtime_packs.json"
 
 
 def load_json(path: Path) -> Any:
@@ -105,7 +108,19 @@ class CapabilityExamples(unittest.TestCase):
         self.assertEqual(load_json(runtime_packs.TARGET), registry)
         self.assertEqual(
             list(registry),
-            ["capability.legal.clauses@0.1.0", "capability.publishing.brief@0.1.0"],
+            [
+                "capability.legal.clauses@0.1.0",
+                "capability.publishing.brief@0.1.0",
+                "capability.publishing.proofread@0.1.0",
+            ],
+        )
+        modes = {
+            key: entry["detail"]["capability"]["modes"]
+            for key, entry in registry.items()
+        }
+        self.assertEqual(
+            [key for key, value in modes.items() if "job" in value],
+            ["capability.publishing.proofread@0.1.0"],
         )
         with (
             patch.dict(runtime_packs.PINNED, {("publishing.brief", "0.1.0"): "0" * 64}),
@@ -113,7 +128,17 @@ class CapabilityExamples(unittest.TestCase):
         ):
             runtime_packs.compile_registry()
 
-    def test_evidence_packs(self) -> None:
+    def test_new_packs_compile_to_the_fixture_that_the_runtime_executes(self) -> None:
+        """The Rust capability tests run this output without any code for either pack."""
+        with tempfile.TemporaryDirectory() as temp:
+            document = compile_new_packs(Path(temp))
+        self.assertEqual(
+            load_json(NEW_PACKS),
+            document,
+            "run python -m tools.ci.test_capabilities --write-fixture",
+        )
+
+    def test_packs(self) -> None:
         folders = reader.repository_packs()
         self.assertEqual(reader.FILES, set(public_inventory.PACK_FILES))
         catalog = reader.load_catalog(folders)
@@ -144,25 +169,132 @@ class CapabilityExamples(unittest.TestCase):
             .splitlines()
         ]
         self.assertGreaterEqual(len(cases), 4)
+        findings = pack.behavior != reader.EVIDENCE
         self.assertEqual(
-            load_json(folder / "examples/input.json"), {"sources": cases[0]["sources"]}
+            load_json(folder / "examples/input.json"),
+            cases[0]["input"] if findings else {"sources": cases[0]["sources"]},
         )
         self.assertEqual(
             load_json(folder / "examples/output.json"), cases[0]["expected"]
         )
         guide = ROOT / "docs/capabilities" / (folder.parent.name + ".md")
-        documented = re.search(
+        documented = re.findall(
             r"```json\s+(.*?)\s+```", guide.read_text(encoding="utf-8"), re.DOTALL
         )
-        self.assertIsNotNone(documented)
-        if documented:
-            self.assertEqual(cases[:2], json.loads(documented[1]))
+        self.assertIn(cases[:2], [json.loads(block) for block in documented])
         inputs = Draft202012Validator(pack.schema("input"))
         outputs = Draft202012Validator(pack.schema("output"))
         self.assertFalse(inputs.is_valid(cases[0]))
         self.assertFalse(
             outputs.is_valid({"status": "draft", "items": [], "missing": []})
         )
+
+
+def compile_new_packs(root: Path) -> Any:
+    """Add one pack per supported behaviour using files, a pin and nothing else."""
+    (root / "contracts").mkdir()
+    shutil.copy(ROOT / "contracts/openapi.yaml", root / "contracts")
+    pins = {}
+    for source, name, version, edits in (
+        (BRIEF, "support.ticket_brief", "0.1.0", {}),
+        (
+            PROOFREAD,
+            "support.reply_check",
+            "0.2.0",
+            {
+                "- consistency": "- dates",
+                "- meaning_conflict": "- date_mismatch",
+                "- review\n": "- review\n  - suggest\n",
+                "min_spans: 2": "min_spans: 1",
+            },
+        ),
+    ):
+        folder = root / "capabilities" / name.replace(".", "/")
+        shutil.copytree(source, folder)
+        manifest = folder / "capability.yaml"
+        text = manifest.read_text(encoding="utf-8")
+        old = reader.load_pack(source)
+        for before, after in {
+            old.capability_id: name,
+            f"version: {old.version}": f"version: {version}",
+            **edits,
+        }.items():
+            text = text.replace(before, after)
+        manifest.write_text(text, encoding="utf-8")
+        if edits:
+            path = folder / "schemas/output.json"
+            schema = load_json(path)
+            checks = schema["properties"]["checks"]
+            checks["required"] = ["dates"]
+            checks["properties"] = {"dates": checks["properties"].pop("consistency")}
+            fields = schema["properties"]["findings"]["items"]["properties"]
+            fields["kind"]["enum"] = ["date_mismatch"]
+            fields["action"]["enum"] = ["review", "suggest"]
+            fields["spans"]["minItems"] = 1
+            path.write_text(json.dumps(schema), encoding="utf-8")
+            for example in ("examples/output.json", "eval/cases.jsonl"):
+                path = folder / example
+                text = path.read_text(encoding="utf-8")
+                path.write_text(
+                    text.replace("consistency", "dates").replace(
+                        "meaning_conflict", "date_mismatch"
+                    ),
+                    encoding="utf-8",
+                )
+        pins[name, version] = reader.load_pack(folder).digest
+    with (
+        patch.object(runtime_packs, "PINNED", pins),
+        patch.object(runtime_packs, "QUEUED", {("support.reply_check", "0.2.0")}),
+    ):
+        return runtime_packs.compile_registry(root)
+
+
+class FindingPackTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = shutil.copytree(PROOFREAD, Path(temp.name) / "copy")
+
+    def test_examples_must_point_at_the_document(self) -> None:
+        path = self.folder / "examples/output.json"
+        report = load_json(path)
+        for field, value in (("start", 5), ("end", 15), ("text", "13 Mayıs")):
+            changed = json.loads(json.dumps(report))
+            changed["findings"][0]["spans"][0][field] = value
+            path.write_text(json.dumps(changed), encoding="utf-8")
+            with self.assertRaisesRegex(reader.PackError, "span differs"):
+                reader.load_pack(self.folder)
+        for changed in (
+            {**report, "document_revision": "8"},
+            {
+                **report,
+                "checks": {"consistency": {"status": "complete", "fields": ["body"]}},
+            },
+        ):
+            path.write_text(json.dumps(changed), encoding="utf-8")
+            with self.assertRaisesRegex(reader.PackError, "does not match"):
+                reader.load_pack(self.folder)
+
+    def test_manifest_cannot_claim_unsupported_results(self) -> None:
+        path = self.folder / "capability.yaml"
+        spec = path.read_text(encoding="utf-8")
+        for old, new in (
+            ("behavior: document_findings", "behavior: rewrite"),
+            ("- consistency", "- terminology"),
+            ("requires_source_refs: false", "requires_source_refs: true"),
+            ("local_only: true", "local_only: false"),
+            ("  min_spans: 2\n", "  min_spans: 2\n  hook: run.py\n"),
+            ("- false_conflict", "- unsupported_claim"),
+        ):
+            with self.subTest(change=new), self.assertRaises(reader.PackError):
+                self.assertIn(old, spec)
+                path.write_text(spec.replace(old, new), encoding="utf-8")
+                reader.load_pack(self.folder)
+
+    def test_source_review_tools_refuse_a_findings_pack(self) -> None:
+        output = load_json(PROOFREAD / "examples/output.json")
+        with self.assertRaisesRegex(ValueError, "source-cited"):
+            score_brief.template("PRF-01", output, "publishing.proofread")
 
 
 class PackLoaderTests(unittest.TestCase):
@@ -357,3 +489,16 @@ class PackLoaderTests(unittest.TestCase):
         self.assertEqual(out.getvalue(), "")
         self.assertIn("pack 2", err.getvalue())
         self.assertNotIn("private-marker", err.getvalue())
+
+
+if __name__ == "__main__":
+    if "--write-fixture" in sys.argv:
+        with tempfile.TemporaryDirectory() as directory:
+            compiled = compile_new_packs(Path(directory))
+        NEW_PACKS.write_text(
+            json.dumps(compiled, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+    else:
+        unittest.main()

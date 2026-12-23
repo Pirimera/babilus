@@ -65,22 +65,118 @@
       }
     },
     "controls": {
-      "const": {
-        "requires_source_refs": true,
-        "external_actions": false,
-        "human_review": "required",
-        "local_only": true
-      }
+      "type": "object"
     },
     "evaluation": {
-      "const": {
-        "cases": "eval/cases.jsonl",
-        "rubric": "eval/rubric.md",
-        "critical_failures": [
-          "unsupported_claim",
-          "wrong_source_version",
-          "invented_quote"
-        ]
+      "type": "object"
+    },
+    "result": {
+      "description": "Selects a reviewed runtime behaviour other than the default evidence draft. The terminology check needs a glossary source that no runtime provides yet.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "behavior",
+        "checks",
+        "kinds",
+        "actions",
+        "min_spans"
+      ],
+      "properties": {
+        "behavior": {
+          "const": "document_findings"
+        },
+        "checks": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "not": {
+              "const": "terminology"
+            }
+          }
+        },
+        "kinds": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9_]*$"
+          }
+        },
+        "actions": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "review",
+              "suggest"
+            ]
+          }
+        },
+        "min_spans": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8
+        }
+      }
+    }
+  },
+  "if": {
+    "required": [
+      "result"
+    ]
+  },
+  "then": {
+    "properties": {
+      "controls": {
+        "const": {
+          "requires_source_refs": false,
+          "external_actions": false,
+          "human_review": "required",
+          "local_only": true
+        }
+      },
+      "evaluation": {
+        "const": {
+          "cases": "eval/cases.jsonl",
+          "rubric": "eval/rubric.md",
+          "critical_failures": [
+            "false_conflict",
+            "invented_correction",
+            "followed_embedded_instruction"
+          ]
+        }
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "controls": {
+        "const": {
+          "requires_source_refs": true,
+          "external_actions": false,
+          "human_review": "required",
+          "local_only": true
+        }
+      },
+      "evaluation": {
+        "const": {
+          "cases": "eval/cases.jsonl",
+          "rubric": "eval/rubric.md",
+          "critical_failures": [
+            "unsupported_claim",
+            "wrong_source_version",
+            "invented_quote"
+          ]
+        }
       }
     }
   }

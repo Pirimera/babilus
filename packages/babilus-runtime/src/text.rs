@@ -435,7 +435,7 @@ async fn run_plan(
 ) -> Result<(Completion, Option<CacheWrite>), TextFailure> {
     if let Some(key) = plan.cache_key.as_deref()
         && let Ok(Some(hit)) = timeout_at(plan.deadline, cache_hit(app, &plan, key)).await
-        && capability.is_none_or(|run| (run.decode)(&hit.output, run.references).is_some())
+        && capability.is_none_or(|run| (run.decode)(&hit.output).is_some())
     {
         crate::tenants::require_current(app, policy).await?;
         *attempts = hit.attempts.clone();
@@ -482,8 +482,8 @@ async fn run_plan(
 pub(crate) struct LocalCapability<'a> {
     pub task: &'static str,
     pub instruction: &'a str,
-    pub decode: fn(&str, &[&str]) -> Option<Value>,
-    pub references: &'a [&'a str],
+    pub decode: &'a (dyn Fn(&str) -> Option<Value> + Sync),
+    pub references: &'a [String],
     pub grant: &'a str,
     pub detail: &'a Value,
     pub data_class: &'a str,
@@ -524,7 +524,7 @@ pub(crate) async fn run_capability(
         TextFailure::Gateway(e) if e.code != "INFERENCE_FAILED" => e,
         _ => failed(),
     })?;
-    let output = (scope.decode)(&answer.output, scope.references).ok_or_else(|| {
+    let output = (scope.decode)(&answer.output).ok_or_else(|| {
         Error::new(
             StatusCode::BAD_GATEWAY,
             "SCHEMA_VALIDATION_FAILED",

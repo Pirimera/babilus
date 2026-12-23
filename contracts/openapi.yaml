@@ -112,7 +112,8 @@ paths:
       description: |
         Requires features["capability.outcomes"] = true and current run permission.
         Accepts successful synchronous runs recorded with the run ledger enabled
-        and completed capability jobs. No raw text, training consent or external action.
+        and completed evidence.quote jobs. Other queued capability runs return 404.
+        No raw text, training consent or external action.
         Event IDs are unique within a tenant. Exact retries return duplicate true.
         A different decision, duration or run under an existing ID returns 409.
       security: [{bearerAuth: []}]
@@ -285,6 +286,16 @@ paths:
         exact input references including versions. An invalid citation rejects
         the whole output with SCHEMA_VALIDATION_FAILED. A matching reference is
         not proof that the source supports the claim. An editor must review it.
+
+        publishing.proofread 0.1.0 requires text_generate access, a document input
+        and no sources. It uses the same pinned local path without result caching.
+        The gateway computes every span from text the model quotes and verifies it
+        against the submitted field. A quote that is absent, ambiguous or outside the
+        document rejects the whole output with SCHEMA_VALIDATION_FAILED. A 200 with
+        an empty findings list means that the listed checks completed. A timeout or
+        provider failure returns 502. The result never contains a rewritten document.
+
+        Discovery lists the versions this gateway can run and their modes.
 
         Each success including a cache hit or insufficient_evidence is a new run and counts as
         one daily request. Retries are independent. No job is created.
@@ -776,12 +787,17 @@ paths:
         On vps-cpu only content.enrich with an eligible external route can be
         submitted. Rejected submissions create no job, signing key or queue
         entry. Consumers check eligibility again on every attempt.
-        capability.run supports only evidence.quote 1.0.0 on non-CPU profiles.
+        capability.run supports evidence.quote 1.0.0 and every version whose
+        discovery modes include job, on non-CPU profiles.
         Requires an explicit version grant and features["capability.callback." +
         lowercase SHA-256 hex of the exact UTF-8 callback_url] = true. Both are
         checked at admission, execution and each delivery. Invalid options return
         400 INVALID_OPTIONS, missing grants return 403 FEATURE_DISABLED. A revoked
         receiver gets no bytes, including failure messages. Retries retain the body.
+        A model-backed run without a usable result fails the job. The error is
+        INFERENCE_FAILED after bounded retries of a timeout or provider failure, or
+        SCHEMA_VALIDATION_FAILED without a retry. A failed job has no capability
+        result, so it cannot be read as an empty findings list.
       operationId: submitJob
       security:
         - bearerAuth: []
@@ -3584,7 +3600,7 @@ components:
         capability_id: {type: string, minLength: 1, maxLength: 96}
         version: {type: string, minLength: 1, maxLength: 32}
         locales: {type: array, minItems: 1, items: {type: string}}
-        modes: {type: array, minItems: 1, items: {const: sync}}
+        modes: {type: array, minItems: 1, uniqueItems: true, items: {enum: [sync, job]}}
         requires_sources: {type: boolean}
         required_input: {type: array, items: {type: string}}
     CapabilityDetail:
@@ -3597,7 +3613,7 @@ components:
         input_schema: {type: object}
         output_schema: {type: object}
         source_schema: {type: object}
-        max_sources: {type: integer, minimum: 1}
+        max_sources: {type: integer, minimum: 0}
         human_review: {const: required}
         limitations: {type: array, minItems: 1, items: {type: string}}
         example:
@@ -3685,17 +3701,79 @@ components:
             status: {const: insufficient_evidence}
             items: {maxItems: 0}
             missing: {minItems: 1}
-    CapabilityRunRequest:
-      x-pack-examples:
-        legal.clauses:
-          version: "0.1.0"
-          locale: tr
-          input: {}
-          sources:
-            - {ref: "m4@2", text: "Tedarikçi, teslimi izleyen 5 iş günü içinde raporu sunar. Deneme teslimleri bu yükümlülüğün dışındadır."}
+    DocumentInput:
       type: object
       additionalProperties: false
-      required: [version, locale, sources, input]
+      required: [document_revision, language, body]
+      properties:
+        document_revision: {type: string, maxLength: 64, pattern: '^[a-zA-Z0-9_.-]+$'}
+        language: {enum: [tr, en]}
+        title: {type: [string, "null"], minLength: 1, maxLength: 512, pattern: '\S'}
+        body: {type: string, minLength: 1, maxLength: 16384, pattern: '\S'}
+    Span:
+      type: object
+      description: |
+        An exact range of one submitted field. Offsets count Unicode code points
+        from zero in the unmodified text. start is inclusive and end is exclusive.
+      additionalProperties: false
+      required: [field, start, end, text]
+      properties:
+        field: {enum: [title, body]}
+        start: {type: integer, minimum: 0}
+        end: {type: integer, minimum: 1}
+        text: {type: string, minLength: 1, maxLength: 512}
+    Finding:
+      type: object
+      description: A proposal for an editor. review never carries a replacement.
+      additionalProperties: false
+      required: [kind, severity, action, spans, replacement, reason]
+      properties:
+        kind: {type: string, maxLength: 64, pattern: '^[a-z][a-z0-9_]*$'}
+        severity: {enum: [major, minor]}
+        action: {enum: [review, suggest]}
+        spans:
+          type: array
+          minItems: 1
+          maxItems: 8
+          uniqueItems: true
+          items: {$ref: "#/components/schemas/Span"}
+        replacement: {type: [string, "null"], maxLength: 512}
+        reason: {type: string, minLength: 1, maxLength: 512, pattern: '\S'}
+      if: {properties: {action: {const: suggest}}}
+      then: {properties: {replacement: {type: string}, spans: {maxItems: 1}}}
+      else: {properties: {replacement: {type: "null"}}}
+    CheckResult:
+      type: object
+      description: |
+        A completed check and the fields it compared. Without a title only the body
+        is compared. An unfinished check fails the run and is never reported here.
+      additionalProperties: false
+      required: [status, fields]
+      properties:
+        status: {const: complete}
+        fields: {type: array, minItems: 1, uniqueItems: true, items: {enum: [title, body]}}
+    FindingReport:
+      type: object
+      description: |
+        checks lists exactly what ran. An empty findings list does not claim that
+        the document is free of errors.
+      additionalProperties: false
+      required: [document_revision, status, checks, findings]
+      properties:
+        document_revision: {type: string, maxLength: 64, pattern: '^[a-zA-Z0-9_.-]+$'}
+        status: {const: complete}
+        checks:
+          type: object
+          minProperties: 1
+          additionalProperties: {$ref: "#/components/schemas/CheckResult"}
+        findings:
+          type: array
+          maxItems: 50
+          items: {$ref: "#/components/schemas/Finding"}
+    CapabilityRunRequest:
+      type: object
+      additionalProperties: false
+      required: [version, locale, input]
       properties:
         tenant_id:
           type: [string, "null"]
@@ -3704,8 +3782,9 @@ components:
         locale: {enum: [tr, en]}
         sources:
           type: array
-          description: Each versioned ref must occur only once in this request.
-          minItems: 1
+          description: |
+            Required except with a document input, which takes none.
+            Each versioned ref must occur only once in this request.
           maxItems: 8
           items:
             $ref: "#/components/schemas/QuoteSource"
@@ -3713,11 +3792,17 @@ components:
           oneOf:
             - $ref: "#/components/schemas/QuoteInput"
             - $ref: "#/components/schemas/SummaryInput"
-      if: {properties: {version: {const: "0.1.0"}}}
-      then: {properties: {input: {maxProperties: 0}}}
+            - $ref: "#/components/schemas/DocumentInput"
+      if: {properties: {input: {required: [document_revision]}}}
+      then: {properties: {sources: {maxItems: 0}}}
       else:
-        if: {properties: {input: {maxProperties: 0}}}
-        then: {properties: {sources: {maxItems: 1}}}
+        required: [sources]
+        properties: {sources: {minItems: 1}}
+        if: {properties: {version: {const: "0.1.0"}}}
+        then: {properties: {input: {maxProperties: 0}}}
+        else:
+          if: {properties: {input: {maxProperties: 0}}}
+          then: {properties: {sources: {maxItems: 1}}}
       examples:
         - version: "1.0.0"
           locale: en
@@ -3729,13 +3814,20 @@ components:
           sources:
             - {ref: "duyuru@1", text: "Atölye 8 Mayıs'ta açılacak."}
             - {ref: "duzeltme@2", text: "Önceki duyurudaki tarih değişti. Atölye 10 Mayıs'ta açılacak."}
+        - version: "0.1.0"
+          locale: tr
+          input:
+            document_revision: "7"
+            language: tr
+            title: "Zirve 12 Mayıs’ta başlayacak"
+            body: "Zirve 13 Mayıs’ta başlayacak. Kayıtlar açıldı."
     CapabilityRunResult:
       type: object
       additionalProperties: false
       required: [run_id, capability_id, version, locale, output, review_status, decision]
       properties:
         run_id: {type: string, format: uuid}
-        capability_id: {enum: [evidence.quote, text.summarize, publishing.brief, legal.clauses]}
+        capability_id: {type: string, maxLength: 96, pattern: '^[a-z][a-z0-9_]*[.][a-z][a-z0-9_]*$'}
         version: {type: string}
         locale: {enum: [tr, en]}
         output: {type: object}
@@ -3759,11 +3851,16 @@ components:
             version: {const: "1.0.0"}
             output: {$ref: "#/components/schemas/SummaryOutput"}
             decision: {properties: {code: {enum: [LOCAL_SUMMARY, INSUFFICIENT_EVIDENCE]}}}
-        - properties:
-            capability_id: {enum: [publishing.brief, legal.clauses]}
-            version: {const: "0.1.0"}
+        - description: A pinned pack with source-cited items, such as publishing.brief.
+          properties:
+            capability_id: {not: {enum: [evidence.quote, text.summarize]}}
             output: {$ref: "#/components/schemas/EvidenceDraft"}
             decision: {properties: {code: {enum: [EVIDENCE_DRAFT, REVIEW_REQUIRED, INSUFFICIENT_EVIDENCE]}}}
+        - description: A pinned pack with positioned findings, such as publishing.proofread.
+          properties:
+            capability_id: {not: {enum: [evidence.quote, text.summarize]}}
+            output: {$ref: "#/components/schemas/FindingReport"}
+            decision: {properties: {code: {enum: [FINDINGS_REPORTED, NO_FINDINGS]}}}
       examples:
         - run_id: "710bf7f2-137d-4f8f-800c-403c99ab4d2c"
           capability_id: text.summarize
@@ -3782,6 +3879,25 @@ components:
             missing: []
           review_status: required
           decision: {code: EVIDENCE_DRAFT, execution: local, external_actions: false}
+        - run_id: "3f0c7f39-6f0e-4d0a-9a5c-6a1c1f0f7f55"
+          capability_id: publishing.proofread
+          version: "0.1.0"
+          locale: tr
+          output:
+            document_revision: "7"
+            status: complete
+            checks: {consistency: {status: complete, fields: [title, body]}}
+            findings:
+              - kind: meaning_conflict
+                severity: major
+                action: review
+                spans:
+                  - {field: title, start: 6, end: 14, text: "12 Mayıs"}
+                  - {field: body, start: 6, end: 14, text: "13 Mayıs"}
+                replacement: null
+                reason: "Aynı zirve için iki farklı başlangıç tarihi veriliyor. Kaynağı kontrol edin."
+          review_status: required
+          decision: {code: FINDINGS_REPORTED, execution: local, external_actions: false}
 
     HealthResponse:
       type: object
@@ -4298,16 +4414,28 @@ components:
                   additionalProperties: false
                   required: [capability_id, run]
                   properties:
-                    capability_id: {const: evidence.quote}
+                    capability_id: {type: string, maxLength: 96}
                     run:
                       $ref: "#/components/schemas/CapabilityRunRequest"
                       properties:
                         tenant_id: {type: "null"}
-                        version: {const: "1.0.0"}
-                        input: {$ref: "#/components/schemas/QuoteInput"}
+                  if: {properties: {capability_id: {const: evidence.quote}}}
+                  then:
+                    properties:
+                      run:
+                        properties:
+                          version: {const: "1.0.0"}
+                          input: {$ref: "#/components/schemas/QuoteInput"}
+                  else:
+                    properties:
+                      run:
+                        properties:
+                          input: {not: {$ref: "#/components/schemas/QuoteInput"}}
                   examples:
                     - capability_id: evidence.quote
                       run: {version: "1.0.0", locale: en, input: {quote: May}, sources: [{ref: "notice@2", text: "In May"}]}
+                    - capability_id: publishing.proofread
+                      run: {version: "0.1.0", locale: tr, input: {document_revision: "7", language: tr, body: "Kayıtlar açıldı."}}
             else:
               properties:
                 input_urls: {minItems: 1}
@@ -4601,6 +4729,7 @@ components:
             capability.legal.clauses@0.1.0: {type: boolean, default: false}
             capability.outcomes: {type: boolean, default: false}
             capability.publishing.brief@0.1.0: {type: boolean, default: false}
+            capability.publishing.proofread@0.1.0: {type: boolean, default: false}
 
     TaskOverride:
       type: object
@@ -4817,7 +4946,7 @@ components:
       description: |
         Administrator-only entitlement, independent of authentication, maintenance
         and remaining quota. Execution is local only. Model availability
-        for text.summarize, publishing.brief and legal.clauses is checked at execution.
+        for model-backed capabilities is checked at execution.
         Inline text, prompts and caller labels cannot relax the policy.
       additionalProperties: false
       required: [allowed, reason, execution, data_class, external_allowed, external_reason]
