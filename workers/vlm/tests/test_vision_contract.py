@@ -266,6 +266,7 @@ def test_a_job_without_a_model_uses_the_configured_vllm_model(
     assert result.json()["status"] == "failed"
     post.assert_not_awaited()
 
+
 @pytest.mark.parametrize(
     "body",
     [
