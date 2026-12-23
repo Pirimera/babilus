@@ -7,10 +7,19 @@ set -eu
 file=/data/dump.rdb
 if [ "${1:-}" = valkey-server ] && [ -f "$file" ] && [ "$(head -c 9 "$file")" = REDIS0012 ]; then
     copy=/data/dump.rdb.converting
-    cp -p "$file" "$copy"
-    printf REDIS0011 | dd of="$copy" conv=notrunc status=none
+    size=$(stat -c %s "$file")
+    rm -f "$copy"
+    # Write a new file. In a sticky /data the kernel can refuse to reopen another user's file.
     # Eight zero bytes mark a snapshot without a checksum.
-    dd if=/dev/zero of="$copy" bs=1 count=8 seek="$(($(stat -c %s "$copy") - 8))" conv=notrunc status=none
+    (
+        umask 077
+        {
+            printf REDIS0011
+            tail -c +10 "$file" | head -c "$((size - 17))"
+            head -c 8 /dev/zero
+        } >"$copy"
+    )
+    test "$(stat -c %s "$copy")" = "$size"
     if ! valkey-check-rdb "$copy" >/dev/null; then
         rm -f "$copy"
         echo 'Cannot convert the Redis 7.4 snapshot. The original is unchanged.' >&2
