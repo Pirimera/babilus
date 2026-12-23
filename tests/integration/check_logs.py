@@ -39,7 +39,7 @@ class LogSource:
                     "Names": ["/synthetic"],
                 }
                 data = json.dumps(
-                    [record] if service in ("gateway", "redis") else []
+                    [record] if service in ("gateway", "valkey") else []
                 ).encode()
             else:
                 assert url.path in (
@@ -123,7 +123,7 @@ async def run(source):
                     continue
                 for suffix in ("", "/stream"):
                     await get("/postgres" + suffix, 404, "CONTAINER_NOT_FOUND")
-                    await get("/redis" + suffix + "?tail=2", 502, "DOCKER_API_ERROR")
+                    await get("/valkey" + suffix + "?tail=2", 502, "DOCKER_API_ERROR")
                 assert await get("/GATEWAY?tail=2", 200) == {
                     "service": "gateway",
                     "container_id": ID[:12],

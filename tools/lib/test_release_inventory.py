@@ -104,7 +104,7 @@ class ReleaseInventoryTests(unittest.TestCase):
             "".join(
                 f"{key}={value}\n"
                 for key, value in pins.items()
-                if key not in {"REDIS_IMAGE", "POSTGRES_IMAGE"}
+                if key not in {"VALKEY_IMAGE", "POSTGRES_IMAGE"}
             )
         )
         report = inv.inventory(self.root, self.file, None)

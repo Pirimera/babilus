@@ -79,7 +79,7 @@ if [[ $mode == cargo ]]; then
     cp Cargo.lock "$tmp/scan/"
     scan fs /scan/Cargo.lock
 elif [[ $mode == stores ]]; then
-    for store in redis postgres; do
+    for store in valkey postgres; do
         docker image save --output "$tmp/scan/$store.tar" "brain-ci-$store:test"
         scan image --input "/scan/$store.tar" || status=1
     done

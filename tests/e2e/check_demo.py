@@ -17,7 +17,7 @@ def exercise(directory: Path) -> None:
     marker = "synthetic-private-marker"
     env = os.environ | {
         "DATABASE_URL": "postgresql://invalid.invalid/db",
-        "REDIS_URL": "redis://invalid.invalid",
+        "VALKEY_URL": "redis://invalid.invalid",
         "PLATFORM_ADMIN_KEY": "x",
         "JOB_SECRET_KEYS": marker,
         "CALLBACK_SECRET_TTL_SECONDS": marker,

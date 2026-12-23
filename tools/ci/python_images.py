@@ -57,7 +57,7 @@ def matrices(
         dict(image("job-consumer", "apps/gateway/Dockerfile"), target="consumer"),
         image("ops-console", "apps/ops-console/Dockerfile"),
         image("postgres", "Dockerfile", context="./deploy/images/postgres"),
-        image("redis", "Dockerfile", context="./deploy/images/redis"),
+        image("valkey", "Dockerfile", context="./deploy/images/valkey"),
         *images.values(),
     ]
     return tests, builds

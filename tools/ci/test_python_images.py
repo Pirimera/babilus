@@ -23,7 +23,7 @@ class PythonImageTests(unittest.TestCase):
         compose = yaml.safe_load((stores / "compose.yml").read_text(encoding="utf-8"))
         # Later Valkey lines write snapshots that a rollback to Redis cannot open.
         for name, base in (
-            ("redis", "valkey/valkey:8.1-alpine"),
+            ("valkey", "valkey/valkey:8.1-alpine"),
             ("postgres", "postgres:19-alpine"),
         ):
             service = compose["services"][name]
@@ -75,7 +75,7 @@ class PythonImageTests(unittest.TestCase):
                 "job-consumer": "job-consumer",
                 "ops-console": "ops-console",
                 "postgres": "postgres",
-                "redis": "redis",
+                "valkey": "valkey",
             }.get(role, f"{role}-service")
             with self.subTest(role=role):
                 expected = services[service]["build"]

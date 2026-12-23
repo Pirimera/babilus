@@ -245,7 +245,7 @@ async def walkthrough(
         "kuyruğa kabul",
     )
     fixture.job_id = accepted.json()["job_id"]
-    require(await service[3].zcard("queue:jobs:v2:normal") == 1, "Redis kuyruğu")
+    require(await service[3].zcard("queue:jobs:v2:normal") == 1, "Valkey kuyruğu")
     async with consume(service, keys, port, port):
         async with asyncio.timeout(10):
             while True:
@@ -325,7 +325,7 @@ def demo() -> dict[str, Any]:
         profile = read_demo_profile(ROOT, catalog_root=root)
         binaries = {
             k: os.environ[k]
-            for k in ("PATH", "PG_BIN", "REDIS_SERVER", "PILOT_LIB", "CARGO_TARGET_DIR")
+            for k in ("PATH", "PG_BIN", "VALKEY_SERVER", "PILOT_LIB", "CARGO_TARGET_DIR")
             if k in os.environ
         }
         os.environ.clear()

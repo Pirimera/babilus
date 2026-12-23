@@ -186,7 +186,7 @@ class ArchiveTests(unittest.TestCase):
                 offline.source_ref("x", mirror)
 
     def test_daemon_and_cache_mismatch(self) -> None:
-        pin = self.images["redis"]
+        pin = self.images["valkey"]
         for line in ("linux/amd64 []", f"linux/arm64 {json.dumps([pin])}"):
             with (
                 patch.object(offline, "docker", return_value=line),
@@ -220,7 +220,7 @@ class OfflineSiteTests(PortableFixture):
             )
             self.assertEqual(len(report["images"]), expected)
             self.assertEqual(report["licenses"]["babilus"], "Apache-2.0")
-            self.assertIn("redis", report["licenses"])
+            self.assertIn("valkey", report["licenses"])
             if profile == "nvidia-single":
                 self.assertEqual(
                     {k: v["status"] for k, v in report["weights"].items()},

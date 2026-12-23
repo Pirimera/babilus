@@ -8,7 +8,7 @@
 | --- | --- |
 | [contract](contract/) | HTTP sözleşmesi ve işlem kimlikleri |
 | [parity](parity/) | İki geçidin ortak karşılaştırma altyapısı ve davranışları |
-| [integration](integration/) | PostgreSQL, Redis ve katalog etkileşimleri |
+| [integration](integration/) | PostgreSQL, Valkey ve katalog etkileşimleri |
 | [e2e](e2e/) | Kabulden teslimata tam iş akışları ve geri dönüş |
 | [performance](performance/) | Kapasite, çevrimdışı yük raporu ve isteğe bağlı cihaz deneyi |
 | [fixtures](fixtures/) | Sentetik sağlayıcılar ve test girdileri |
@@ -17,7 +17,7 @@ Komutları depo kökünden çalıştırın. Tek bir senaryoyu çalıştırmak i�
 
 ## Çalıştırma
 
-Linux’ta normal kullanıcı hesabı, Rust 1.100.1, rustfmt ve Clippy, PostgreSQL 19, Valkey ve Python 3.11 araç ortamı gerekir. `PG_BIN`, `initdb` ile `pg_ctl` dizinini gösterir. Betikler önce `valkey-server`, yoksa `redis-server` arar. İkisi de kabuk yolunda değilse `REDIS_SERVER` değerini çalıştırılabilir dosyanın tam yoluna ayarlayın. Geçici paketlerin ek kitaplıkları için `PILOT_LIB` yalnız depo süreçlerine uygulanır.
+Linux’ta normal kullanıcı hesabı, Rust 1.100.1, rustfmt ve Clippy, PostgreSQL 19, Valkey ve Python 3.11 araç ortamı gerekir. `PG_BIN`, `initdb` ile `pg_ctl` dizinini gösterir. Betikler önce `valkey-server`, yoksa `redis-server` arar. İkisi de kabuk yolunda değilse `VALKEY_SERVER` değerini çalıştırılabilir dosyanın tam yoluna ayarlayın. Geçici paketlerin ek kitaplıkları için `PILOT_LIB` yalnız depo süreçlerine uygulanır.
 
 Depo kökünde [CI'ın](../.github/workflows/ci.yml) kullandığı komutları çalıştırın. Geliştirme ortamının konumunu değiştirdiyseniz `PILOT_PYTHON` değerine Python çalıştırıcısının tam yolunu verin.
 
@@ -37,7 +37,7 @@ Tam sabit sağlayıcı ölçümü için ayrıca aşağıdaki komutu kullanın. G
 tools/.venv/bin/python -m tests.parity.compare --full > /tmp/brain-chat-fixed.json
 ```
 
-Karşılaştırma betiği her kurulum için ayrı geçici PostgreSQL kümesi ve Redis sunucusu başlatır. İkisi de yalnız geçici dizindeki Unix soketlerini dinler. Kataloglar geçici dizine kopyalanır. Gerçek ortam dosyaları, tenant ayarları ve sağlayıcı kimlik bilgileri alınmaz. Her çalıştırma yeni anahtarlarla deneme politikalarını kurar. İki geçit ve [sabit sağlayıcı](fixtures/fixture.py) yalnız `127.0.0.1` üzerinde geçici portlarda dinler. İstekler dış ağdan gelmez. Çıkışta geçici sunucular ve veriler kaldırılır.
+Karşılaştırma betiği her kurulum için ayrı geçici PostgreSQL kümesi ve Valkey sunucusu başlatır. İkisi de yalnız geçici dizindeki Unix soketlerini dinler. Kataloglar geçici dizine kopyalanır. Gerçek ortam dosyaları, tenant ayarları ve sağlayıcı kimlik bilgileri alınmaz. Her çalıştırma yeni anahtarlarla deneme politikalarını kurar. İki geçit ve [sabit sağlayıcı](fixtures/fixture.py) yalnız `127.0.0.1` üzerinde geçici portlarda dinler. İstekler dış ağdan gelmez. Çıkışta geçici sunucular ve veriler kaldırılır.
 
 [Gerçek cihaz deneyi](performance/device.py) ayrı bir komuttur. Önceden hazırlanmış izole yerel LLM worker, 32768–65535 aralığındaki bir portta `/infer/stream` sunmalıdır. Operasyonel servislerin portlarını kullanmayın. Sabit sağlayıcı ölçümü sona erdikten sonra portu `PILOT_PORT` değişkenine atayın.
 
@@ -58,7 +58,7 @@ tools/.venv/bin/python -m tests.performance.device --worker-port "$PILOT_PORT" -
 | [Editoryal özet](parity/check_evidence.py) | Dört sentetik vaka, iki dilde istem ve kaynaklar, eksik veya yanlış sürümle ret, kısmi sonuç döndürmeme, önbelleksiz kullanım ve yetki iptali. [Puanlama testi](../tools/ci/test_capabilities.py) geçerli atıfla yanlış tarihi ayrıca sınar. |
 | [Sohbet](parity/compare.py) ve [rota seçimi](parity/check_chat_routing.py) | JSON, SSE, varsayılan ve atanan model, süre sınırı, yetki engeli, iptal ve katalog değişimi |
 | [Bulut metni](parity/check_cloud.py) ve [süre sınırı](parity/check_cloud_timeout.py) | Yedi sağlayıcıda istek başlıkları, gönderilen alanlar, JSON ve SSE yanıtları, izin iptali, önbellek, tokenlar ve kesilen akış. Rust için beş zaman aşımı, istemci iptali ve yerel yedeğe geçiş |
-| [Bulut işleri](parity/check_cloud_jobs.py) ve [görsel yedeği](parity/check_cloud_vision.py) | Kilitli kullanım işleminde Redis görünürlüğü, denemeler, imzalı teslimat, izin değişikliği, Google etiketleme ve moderasyon. AVIF dahil özgün baytların ve MIME türünün korunması |
+| [Bulut işleri](parity/check_cloud_jobs.py) ve [görsel yedeği](parity/check_cloud_vision.py) | Kilitli kullanım işleminde Valkey görünürlüğü, denemeler, imzalı teslimat, izin değişikliği, Google etiketleme ve moderasyon. AVIF dahil özgün baytların ve MIME türünün korunması |
 | [Operasyon](integration/check_operations.py) ve [yönetim](parity/check_admin.py) | Bağımlılık kesintileri ve geri kazanım, bakım, ölçümler, CSV dışa aktarımı ve günlüklerde hassas alanlar |
 | [Metin](parity/check_text.py), [vektör](parity/check_embeddings.py), [görüntü](parity/check_vision.py), [ses](parity/check_audio.py) | Dil, görev, yetki, yönlendirme, zaman bütçesi, bozuk sağlayıcı yanıtı, kısmi sonuç ve faturalandırma |
 | [Yüz eşleşmesi](parity/check_vision.py), [kuyruk sonucu](e2e/check_consumer.py) ve [geçersiz eşleşme](e2e/check_failures.py) | Eşleşen yüzün `celebrity.id` değeri API yanıtında, PostgreSQL kaydında ve imzalı teslimatta korunur. Eşleşme nesnesinde kimlik eksikse dönüşüm başlamaz ve kullanım yazılmaz. |
@@ -72,10 +72,10 @@ tools/.venv/bin/python -m tests.performance.device --worker-port "$PILOT_PORT" -
 | [Tüketici](e2e/check_consumer.py) ve [hatalar](e2e/check_failures.py) | İki Rust geçidinden Rust tüketicisine altı etkin tür, iki kapalı tür, izin kaybı, eksik kuyruk indeksi, süreç ölümü, kurtarma |
 | [B02 iş tanılama](e2e/check_job_diagnostics.py) | Üç geçiş aşamasında hazır olma, örnek işin HTTP sonucu, 503 sonrası imzalı teslimat, aynı genel ret için iki ayrı iç neden ve [özel sayaçlar](../docs/operations/runbook.md#diagnose-job-failures) |
 | [Teslimat](integration/check_delivery.py) ve [yeniden başlatma](e2e/check_rollback.py) | İmzalı gövde, 503 sonrası tekrar, iki tüketici, süresi dolan teslimat hakkı, tüketici yeniden başladığında bekleyen imzalı teslimatı tamamlama |
-| [GPU sahipliği](integration/check_gpu.py) | Tek ve çok cihaz eşlemesi, kilit yenileme, önceki sahip, bağlantı kopması, PostgreSQL kaybı ve Redis kaydının değişimi |
+| [GPU sahipliği](integration/check_gpu.py) | Tek ve çok cihaz eşlemesi, kilit yenileme, önceki sahip, bağlantı kopması, PostgreSQL kaybı ve Valkey kaydının değişimi |
 | [Servis kipi](e2e/check_service.py) | Ayrı işçi adresleri, şema ve anahtar hataları, sekiz gün bekleyen iş, imzalı teslimat, ölçümler, bakım ve kapanış |
 | [İşçi kapasitesi](performance/check_capacity.py) | Yönetim API’si ile çalışan tüketicide sınırı 1 → 2 → 1 değiştirme, süre sınırı, iptal ve kullanım |
-| [Uzun kuyruk](e2e/check_backlog.py) | Redis bildirimleri eksik 49 ve 25 saatlik sentetik işler, bekleyen teslimat, tek işçi ile ilerleme ve [SQL yüzdelikleri](../deploy/diagnostics/job-latency.sql) |
+| [Uzun kuyruk](e2e/check_backlog.py) | Valkey bildirimleri eksik 49 ve 25 saatlik sentetik işler, bekleyen teslimat, tek işçi ile ilerleme ve [SQL yüzdelikleri](../deploy/diagnostics/job-latency.sql) |
 | [Trafik raporu](performance/check_workload.py) | Yedi günlük kesintisiz örnekler, eksik zaman dilimi, sayaç düşüşü, süreç yenilenmesi ve boş veri denetimleri |
 
 ## Yerel motor kaydı

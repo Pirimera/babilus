@@ -55,7 +55,7 @@ class ImageIndexTests(unittest.TestCase):
                 layout = root / "output"
                 expected = []
                 for arch in ("amd64", "arm64"):
-                    native = root / arch / "redis"
+                    native = root / arch / "valkey"
                     entries = export(native, arch)
                     if arch == "arm64":
                         if case == "wrong-arch":
@@ -83,9 +83,9 @@ class ImageIndexTests(unittest.TestCase):
                     )
                 if case != "valid":
                     with self.assertRaises(ValueError):
-                        combine(root, "redis", layout)
+                        combine(root, "valkey", layout)
                     continue
-                combine(root, "redis", layout)
+                combine(root, "valkey", layout)
                 desc = json.loads((layout / "index.json").read_bytes())["manifests"][0]
                 result = blob(layout, desc["digest"]).read_bytes()
                 self.assertEqual(

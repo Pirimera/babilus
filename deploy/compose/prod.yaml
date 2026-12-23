@@ -32,8 +32,8 @@ x-worker-security: &worker-security
     - no-new-privileges:true
 
 services:
-  redis:
-    extends: {file: control.yaml, service: redis}
+  valkey:
+    extends: {file: control.yaml, service: valkey}
   postgres:
     extends: {file: control.yaml, service: postgres}
   gateway:
@@ -104,3 +104,4 @@ networks:
 
 volumes:
   postgres_data:
+  valkey_data:

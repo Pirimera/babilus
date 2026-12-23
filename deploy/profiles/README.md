@@ -17,7 +17,7 @@ Use the [release launcher](../../tools/release/production-stack-up.sh) to previe
 | [nvidia-multi](nvidia-multi.json) | Linux AMD64, four dedicated H100s | One engine with exclusive access to all four physical devices and one text worker | [Qualification only](../../docs/deployment/gpu-qualification.md) |
 | Native smoke test | `dev-local`, AMD64 or ARM64 | 12 services from prod and inference without GPU reservation | [Release](../../.github/workflows/release.yml) and Rust rehearsals |
 
-The four CPU services are gateway, job-consumer, PostgreSQL and Redis. Both CPU profiles support text, chat and queued `content.enrich` without a local model or GPU. For a disconnected site use the [offline portable installer](../../docs/deployment/offline.md). Other GPUs are tracked in [hardware qualification](../../docs/deployment/gpu-qualification.md). Use [base](../compose/base.yaml) for [local development](../../.agents/skills/local-dev/SKILL.md).
+The four CPU services are gateway, job-consumer, PostgreSQL and Valkey. Both CPU profiles support text, chat and queued `content.enrich` without a local model or GPU. For a disconnected site use the [offline portable installer](../../docs/deployment/offline.md). Other GPUs are tracked in [hardware qualification](../../docs/deployment/gpu-qualification.md). Use [base](../compose/base.yaml) for [local development](../../.agents/skills/local-dev/SKILL.md).
 
 ## Preview without Docker
 

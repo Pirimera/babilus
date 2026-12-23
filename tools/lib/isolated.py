@@ -23,7 +23,7 @@ def stores(root: Path, role: str, stack: ExitStack) -> None:
         or subprocess.check_output(["pg_config", "--bindir"], text=True).strip()
     ).resolve()
     # Releases run Valkey. A local Redis serves the same commands.
-    chosen = os.environ.get("REDIS_SERVER")
+    chosen = os.environ.get("VALKEY_SERVER")
     server = (
         shutil.which(chosen)
         if chosen

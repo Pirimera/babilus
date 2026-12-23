@@ -14,14 +14,14 @@ x-text-engines: &text-engines
   VLLM_SERVER_URL: "${VLLM_SERVER_URL:-http://vllm-llm:8000}"
 
 services:
-  redis:
-    image: brain-redis:local
+  valkey:
+    image: brain-valkey:local
     build:
-      context: ../../deploy/images/redis
+      context: ../../deploy/images/valkey
     pull_policy: build
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "valkey-cli", "ping"]
       interval: 3s
       timeout: 3s
       retries: 20
@@ -98,7 +98,7 @@ services:
       # Closed unless CONSOLE_ORIGIN is set. Never publish this port on the host.
       CONSOLE_BIND_HOST: "0.0.0.0"
       CONSOLE_BIND_PORT: "3082"
-      REDIS_URL: redis://redis:6379/0
+      VALKEY_URL: redis://valkey:6379/0
       DATABASE_URL: postgresql://brain:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}@postgres:5432/brain
       BRAIN_CONFIG_DIR: /app/config
       HOST_PROC_PATH: /host/proc
@@ -109,7 +109,7 @@ services:
       EMBED_MODEL: ${EMBED_MODEL:-nomic-embed-text}
       EMBED_DIMENSIONS: ${EMBED_DIMENSIONS:-768}
     depends_on:
-      redis:
+      valkey:
         condition: service_healthy
       postgres:
         condition: service_healthy
@@ -148,11 +148,11 @@ services:
       DOCKER_LOGS_ENABLED: "false"
       DEVICE_PROFILE: ${DEVICE_PROFILE:?DEVICE_PROFILE required}
       JOB_METRICS_PORT: "${JOB_METRICS_PORT:-3081}"
-      REDIS_URL: redis://redis:6379/0
+      VALKEY_URL: redis://valkey:6379/0
       DATABASE_URL: postgresql://brain:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}@postgres:5432/brain
       BRAIN_CONFIG_DIR: /app/config
     depends_on:
-      redis:
+      valkey:
         condition: service_healthy
       postgres:
         condition: service_healthy

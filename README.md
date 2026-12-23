@@ -34,7 +34,7 @@ For a working API example, [check a quote against supplied sources](docs/develop
 cp -n .env.example .env
 # Set DEVICE_PROFILE=dev-local and unique admin and database secrets in .env.
 python3 deploy/install/init-job-keys.py
-docker compose --env-file .env -f deploy/compose/base.yaml up -d --build redis postgres gateway job-consumer
+docker compose --env-file .env -f deploy/compose/base.yaml up -d --build valkey postgres gateway job-consumer
 
 # Health check
 curl http://127.0.0.1:3080/health
@@ -49,7 +49,7 @@ Install with Python 3.11+ and pip or the resolver pinned in [pyproject.toml](pyp
 ```
 Client → TLS proxy → Rust gateway :3080
                                       ├─ sync → LLM / VLM / TTS
-                                      └─ async → PostgreSQL + Redis → job consumer → workers
+                                      └─ async → PostgreSQL + Valkey → job consumer → workers
 ```
 
 See [docs/architecture/overview.md](docs/architecture/overview.md) for full design.

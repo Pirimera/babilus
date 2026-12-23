@@ -95,7 +95,7 @@ class ScopeTests(unittest.TestCase):
         self.assertTrue(rust["gateway"] and rust["rust_images"])
         self.assertFalse(rust["builds"])
         self.assertEqual(
-            names(plan(["deploy/images/redis/Dockerfile"], "pr")["builds"]), {"redis"}
+            names(plan(["deploy/images/valkey/Dockerfile"], "pr")["builds"]), {"valkey"}
         )
 
     def test_release_and_missing_base(self) -> None:

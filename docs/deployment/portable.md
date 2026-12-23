@@ -4,7 +4,7 @@ Use this procedure for a **new Linux installation** or an upgrade of a site crea
 
 | Profile | Host | Selected services |
 | --- | --- | --- |
-| `cpu-cloud` | Linux AMD64 or ARM64 | Gateway, job consumer, PostgreSQL and Redis. The console is optional. |
+| `cpu-cloud` | Linux AMD64 or ARM64 | Gateway, job consumer, PostgreSQL and Valkey. The console is optional. |
 | `cpu-remote` | Linux AMD64 or ARM64 | Same four services and an optional console, enabled by default. One operator-managed HTTPS model. |
 | `nvidia-single` | Linux ARM64, DGX Spark GB10 | Twelve services including the console, Ollama and local workers. |
 
@@ -96,8 +96,8 @@ Review `$SITE/releases/$REVISION/defaults/config` against the previous defaults.
 
 1. Start with one canary site. Preserve its inventory and record the original maintenance state. Keep ingress independently closed, including administrative retries and submissions. Hold other launchers and deployment jobs. Make sure the local Docker daemon has room for both image sets. Retain all rollback images.
 2. With private platform admin authentication, call `POST /v1/admin/maintenance/drain?leave_maintenance_on=true`. Require `drained`, zero outstanding work and maintenance enabled. A timeout leaves maintenance enabled. Reconcile queued jobs, running claims and pending callbacks. Do not skip them.
-3. Securely back up the database, Redis, site settings and job keyring. Keep the keyring separate. Verify a restore on isolated volumes. Set `BACKUP` to the private database backup file and `BACKUP_SHA256` to its independently recorded digest. The installer checks bytes and permissions. Restore testing is an operator responsibility.
-4. If PostgreSQL or Redis digests differ, follow the [store rehearsal](../operations/runbook.md#postgresql-and-redis-image-upgrades) for both directions. Only after successful rehearsals append `--stores-rehearsed` to the switch arguments below. `--ingress-closed` confirms the operator closed ingress. The command cannot determine the state of external load balancers.
+3. Securely back up the database, Valkey, site settings and job keyring. Keep the keyring separate. Verify a restore on isolated volumes. Set `BACKUP` to the private database backup file and `BACKUP_SHA256` to its independently recorded digest. The installer checks bytes and permissions. Restore testing is an operator responsibility.
+4. If PostgreSQL or Valkey digests differ, follow the [store rehearsal](../operations/runbook.md#postgresql-and-valkey-image-upgrades) for both directions. Only after successful rehearsals append `--stores-rehearsed` to the switch arguments below. `--ingress-closed` confirms the operator closed ingress. The command cannot determine the state of external load balancers.
 
 ```bash
 switch_args=("$SITE" --ingress-closed --backup "$BACKUP" --backup-sha256 "$BACKUP_SHA256")
@@ -106,7 +106,7 @@ switch_args=("$SITE" --ingress-closed --backup "$BACKUP" --backup-sha256 "$BACKU
 cat "$SITE/.rollout.json"
 ```
 
-Activation validates the running project, volumes, schema ledger, maintenance flag and outstanding work. It checks cached rollback images and runs the candidate gateway's read-only schema and key check. Online sites pull selected images before that check. Offline sites require both releases in the local cache. It stops the consumer and gateway and rechecks for work. Changed stores are updated under the rehearsal gate. Redis must save successfully before replacement. The installer checks volume continuity, starts workers and console where selected, then gateway and consumer, and finally switches `current`. It leaves maintenance enabled.
+Activation validates the running project, volumes, schema ledger, maintenance flag and outstanding work. It checks cached rollback images and runs the candidate gateway's read-only schema and key check. Online sites pull selected images before that check. Offline sites require both releases in the local cache. It stops the consumer and gateway and rechecks for work. Changed stores are updated under the rehearsal gate. Valkey must save successfully before replacement. The installer checks volume continuity, starts workers and console where selected, then gateway and consumer, and finally switches `current`. It leaves maintenance enabled.
 
 ### Verify or recover
 

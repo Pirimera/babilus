@@ -370,7 +370,13 @@ async fn service(consumer: bool) -> Result<Gateway, StartupError> {
     let outbound = Policy::service(&env::var("SSRF_ALLOWED_HOSTS").unwrap_or_default())
         .map_err(|_| StartupError("SSRF_ALLOWED_HOSTS"))?;
     let db = database(&value("DATABASE_URL", "")?)?;
-    let stores = Stores::connect(db, &value("REDIS_URL", "")?, rpm, circuit_settings()?)
+    // Installations from before the rename still set REDIS_URL.
+    let store = if env::var_os("VALKEY_URL").is_none() && env::var_os("REDIS_URL").is_some() {
+        "REDIS_URL"
+    } else {
+        "VALKEY_URL"
+    };
+    let stores = Stores::connect(db, &value(store, "")?, rpm, circuit_settings()?)
         .await
         .map_err(|_| StartupError("stores"))?;
     verify(&stores, &job_keys).await?;

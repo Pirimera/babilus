@@ -1,7 +1,7 @@
 # Verify a source correction offline
 
 [Turkish guide](README.md) · Run from the checkout root on Linux or WSL as
-a non-root user. Install Rust 1.100.1, Python 3.11, PostgreSQL 19 server tools and Valkey (or Redis).
+a non-root user. Install Rust 1.100.1, Python 3.11, PostgreSQL 19 server tools and Valkey (or Valkey).
 The first command may download locked dependencies. The demo uses temporary
 stores and keys, and closes its loopback listener on exit.
 
@@ -15,7 +15,7 @@ Expect `simulation: true`, a denied HTTP 404, a match only in `notice@2`
 and `insufficient_evidence` after removing the correction. The job should
 complete with `callback_verified: true`. If startup fails, check that
 `pg_config --bindir` contains initdb and pg_ctl. Set PG_BIN to that directory
-and REDIS_SERVER to the valkey-server executable if necessary.
+and VALKEY_SERVER to the valkey-server executable if necessary.
 
 ## Try the same quote on a development gateway
 

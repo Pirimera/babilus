@@ -287,8 +287,8 @@ class DeploymentTests(unittest.TestCase):
             ("gateway", {"ports": [port, port]}),
             ("gateway", {"ports": [{**port, "host_ip": "0.0.0.0"}]}),
             ("gateway", {"ports": [{**port, "published": "3091"}]}),
-            ("redis", {"ports": [port]}),
-            ("redis", {"network_mode": "host"}),
+            ("valkey", {"ports": [port]}),
+            ("valkey", {"network_mode": "host"}),
             ("gateway", {"platform": "linux/arm64"}),
             ("gateway", {"volumes": []}),
             (
@@ -317,7 +317,7 @@ class DeploymentTests(unittest.TestCase):
                     ]
                 },
             ),
-            ("postgres", {"image": pins["REDIS_IMAGE"]}),
+            ("postgres", {"image": pins["VALKEY_IMAGE"]}),
             ("job-consumer", {"privileged": True}),
             ("job-consumer", {"runtime": "nvidia"}),
             ("job-consumer", {"devices": ["/dev/nvidia0"]}),
@@ -353,7 +353,7 @@ class DeploymentTests(unittest.TestCase):
         pins = manifest()
         plan = dp.resolve(self.root, profile, pins)
         doc = self.render(profile, pins)
-        for role in ("job-consumer", "redis"):
+        for role in ("job-consumer", "valkey"):
             changed = copy.deepcopy(doc)
             changed["services"][role].setdefault("environment", {})[
                 "BRAIN_REMOTE_TOKEN"

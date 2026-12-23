@@ -165,7 +165,7 @@ class RuntimeBundleTests(unittest.TestCase):
             self.assertEqual(modern["name"], "deploy")
             self.assertEqual(modern, render("deploy/docker-compose.yml"))
             self.assertIn(str(target / "database/schema/init.sql"), json.dumps(modern))
-            for name in ("postgres", "redis"):
+            for name in ("postgres", "valkey"):
                 context = target / "deploy/images" / name
                 self.assertTrue((context / "Dockerfile").is_file())
                 self.assertIn(str(context), json.dumps(modern))

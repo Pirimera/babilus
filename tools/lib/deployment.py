@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-STORES = ("postgres", "redis")
+STORES = ("postgres", "valkey")
 CONTROL = {role: role for role in (*STORES, "gateway", "job-consumer")}
 SERVICES = {
     **CONTROL,
@@ -54,6 +54,7 @@ MOUNTS = {
         "/var/lib/postgresql/data": ("postgres_data", False),
         "/docker-entrypoint-initdb.d/init.sql": ("database/schema/init.sql", True),
     },
+    "valkey": {"/data": ("valkey_data", False)},
     "gateway": {
         "/app/config": ("config", False),
         "/host/proc": ("/proc", True),
@@ -597,7 +598,7 @@ def _verify_mounts(
     for volume in volumes:
         source, read_only = expected[volume["target"]]
         actual = volume["source"]
-        if source in {"postgres_data", "ollama_data"}:
+        if source in {"postgres_data", "valkey_data", "ollama_data"}:
             valid = volume["type"] == "volume" and actual == source
         else:
             valid = volume["type"] == "bind" and not Path(actual).is_relative_to("/dev")

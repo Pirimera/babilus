@@ -36,9 +36,9 @@ tools/.venv/bin/python -I tools/dev/demo.py
 
 `--json` seçeneği aynı kontrolleri çalıştırıp `simulation: true` ve `model: "fixed-response"` içeren tek bir rapor döndürür. Bu akış model kalitesini veya hızını ölçmez. Deneysel alan paketlerini etkinleştirmez.
 
-[Başlatıcı](../../tools/dev/demo.py) Rust geçidini ve tüketiciyi ayrı süreçlerde çalıştırır. Geçit yalnızca yerel bağlantı kabul eder. Sabit yanıt servisi ve imzalı sonucu alan uç, `127.0.0.1` üzerinde ortak bir geçici port kullanır. PostgreSQL ve Redis özel bir dizinde Unix soketleriyle çalışır. Her çalıştırma yeni anahtarlar üretir. Geçit mevcut `.env`, `.job-keys.env`, kurum kayıtları ve uygulama bağlantılarını kullanmaz. Çıkışta geçici servisler kapatılır ve dizin silinir.
+[Başlatıcı](../../tools/dev/demo.py) Rust geçidini ve tüketiciyi ayrı süreçlerde çalıştırır. Geçit yalnızca yerel bağlantı kabul eder. Sabit yanıt servisi ve imzalı sonucu alan uç, `127.0.0.1` üzerinde ortak bir geçici port kullanır. PostgreSQL ve Valkey özel bir dizinde Unix soketleriyle çalışır. Her çalıştırma yeni anahtarlar üretir. Geçit mevcut `.env`, `.job-keys.env`, kurum kayıtları ve uygulama bağlantılarını kullanmaz. Çıkışta geçici servisler kapatılır ve dizin silinir.
 
-**Başlatma sorunu yaşarsanız** `pg_config --bindir` çıktısındaki dizinde `initdb` ve `pg_ctl` bulunduğunu ve `valkey-server` ya da `redis-server` komutunun çalıştığını kontrol edin. Farklı kurulumlarda `PG_BIN` ile PostgreSQL araç dizinini, `REDIS_SERVER` ile Valkey veya Redis çalıştırılabilir dosyasını seçebilirsiniz. [Demo profili](../../deploy/profiles/demo.json) yalnızca bu komuta aittir. Üretim başlatıcısı profili reddeder.
+**Başlatma sorunu yaşarsanız** `pg_config --bindir` çıktısındaki dizinde `initdb` ve `pg_ctl` bulunduğunu ve `valkey-server` ya da `redis-server` komutunun çalıştığını kontrol edin. Farklı kurulumlarda `PG_BIN` ile PostgreSQL araç dizinini, `VALKEY_SERVER` ile Valkey veya Redis çalıştırılabilir dosyasını seçebilirsiniz. [Demo profili](../../deploy/profiles/demo.json) yalnızca bu komuta aittir. Üretim başlatıcısı profili reddeder.
 
 ## Paketleri doğrulama
 
@@ -86,7 +86,7 @@ Content-Type: application/json
 kontrol edin. 429 için kotayı inceleyin. 503 için önce hazır olma durumuna
 ve geçiş defterine bakın. Yetkiyi genişletmeden aynı örneği yeniden deneyin.
 
-**Yerel ölçüm** · WSL Linux ARM64, Rust 1.100.1, Python 3.11, PostgreSQL 16, Redis 7.
+**Yerel ölçüm** · WSL Linux ARM64, Rust 1.100.1, Python 3.11, PostgreSQL 16, Valkey 7.
 Boş sanal ortam ve sıcak paket önbelleğiyle tek denemede hazırlık 0,274 sn,
 demo 3,135 sn sürdü. Araç kurulumu ve indirme hariçtir. Sabit yanıt kullanıldı.
 [Gerçek yerel model denemesi](../../docs/development/capability-api.md#tek-kaynaktan-yerel-özet)

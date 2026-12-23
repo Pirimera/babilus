@@ -86,12 +86,12 @@ class ReleaseTests(unittest.TestCase):
         legacy = "\n".join(
             line
             for line in previous.read_text().splitlines()
-            if not line.startswith(("POSTGRES_IMAGE=", "REDIS_IMAGE="))
+            if not line.startswith(("POSTGRES_IMAGE=", "VALKEY_IMAGE="))
         )
         previous.write_text(legacy)
         deploy.verify_release(self.commit, self.manifest, previous)
         result = deploy.release(self.root, self.manifest, ("gateway", previous))
-        for name in ("POSTGRES_IMAGE", "REDIS_IMAGE"):
+        for name in ("POSTGRES_IMAGE", "VALKEY_IMAGE"):
             self.assertEqual(result[name], self.pins[name])
             with self.assertRaises(deploy.ReleaseError):
                 deploy.parse_manifest(
@@ -101,8 +101,23 @@ class ReleaseTests(unittest.TestCase):
             deploy.verify_release("b" * 40, previous)
         with self.assertRaises(deploy.ReleaseError):
             deploy.parse_manifest(
-                self.manifest.read_text().replace("babilus-redis@", "babilus-postgres@")
+                self.manifest.read_text().replace("babilus-valkey@", "babilus-postgres@")
             )
+
+    def test_former_store_name_is_archival_only(self) -> None:
+        former = (
+            self._manifest("b" * 40)
+            .read_text()
+            .replace("VALKEY_IMAGE=", "REDIS_IMAGE=")
+            .replace("babilus-valkey@", "babilus-redis@")
+        )
+        self.assertIn("REDIS_IMAGE", deploy.parse_manifest(former, previous=True))
+        for content, previous in (
+            (former, False),
+            (former + "VALKEY_IMAGE=" + self.pins["VALKEY_IMAGE"] + "\n", True),
+        ):
+            with self.assertRaises(deploy.ReleaseError):
+                deploy.parse_manifest(content, previous=previous)
 
     def test_legacy_images_are_archival_only(self) -> None:
         deploy.verify_release(self.commit, self.manifest, self._manifest("b" * 40))
@@ -150,7 +165,7 @@ class ReleaseTests(unittest.TestCase):
                     identifiers,
                     expected.replace("postgres@", "other-postgres@"),
                     identifiers,
-                    expected.replace("redis@", "other-redis@"),
+                    expected.replace("valkey@", "other-valkey@"),
                     "bad",
                 )
             ]
@@ -233,7 +248,7 @@ class ReleaseTests(unittest.TestCase):
             run.reset_mock()
             deploy.deploy(self.root, pins, mode="verify-running")
             verify = [c.args[0] for c in run.call_args_list]
-        self.assertEqual(commands[2][-2:], ["postgres", "redis"])
+        self.assertEqual(commands[2][-2:], ["postgres", "valkey"])
         self.assertEqual(
             [cmd[-2:] for cmd in commands[3:5]],
             [["gateway", "--check"], ["job-consumer", "--check"]],
@@ -335,7 +350,7 @@ class ReleaseTests(unittest.TestCase):
             deploy.deploy(self.root, self.pins, mode="check")
         document = json.loads(checked.call_args.args[0])
         services = document["services"]
-        for name in ("postgres", "redis"):
+        for name in ("postgres", "valkey"):
             self.assertEqual(services[name]["image"], self.pins[deploy.variable(name)])
             with (
                 patch.dict(services[name], {"image": f"{name}@sha256:" + "f" * 64}),

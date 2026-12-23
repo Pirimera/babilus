@@ -114,7 +114,7 @@ bash tools/ci/scan-images.sh oci "$layout"
 
 The scan downloads the Trivy database first. Each actual scan runs offline with read-only access to saved images. Either platform failing, an unexpected platform, a missing image or a scanner error blocks publication. The local layout is disposable. To recheck a published index use `bash tools/ci/scan-images.sh release IMAGE@sha256:DIGEST`. The [gate tests](ci/test_scan_images.py) use jq and simulate registry and scanner results without pulling images.
 
-Development, [disposable CI stores](ci/stores/compose.yml) and release builds share the [PostgreSQL](../deploy/images/postgres/Dockerfile) and [Valkey](../deploy/images/redis/Dockerfile) (`redis` role) recipes. Review the upstream digests there. The AMD64 integration job runs `bash tools/ci/scan-images.sh stores` on the test tags. Production uses separate OCI indexes scanned on both architectures. To check a store with the command above, replace `--target gateway -f apps/gateway/Dockerfile .` with `deploy/images/postgres` or `deploy/images/redis` and use a fresh layout for each.
+Development, [disposable CI stores](ci/stores/compose.yml) and release builds share the [PostgreSQL](../deploy/images/postgres/Dockerfile) and [Valkey](../deploy/images/valkey/Dockerfile) recipes. Review the upstream digests there. The AMD64 integration job runs `bash tools/ci/scan-images.sh stores` on the test tags. Production uses separate OCI indexes scanned on both architectures. To check a store with the command above, replace `--target gateway -f apps/gateway/Dockerfile .` with `deploy/images/postgres` or `deploy/images/valkey` and use a fresh layout for each.
 
 ## Shared library (`tools/lib/`)
 
@@ -214,7 +214,7 @@ Systemd unit: [`deploy/systemd/brain-weekly-train.service`](../deploy/systemd/br
 |--------|---------|
 | [`seed-dev-tenant.py`](dev/seed-dev-tenant.py) | Register a dev tenant via admin API |
 | [`sync-publikit.py`](dev/sync-publikit.py) | Update or verify the [Publikit copy](../packages/publikit/README.md) |
-| [`sync-smoke-tenant.py`](dev/sync-smoke-tenant.py) | Re-sync consumer tenant policy to local Redis |
+| [`sync-smoke-tenant.py`](dev/sync-smoke-tenant.py) | Re-sync consumer tenant policy to local Valkey |
 | [`smoke-test-stack.py`](diagnostics/smoke-test-stack.py) | Platform smoke (health, text, jobs, F2 admin checks) |
 | [`smoke-editor-brain.py`](diagnostics/smoke-editor-brain.py) | Editor/proxy payload smoke (proofread, SEO, vision) |
 | [`scaffold-worker.sh`](dev/scaffold-worker.sh) | Scaffold a new inference worker |

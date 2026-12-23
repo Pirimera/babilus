@@ -10,7 +10,7 @@
 |---|---|---|
 | `gateway` | Rust | `GATEWAY_IMAGE`, [gateway hedefi](../../apps/gateway/Dockerfile) |
 | `job-consumer` | Rust | `JOB_CONSUMER_IMAGE`, aynı dosyada consumer hedefi |
-| `postgres`, `redis` | PostgreSQL 19, Valkey 8.1 (rol adı `redis`) | `POSTGRES_IMAGE`, `REDIS_IMAGE`. [Ortak tarifler](../../deploy/images/) ve [geçiş provası](../operations/runbook.md#postgresql-and-redis-image-upgrades) |
+| `postgres`, `valkey` | PostgreSQL 19, Valkey 8.1 | `POSTGRES_IMAGE`, `VALKEY_IMAGE`. [Ortak tarifler](../../deploy/images/) ve [geçiş provası](../operations/runbook.md#postgresql-and-valkey-image-upgrades) |
 | `ops-console` | Nginx | `OPS_CONSOLE_IMAGE`, [arayüz imajı](../../apps/ops-console/Dockerfile) |
 | `llm`, `vlm`, `face`, `ocr`, `transform`, `video` | Python | [Worker kaydı](../../workers/worker-images.yaml) ve rol başına imaj özeti |
 | `ollama` | Yerel model sunucusu | Sunucu imajı, kurulu model ağırlıklarının sürümünü göstermez. |
@@ -28,7 +28,7 @@ python3 -I tools/diagnostics/release_inventory.py --release /path/to/release.env
 tools/.venv/bin/python -I tools/diagnostics/release_inventory.py --profile deploy/profiles/cpu-remote.json --table
 ```
 
-- Profil belirtilmezse DGX Spark GB10 planı kullanılır. Üçüncü komut PyYAML içeren geçit ortamında [CPU örneğini](../../deploy/profiles/README.md) okur. Tüm rolleri listeler. Yalnızca geçit, tüketici, PostgreSQL, Redis ve seçilmişse yönetim konsolu zorunludur. `cpu-cloud` ve [`cpu-remote`](README.md#cpu-remote) başlatılabilir. İkinci profil için özel model kaydı ve TLS doğrulaması gerekir.
+- Profil belirtilmezse DGX Spark GB10 planı kullanılır. Üçüncü komut PyYAML içeren geçit ortamında [CPU örneğini](../../deploy/profiles/README.md) okur. Tüm rolleri listeler. Yalnızca geçit, tüketici, PostgreSQL, Valkey ve seçilmişse yönetim konsolu zorunludur. `cpu-cloud` ve [`cpu-remote`](README.md#cpu-remote) başlatılabilir. İkinci profil için özel model kaydı ve TLS doğrulaması gerekir.
 - Araç önce kurulu paketin `.release-source` kaydını, yoksa Git revizyonunu kullanır. Kaynak bilinmiyorsa `source_commit` boş kalır. Bilinen kaynak ile manifest çelişirse işlem durur.
 - Yol verilmezse paket kökündeki `release.env` okunur. Dosya yoksa `repository_defaults` yalnızca depodaki planı gösterir. Eski bir manifestte her iki veri servisi de eksikse `legacy_manifest` görünür. Eksik özetler tahmin edilmez. Yeni sürüm doğrulaması iki özeti de zorunlu tutar.
 - Varsayılan çalışma Docker, PostgreSQL veya GPU erişimi istemez. `null`, `unknown` ve `not_observed` kanıt eksikliğini belirtir. Manifestin üretim tarihi kaydedilmemişse dosya zamanından tarih çıkarılmaz.

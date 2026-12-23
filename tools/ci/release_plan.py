@@ -16,7 +16,7 @@ from tools.lib.release import ROLES, RUST, parse_manifest, variable
 def affected(paths: list[str]) -> set[str]:
     """Invalidate both Rust targets together. Unclassified inputs invalidate everything."""
     roles = set(ROLES)
-    workers = roles - {*RUST, "postgres", "redis", "ops-console", "training"}
+    workers = roles - {*RUST, "postgres", "valkey", "ops-console", "training"}
     changed: set[str] = set()
     for path in paths:
         if path.startswith(("docs/", ".agents/", "tests/")) or path in {
@@ -38,7 +38,7 @@ def affected(paths: list[str]) -> set[str]:
             changed.update(RUST)
         elif path.startswith("apps/ops-console/"):
             changed.add("ops-console")
-        elif path.startswith(("deploy/images/postgres/", "deploy/images/redis/")):
+        elif path.startswith(("deploy/images/postgres/", "deploy/images/valkey/")):
             changed.add(path.split("/")[2])
         elif (
             path.startswith(

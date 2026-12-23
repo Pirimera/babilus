@@ -48,7 +48,7 @@ export COMPOSE_PROJECT=brain-cpu
 ./tools/release/production-stack-up.sh verify-running --profile cpu.json
 ```
 
-Readiness checks the selected device, zero GPUs, PostgreSQL, Redis and maintenance state. It makes no billable provider call. The private health report skips absent workers. For end-to-end acceptance, use an authorized tenant, synthetic text and a controlled callback receiver. Check for a cloud response, one completed `content.enrich` job, usage accounting and a verified callback. Repeat with cloud permission revoked and confirm that no provider request or new job appears.
+Readiness checks the selected device, zero GPUs, PostgreSQL, Valkey and maintenance state. It makes no billable provider call. The private health report skips absent workers. For end-to-end acceptance, use an authorized tenant, synthetic text and a controlled callback receiver. Check for a cloud response, one completed `content.enrich` job, usage accounting and a verified callback. Repeat with cloud permission revoked and confirm that no provider request or new job appears.
 
 Eligible tasks are text rewrite, summary, generation, translation, chat and queued `content.enrich`. Local slots and missing provider keys are skipped. With no permitted target, the gateway returns `503 TASK_UNAVAILABLE` before checking a cached result or writing a job. Embeddings, speech and media processing require local services. Existing feature denials and specific disabled-job errors take precedence. See the [HTTP contract](../../contracts/openapi.yaml).
 
@@ -93,7 +93,7 @@ Only the six text tasks in the [contract](../../contracts/openapi.yaml) are elig
 
 The server must accept OpenAI-compatible `POST /v1/chat/completions` with messages, model, max token count and optional streaming. Require HTTP 200, uncompressed JSON with a single text choice and a `stop` or `length` finish reason, or an SSE stream ending in `[DONE]`. Every JSON response or stream frame must identify the registered model. Limits are 1 MiB outbound, 4 MiB inbound and the shorter of the task deadline and 60 seconds.
 
-Before admitting traffic, repeat the synthetic text, chat, enrichment and permission-revocation checks in [the local test](../../tests/parity/check_cpu_remote.py) against an approved test model. For recovery, pause submissions and restore the last approved registration together with its compatible release. Keep the original project, volumes and job keys. Recheck TLS and tenant permissions before reopening traffic. PostgreSQL and Redis remain local services.
+Before admitting traffic, repeat the synthetic text, chat, enrichment and permission-revocation checks in [the local test](../../tests/parity/check_cpu_remote.py) against an approved test model. For recovery, pause submissions and restore the last approved registration together with its compatible release. Keep the original project, volumes and job keys. Recheck TLS and tenant permissions before reopening traffic. PostgreSQL and Valkey remain local services.
 
 ## Production release
 
@@ -104,7 +104,7 @@ The [startup command](../../tools/release/production-stack-up.sh) uses the insta
 | `deploy/compose/prod.yaml` | Extends `control.yaml` and `console.yaml` with four core workers |
 | `deploy/compose/inference.yaml` | Local Ollama, LLM and VLM workers |
 | `deploy/compose/gpu.yaml` | NVIDIA GPU reservations |
-| `release.env` | Full source commit and immutable application, PostgreSQL and Redis image references |
+| `release.env` | Full source commit and immutable application, PostgreSQL and Valkey image references |
 | `.release-source` | Commit recorded at bundle installation |
 | `releases/<commit>.env` | Verified application image references retained for role rollback |
 
@@ -186,7 +186,7 @@ install -m 600 .env.example .env
 
 ## Job key setup and upgrade
 
-Fresh bootstrap creates `.job-keys.env`. Back it up separately from PostgreSQL. For an existing installation, stage the target release bundle and image references before running the [version 008 procedure](../operations/runbook.md#job-keys-and-version-008). Keep the old Redis data available. Follow the [009 and 010 protocol switch](../operations/runbook.md#job-protocol-versions-009-and-010) before starting either role. This includes the callback receiver upgrade and queue rebuild.
+Fresh bootstrap creates `.job-keys.env`. Back it up separately from PostgreSQL. For an existing installation, stage the target release bundle and image references before running the [version 008 procedure](../operations/runbook.md#job-keys-and-version-008). Keep the old Valkey data available. Follow the [009 and 010 protocol switch](../operations/runbook.md#job-protocol-versions-009-and-010) before starting either role. This includes the callback receiver upgrade and queue rebuild.
 
 ## Upgrade the weekly dataset environment
 
@@ -284,7 +284,7 @@ previous preview unchanged before reopening catalog edits.
 
 | Event | Checks and effects |
 | --- | --- |
-| Push to `main` | Lint, configuration and affected source tests. Gateway integration uses temporary PostgreSQL and Redis sockets. Shared control-plane changes also run Rust regressions on fresh and upgraded stores. No container builds or publication. |
+| Push to `main` | Lint, configuration and affected source tests. Gateway integration uses temporary PostgreSQL and Valkey sockets. Shared control-plane changes also run Rust regressions on fresh and upgraded stores. No container builds or publication. |
 | PR targeting `main` | Affected tests, clean Python image tests and affected AMD64/ARM64 builds and scans. Rust image inputs trigger [native checks](../../.github/workflows/rust-images.yml). Nothing is published. |
 | Documentation alone | Source attribution, dependency, secret, whitespace and contributor checks. Pack prompts and bundled license notices are runtime inputs. |
 | Other branch push | No separate push run. Open a PR to run checks against `main`. |
@@ -295,9 +295,9 @@ previous preview unchanged before reopening catalog edits.
 4. The device checks the full service set and pulls exact images. It starts PostgreSQL without recreating it and checks the schema before switching application roles. Follow the [migration runbook](../operations/runbook.md#postgresql-schema-and-policy-upgrades) on a pending version.
 5. The device checks all required services, a boolean `ready=true`, the local Ollama model and one synthetic request through [the local worker](../../packages/brain-runtime/src/lib.rs) under its normal GPU lock. A mock, missing output or cloud response fails verification. Diagnose a failed release before reopening traffic.
 
-The production command leaves unrelated services in place. Ollama is pinned in Compose. The release manifest pins 14 image roles, including `POSTGRES_IMAGE` and `REDIS_IMAGE`. The release verifier checks the resolved references and inspects the running stores alongside the gateway and consumer. An older manifest without both store fields is accepted only as an installed reference for upgrade checks or as the source of a single application role rollback.
+The production command leaves unrelated services in place. Ollama is pinned in Compose. The release manifest pins 14 image roles, including `POSTGRES_IMAGE` and `VALKEY_IMAGE`. The release verifier checks the resolved references and inspects the running stores alongside the gateway and consumer. An older manifest without both store fields is accepted only as an installed reference for upgrade checks or as the source of a single application role rollback.
 
-The [PostgreSQL](../../deploy/images/postgres/Dockerfile) and [Redis](../../deploy/images/redis/Dockerfile) recipes start from pinned upstream images. The [CI stores](../../tools/ci/stores/compose.yml) build disposable copies. CI separately scans both architectures of each release image before publication. Verify anonymous access to the digest-pinned store images. A changed image digest can recreate a store during a full update. Follow the [store upgrade and rollback procedure](../operations/runbook.md#postgresql-and-redis-image-upgrades) before deploying store updates.
+The [PostgreSQL](../../deploy/images/postgres/Dockerfile) and [Valkey](../../deploy/images/valkey/Dockerfile) recipes start from pinned upstream images. The [CI stores](../../tools/ci/stores/compose.yml) build disposable copies. CI separately scans both architectures of each release image before publication. Verify anonymous access to the digest-pinned store images. A changed image digest can recreate a store during a full update. Follow the [store upgrade and rollback procedure](../operations/runbook.md#postgresql-and-valkey-image-upgrades) before deploying store updates.
 
 The ops console uses the Ubuntu Nginx package and runs as `www-data`. Its entrypoint accepts a nonempty bearer token made of letters, digits and `_ . / + = ~ -`. The documented hexadecimal admin key format works unchanged. A missing or unsafe value stops startup. The generated configuration stays under `/run/brain` and must be writable by that user.
 

@@ -8,7 +8,7 @@ The gateway and [job consumer](../../apps/job-consumer/) share [brain-runtime](.
 
 ## Delivery
 
-For a synchronous operation the gateway returns the result directly. For queued work PostgreSQL retains job state and usage. Redis coordinates scheduling. Consumers claim work under a lease, check authorization and execute eligible operations. Callback destinations belong to individual jobs. Signed deliveries use the site's original job keys. See the [operations guide](../operations/runbook.md) for failures, upgrades and recovery.
+For a synchronous operation the gateway returns the result directly. For queued work PostgreSQL retains job state and usage. Valkey coordinates scheduling. Consumers claim work under a lease, check authorization and execute eligible operations. Callback destinations belong to individual jobs. Signed deliveries use the site's original job keys. See the [operations guide](../operations/runbook.md) for failures, upgrades and recovery.
 
 ## Packaging
 

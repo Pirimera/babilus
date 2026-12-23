@@ -176,11 +176,11 @@ Only `light` services bypass GPU admission on a GPU host.
 - `multi_gpu` requires `gpu_mutex.device_by_group` with one zero-based physical GPU ordinal per heavy group. The supplied stack shares an Ollama instance, so all groups default to 0. After pinning workloads to separate devices, set the actual placement in [devices/profiles.yaml](devices/profiles.yaml). For example, `{A: 0, B: 1, C: 2}` allows concurrent execution on three different cards. The mapping describes placement and does not change worker affinity.
 - `none` requires a CPU-only profile with zero GPUs.
 
-Keep the gateway and consumer on the same placement, Redis and PostgreSQL database.
+Keep the gateway and consumer on the same placement, Valkey and PostgreSQL database.
 Drain active work before changing the mapping. A heavy inference needs both a renewable
-Redis lease and a PostgreSQL session advisory lock on its device. Each active device
+Valkey lease and a PostgreSQL session advisory lock on its device. Each active device
 holds one pooled connection through worker response cleanup. Use direct connections
-or session pooling. Transaction pooling cannot preserve session locks. Redis key loss
+or session pooling. Transaction pooling cannot preserve session locks. Valkey key loss
 alone cannot make a busy card available. If both stores lose ownership, pause dispatch
 and confirm the inference backends are idle before resuming.
 

@@ -12,7 +12,7 @@ On-call operations for Babilus on DGX Spark.
 
 For [signed portable cutovers](../deployment/portable.md#upgrade-a-portable-site), keep the signed pair, original project, volume identities and keyring. A pending `.rollout.json` requires private verification or signed rollback. Keep ingress closed during recovery. The following store checks also apply when image digests change in an otherwise compatible release.
 
-## PostgreSQL and Redis image upgrades
+## PostgreSQL and Valkey image upgrades
 
 The [release manifest](../deployment/README.md#deploy-flow) selects both store images. The first release with these fields kept PostgreSQL 16, Redis 7.4, the existing data paths and the same Compose project. It updated Alpine packages and used Alpine's `su-exec` to start the PostgreSQL server as `postgres`.
 
@@ -24,14 +24,29 @@ The [release manifest](../deployment/README.md#deploy-flow) selects both store i
 
 ### From Redis 7.4 to Valkey 8.1
 
-The `redis` service runs [Valkey](../decisions/0003-valkey.md) from this release on. Its service name, settings and data volume stay. Treat it as a store change and follow the steps above, including the rehearsal on a copy.
+The store runs [Valkey](../decisions/0003-valkey.md). Treat the change from Redis as a store change and follow the steps above, including the rehearsal on a copy.
 
 1. Before the switch, confirm that the Redis container has a volume at `/data` and record its name. Save a snapshot and copy `dump.rdb` to the protected backup location.
 2. On first start the new image converts `dump.rdb` and logs `Converted the Redis 7.4 snapshot`. The original stays next to it as `dump.rdb.redis-7.4`. Queue entries, the maintenance flag, counters and expiry times are kept. Only snapshots are converted. A site that enabled append-only files must turn them off and save a snapshot first.
 3. If the log says `Cannot convert the Redis 7.4 snapshot`, the original is unchanged and the service does not start. Keep admission closed and roll back.
-4. Verify that `redis-cli INFO server` reports `valkey_version`, the volume name is unchanged and `platform:maintenance_mode` is still `true`. Compare queued jobs with PostgreSQL.
+4. Verify that `valkey-cli INFO server` reports `valkey_version`, the volume name is unchanged and `platform:maintenance_mode` is still `true`. Compare queued jobs with PostgreSQL.
 5. To roll back, save a snapshot and start the previous image on the same volume. Redis 7.4 opens the Valkey 8.1 snapshot directly, so writes made in between are kept. Do not copy `dump.rdb.redis-7.4` back, because it lacks those writes.
 6. After acceptance, delete `dump.rdb.redis-7.4` once the rollback window has closed. It contains the same private state as the backup.
+
+### From the `redis` service to `valkey`
+
+Releases before this rename ran the store as the Compose service `redis`, with an anonymous volume. The new service is `valkey` with the named volume `valkey_data`. Compose would otherwise start it empty beside the old container. The portable `switch` command refuses this change, because the old service is not in the new plan. Use these steps in a maintenance window.
+
+1. Stop the job consumer, let running jobs finish, then stop the gateway.
+2. Copy the data. The script saves a snapshot, stops the old container and never writes to its volume.
+
+   ```bash
+   bash tools/database/copy-queue-volume.sh OLD_REDIS_CONTAINER COMPOSE_PROJECT NEW_VALKEY_IMAGE
+   ```
+
+3. Start the new release. Compare `valkey-cli --raw ZCARD queue:jobs:v2:normal` with the queued jobs in PostgreSQL.
+4. To roll back, stop the new gateway, consumer and `valkey`, then start the previous release. PostgreSQL holds the jobs. The previous consumer repairs queue entries written in between when it starts.
+5. After acceptance, remove the old container. Keep its volume until the rollback window has closed.
 
 ### From PostgreSQL 16 to 19
 
@@ -77,7 +92,7 @@ until it is [configured](#console-accounts).
 
 **Before an upgrade that includes 009 or 010**, read the [protocol switch](#job-protocol-versions-009-and-010) before running the commands below. If the upgrade also includes 008, follow [the job key preparation steps](#job-keys-and-version-008). Keep the existing Redis instance available until the migration finishes.
 
-The gateway and job consumer require the migration history included in their image. An empty database starts from [the current schema](../../database/schema/init.sql). An existing database needs the [numbered migrations](../../database/migrations/). Run maintenance utilities from a secure checkout of the exact target revision, with Python 3.11. Supply `DATABASE_URL` through the private operator environment and load the original `JOB_SECRET_KEYS` and `JOB_SECRET_ACTIVE_VERSION`. Supply the original `REDIS_URL` for legacy secret migration and queue rebuild. Keep stores private. The service images contain only Rust binaries.
+The gateway and job consumer require the migration history included in their image. An empty database starts from [the current schema](../../database/schema/init.sql). An existing database needs the [numbered migrations](../../database/migrations/). Run maintenance utilities from a secure checkout of the exact target revision, with Python 3.11. Supply `DATABASE_URL` through the private operator environment and load the original `JOB_SECRET_KEYS` and `JOB_SECRET_ACTIVE_VERSION`. Supply `VALKEY_URL` for legacy secret migration and queue rebuild. Keep stores private. The service images contain only Rust binaries.
 
 ```bash
 python3 tools/dev/sync-python.py tools --dev
@@ -105,7 +120,7 @@ Version 007 adds `jobs.queued_at`. Drain active work and stop older gateway and 
 
 1. Use the target release bundle and its `deploy/install/init-job-keys.py` in the installation directory. Fresh bootstrap initializes `.job-keys.env`. **Only for an installation still on 007 or earlier that has never used these keys**, run `python3 deploy/install/init-job-keys.py .` once from that directory. On a restore, recover the original file before bootstrap. A new key with the old name cannot recover existing data.
 2. Keep the file private (mode `0600`). Back it up separately from the database. The gateway and consumer read it through Compose. Keep these settings out of the shared `.env`. Avoid printing resolved Compose configuration. The device needs the same keyring for migration, admission and delivery.
-3. Pause submissions, retries and new claims. Let active work finish and stop all old gateway and consumer processes. Back up PostgreSQL and Redis. Keep the original Redis instance running. Confirm `REDIS_URL` selects the same database as the previous consumer. Run the [check, apply and check commands](#postgresql-schema-and-policy-upgrades) above with the new image. Run the numbered SQL through this runner so it also performs the encrypted import.
+3. Pause submissions, retries and new claims. Let active work finish and stop all old gateway and consumer processes. Back up PostgreSQL and Redis. Keep the original Redis instance running. Confirm `VALKEY_URL` selects the same database as the previous consumer. Run the [check, apply and check commands](#postgresql-schema-and-policy-upgrades) above with the new image. Run the numbered SQL through this runner so it also performs the encrypted import.
 4. The read-only check detects processing jobs and pending versions. Apply checks the legacy values under the jobs lock. Processing jobs, conflicting secrets, invalid credentials, a queued callback without its secret or an unavailable legacy store block the upgrade. Restore the missing data or reconcile with the receiver, then retry. A failure rolls back the schema, rows and ledger together. The importer leaves Redis untouched. Let old `job:callback_secret:*` entries expire.
 5. Check the schema again. For releases that include 009 continue with the [protocol switch](#job-protocol-versions-009-and-010) before restarting either role. Confirm a test job's signed delivery. Review failed and unconfirmed jobs with the receiver before retrying. The migration sends no callbacks. An expired failed job needs a replacement secret through `POST /v1/admin/jobs/{job_id}/requeue`. After new writes, use only releases compatible with the installed ledger and job protocol.
 
@@ -253,7 +268,7 @@ A complete window still needs a check against expected business cycles, replica 
 
 Deploy the gateway and job consumer together. Stop older replicas from serving
 requests before checking usage. Old result keys expire on their existing TTLs.
-No Redis flush or database migration is needed. Historical job results and
+No Valkey flush or database migration is needed. Historical job results and
 usage totals are preserved. Expect a cold text cache and additional vision
 inference when the same image URL is submitted repeatedly.
 
@@ -301,16 +316,16 @@ Config cross-reference validation (repo or `/opt/brain` after bootstrap):
 
 1. Check containers: `./tools/release/production-stack-up.sh compose ps`
 2. Check gateway logs: `./tools/release/production-stack-up.sh compose logs gateway --tail 100`
-3. Verify Redis/Postgres: `./tools/release/production-stack-up.sh compose logs redis postgres`
+3. Verify Valkey/PostgreSQL: `./tools/release/production-stack-up.sh compose logs valkey postgres`
 
 ### GPU busy / queue backlog
 
 1. Ops console → Queue tab
 2. Check the actual physical device for each group against `gpu_mutex.device_by_group` in [the active profile](../../config/devices/profiles.yaml). Use separate ordinals only after pinning workers accordingly. `single_heavy` serializes all heavy groups.
-3. New heavy work requires Redis and a PostgreSQL session advisory lock. Use session affinity for this connection. A missing Redis key alone cannot release a live session. Check `brain_gpu_mutex_wait_ms` and `brain_gpu_lease_events_total` before restarting anything.
+3. New heavy work requires Valkey and a PostgreSQL session advisory lock. Use session affinity for this connection. A missing Valkey key alone cannot release a live session. Check `brain_gpu_mutex_wait_ms` and `brain_gpu_lease_events_total` before restarting anything.
 4. A simultaneous loss of both stores or inference that continues after its caller dies can outlive these locks. Confirm the device and workers are idle before reopening traffic. Never clear a live owner's key manually.
 
-### Stuck queued jobs (DB queued, Redis empty)
+### Stuck queued jobs (DB queued, Valkey empty)
 
 Jobs remain `queued` in PostgreSQL while the consumer is idle and clients time out.
 

@@ -18,7 +18,7 @@ from tools.lib.release import ROLES, RUST, manifest
 class PlanTests(unittest.TestCase):
     def test_impacted_roles(self) -> None:
         all_roles = set(ROLES)
-        workers = all_roles - {*RUST, "ops-console", "training", "redis", "postgres"}
+        workers = all_roles - {*RUST, "ops-console", "training", "valkey", "postgres"}
         for path, expected in [
             ("apps/gateway/src/main.rs", set(RUST)),
             ("database/migrations/015.sql", set(RUST)),
@@ -32,7 +32,7 @@ class PlanTests(unittest.TestCase):
             ("packages/brain-shared/src/api.py", workers | {"training"}),
             ("apps/training/README.md", {"training"}),
             ("config/models/defaults.yaml", {"training"}),
-            ("deploy/images/redis/Dockerfile", {"redis"}),
+            ("deploy/images/valkey/Dockerfile", {"valkey"}),
             ("docs/guide.md", set()),
             (".dockerignore", all_roles),
             ("unknown", all_roles),

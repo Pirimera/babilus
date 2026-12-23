@@ -72,7 +72,7 @@ def plan(paths: list[str] | None, mode: str) -> dict[str, object]:
         ):
             # No release image contains the new console yet.
             console = True
-        elif path.startswith(("deploy/images/postgres/", "deploy/images/redis/")):
+        elif path.startswith(("deploy/images/postgres/", "deploy/images/valkey/")):
             roles.add(path.split("/")[2])
             gateway = True
         elif path.startswith(

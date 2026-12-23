@@ -35,11 +35,11 @@ bash tools/ci/check-amd64.sh
 
 ## Çalışma kipleri
 
-Çıplak ikili dosyalarda varsayılan `isolated` kipi yalnızca `/tmp/brain-chat-*` altındaki deneme depolarıyla çalışır. İmajlar açıkça `BRAIN_RUNTIME=service` seçer. Bu kip `BRAIN_TEST_*` değişkenlerini reddeder. Gerçek PostgreSQL ve Redis adreslerini kullanabildiği için denemelerde yalnız geçici depoları bağlayın. Tüketici açılışta süresi dolan işleri uzlaştırır ve bekleyen teslimatları gönderebilir.
+Çıplak ikili dosyalarda varsayılan `isolated` kipi yalnızca `/tmp/brain-chat-*` altındaki deneme depolarıyla çalışır. İmajlar açıkça `BRAIN_RUNTIME=service` seçer. Bu kip `BRAIN_TEST_*` değişkenlerini reddeder. Gerçek PostgreSQL ve Valkey adreslerini kullanabildiği için denemelerde yalnız geçici depoları bağlayın. Tüketici açılışta süresi dolan işleri uzlaştırır ve bekleyen teslimatları gönderebilir.
 
 | Ayar | Davranış |
 |---|---|
-| `DATABASE_URL`, `REDIS_URL` | Özel Compose ağı veya Unix soketleri. PostgreSQL TCP bağlantısında kullanıcı, veritabanı ve en az 16 bayt parola gerekir. Bu sürüm PostgreSQL için TLS sağlamaz. `sslmode=require` ile açılmaz. |
+| `DATABASE_URL`, `VALKEY_URL` | Özel Compose ağı veya Unix soketleri. PostgreSQL TCP bağlantısında kullanıcı, veritabanı ve en az 16 bayt parola gerekir. Bu sürüm PostgreSQL için TLS sağlamaz. `sslmode=require` ile açılmaz. |
 | `PLATFORM_ADMIN_KEY`, `OPS_REQUIRE_TAILSCALE` | Yönetici anahtarı en az 16 bayt olmalı. Kimlik gerektiren kurulumda başlıkları yalnız güvenilir ters vekil sağlamalı. Ölçüm uçları da bu denetimi kullanır. |
 | `JOB_SECRET_KEYS`, `JOB_SECRET_ACTIVE_VERSION` | Etkin sürüm ve saklanan başvuru, geri çağrı ve teslimatların kullandığı sürümler doğrulanır. Mevcut veride önceki anahtarları koruyun. Bu kontrol sürüm adlarının varlığını doğrular. İmzalı deneme, anahtar içeriğini de sınar. |
 | `BRAIN_CONFIG_DIR`, `DEVICE_PROFILE` | Mutlak katalog dizini ve açık cihaz profili gerekir. Üretim düzeninde katalog güncellemelerini geçit yapar. Tüketici salt okunur bağlar. |
@@ -62,7 +62,7 @@ bash tools/ci/check-amd64.sh
 
 [Bulut istemcisi](../../packages/brain-runtime/src/cloud.rs) kimlik bilgilerini ve hedefi gönderimden önce tekrar eşleştirir. HTTP yönlendirmesi ve ortamdan devralınan vekil sunucular kapalıdır. Katalog anahtarı denetiminde `configured` yalnızca yerel yapılandırmayı gösterir. Gerçek hesap bakiyesini ve model erişimini göstermez.
 
-Metin ve sohbet için `cloud_fallback.enabled` ile `allow_text` birlikte açık olmalıdır. Akışta ilk görünür metinden sonra hedef değişmez. İlk içerik öncesindeki hata ve kalan süre, izinli yedek rotayı belirler. Kullanım kesinleşmeden Redis sonucu yayımlanmaz. Önbellek isabeti yeni bulut tokenı yazmaz. İş tekrarlarında ölçülmüş tokenlar tek çalışma kaydında toplanır.
+Metin ve sohbet için `cloud_fallback.enabled` ile `allow_text` birlikte açık olmalıdır. Akışta ilk görünür metinden sonra hedef değişmez. İlk içerik öncesindeki hata ve kalan süre, izinli yedek rotayı belirler. Kullanım kesinleşmeden Valkey sonucu yayımlanmaz. Önbellek isabeti yeni bulut tokenı yazmaz. İş tekrarlarında ölçülmüş tokenlar tek çalışma kaydında toplanır.
 
 Görselde `enabled` ve `allow_vision` birlikte gerekir. Yalnız Google etiketleme ve moderasyon adımları doğrulanmış görsel baytlarını alabilir. Belge, yüz ve OCR verisi yerelde kalır. Başarılı görsel analiz bir istek sayar. Sağlayıcının görsel tokenları günlük bulut toplamına eklenmez.
 

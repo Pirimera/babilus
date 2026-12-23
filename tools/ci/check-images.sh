@@ -53,7 +53,7 @@ printf 'POSTGRES_USER=runner\nPOSTGRES_DB=runner\nPOSTGRES_PASSWORD=%s\n' "$pass
     printf 'DATABASE_URL=postgresql://runner:%s@postgres:5432/runner\n' "$password"
     printf 'PLATFORM_ADMIN_KEY=%s\n' "$(openssl rand -hex 32)"
     printf 'JOB_SECRET_KEYS={"v1":"%s"}\n' "$(openssl rand -base64 32)"
-    printf '%s\n' 'REDIS_URL=redis://redis:6379/0' 'DEVICE_PROFILE=dev-local' \
+    printf '%s\n' 'VALKEY_URL=redis://valkey:6379/0' 'DEVICE_PROFILE=dev-local' \
         'REQUIRE_SECURE_CONFIG=true' 'LLM_MOCK=false' 'VLM_MOCK=false'
 } > "$tmp/runtime.env"
 
@@ -109,18 +109,34 @@ wait_healthy "$older" 'postgres 16 after rollback'
 
 # Start on synthetic data written by Redis 7.4, as an upgraded site does.
 cache="$(docker create --network "$network" --health-interval 1s --health-timeout 4s \
-    --network-alias redis --health-cmd 'redis-cli ping' --pull never brain-ci-redis:test)"
+    --network-alias valkey --health-cmd 'valkey-cli ping' --pull never brain-ci-valkey:test)"
 stores+=("$cache")
 base64 -d tools/ci/stores/redis-7.4.rdb.b64 > "$tmp/dump.rdb"
 docker cp "$tmp/dump.rdb" "$cache:/data/dump.rdb"
 docker start "$cache" >/dev/null
 wait_healthy "$db" postgres
-wait_healthy "$cache" redis
+wait_healthy "$cache" valkey
 test "$(docker inspect --format '{{range .Mounts}}{{.Destination}}{{end}}' "$cache")" = /data
-test "$(docker exec "$cache" redis-cli --raw GET platform:maintenance_mode)" = true
-test "$(docker exec "$cache" redis-cli --raw ZRANGE queue:jobs:v2:normal 0 -1 | xargs)" = 'job_a job_b'
+test "$(docker exec "$cache" valkey-cli --raw GET platform:maintenance_mode)" = true
+test "$(docker exec "$cache" valkey-cli --raw ZRANGE queue:jobs:v2:normal 0 -1 | xargs)" = 'job_a job_b'
 docker exec "$cache" cat /data/dump.rdb.redis-7.4 | cmp - "$tmp/dump.rdb"
-docker exec "$cache" redis-cli FLUSHALL >/dev/null
+# A site from before the rename keeps its queue when the data moves to the named volume.
+project="queue-copy-$(openssl rand -hex 4)"
+bash tools/database/copy-queue-volume.sh "$cache" "$project" brain-ci-valkey:test
+moved="$(docker run --detach --network none --mount "type=volume,src=${project}_valkey_data,dst=/data" \
+    --health-interval 1s --health-cmd 'valkey-cli ping' --pull never brain-ci-valkey:test)"
+stores+=("$moved")
+wait_healthy "$moved" 'moved valkey'
+test "$(docker exec "$moved" valkey-cli --raw ZRANGE queue:jobs:v2:normal 0 -1 | xargs)" = 'job_a job_b'
+if bash tools/database/copy-queue-volume.sh "$cache" "$project" brain-ci-valkey:test 2>/dev/null; then
+    echo 'An existing volume was overwritten' >&2
+    exit 1
+fi
+docker rm --force "$moved" >/dev/null
+docker volume rm "${project}_valkey_data" >/dev/null
+docker start "$cache" >/dev/null
+wait_healthy "$cache" valkey
+docker exec "$cache" valkey-cli FLUSHALL >/dev/null
 
 runtime=("${run[@]}" --env-file "$tmp/runtime.env" --cap-drop ALL \
     --security-opt no-new-privileges --read-only \
@@ -138,12 +154,12 @@ docker exec "$gateway" /usr/local/bin/brain-gateway --check
 docker exec "$consumer" /usr/local/bin/brain-consumer --check
 
 # The gateway stays alive during maintenance but cannot receive work.
-docker exec "$cache" redis-cli SET platform:maintenance_mode true >/dev/null
+docker exec "$cache" valkey-cli SET platform:maintenance_mode true >/dev/null
 if docker exec "$gateway" "$probe" gateway --ready; then
     echo 'Maintenance did not disable readiness' >&2
     exit 1
 fi
 docker exec "$gateway" "$probe" gateway
-docker exec "$cache" redis-cli SET platform:maintenance_mode false >/dev/null
+docker exec "$cache" valkey-cli SET platform:maintenance_mode false >/dev/null
 docker exec "$gateway" "$probe" gateway --ready
 printf 'Native %s gateway and consumer passed liveness, readiness and maintenance checks\n' "$arch"

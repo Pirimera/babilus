@@ -102,7 +102,7 @@ def main() -> None:
                     raise ValueError(f"Text transport did not reach {role}")
                 settings.update(
                     DATABASE_URL=f"postgresql://pilot@/postgres?host={root}/db",
-                    REDIS_URL=f"unix://{root}/db/redis.sock",
+                    VALKEY_URL=f"unix://{root}/db/redis.sock",
                     BRAIN_CONFIG_DIR=str(ROOT / "config"),
                 )
                 target = Path(

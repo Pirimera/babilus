@@ -470,6 +470,7 @@ async def test_008_skips_jobs_without_callbacks_but_rejects_a_stranded_secret(
     postgres_pool: asyncpg.Pool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("REDIS_URL", raising=False)
+    monkeypatch.delenv("VALKEY_URL", raising=False)
     async with _isolated(postgres_pool) as conn:
         await _version_007(conn)
         await _old_job(conn, "a", "queued", {})
@@ -487,10 +488,11 @@ async def test_upgrade_requires_explicit_redis_only_for_legacy_callback_jobs(
     postgres_pool: asyncpg.Pool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("REDIS_URL", raising=False)
+    monkeypatch.delenv("VALKEY_URL", raising=False)
     async with _isolated(postgres_pool) as conn:
         await _version_007(conn)
         await _old_job(conn, "a", "queued", {})
-        with pytest.raises(MigrationError, match="REDIS_URL"):
+        with pytest.raises(MigrationError, match="VALKEY_URL"):
             await migrate(conn, apply=True)
         await conn.execute("UPDATE jobs SET status='cancelled'")
         assert await migrate(conn, apply=True) == VERSIONS[7:]

@@ -36,10 +36,10 @@ _CANDIDATES = """
 
 
 def _legacy_client() -> Redis:
-    url = os.environ.get("REDIS_URL")
+    url = os.environ.get("VALKEY_URL") or os.environ.get("REDIS_URL")
     if not url:
         raise LegacySecretError(
-            "Set REDIS_URL to the legacy job store for migration 008"
+            "Set VALKEY_URL to the legacy job store for migration 008"
         )
     return Redis.from_url(
         url, decode_responses=True, socket_connect_timeout=5, socket_timeout=5

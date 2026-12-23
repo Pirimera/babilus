@@ -41,7 +41,7 @@ class RolloutTests(PortableFixture):
         self.commands: list[tuple[str, ...]] = []
         self.fail_service = ""
         self.allow_stores = False
-        self.redis_volume = "a" * 64
+        self.valkey_volume = self.project + "_valkey_data"
         self.enterContext(patch.dict(os.environ, self.env, clear=True))
         self.configure("cpu-cloud")
         real = rollout.Stack.compose
@@ -114,8 +114,8 @@ class RolloutTests(PortableFixture):
         if args[:2] == ("image", "inspect"):
             return "\n".join(image.split("@")[1] for image in args[4:])
         if args[:2] == ("container", "inspect"):
-            if args[-1] == "redis":
-                return self.redis_volume
+            if args[-1] == "valkey":
+                return self.valkey_volume
             return (
                 self.volume if args[-1] == "postgres" else self.project + "_ollama_data"
             )
@@ -242,7 +242,7 @@ class RolloutTests(PortableFixture):
         self.assertNotEqual(before["postgres"], self.images["postgres"])
         self.assertEqual(sum(c[-1] == "SAVE" for c in self.commands), 1)
         with (
-            patch.object(self, "redis_volume", "unrelated"),
+            patch.object(self, "valkey_volume", "unrelated"),
             self.assertRaisesRegex(deployment.ReleaseError, "Volume identity"),
         ):
             self.perform("rollback")

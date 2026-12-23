@@ -18,7 +18,7 @@ from tools.diagnostics import release_inventory as inventory
 from tools.lib import deployment, release
 from tools.lib.deployment import Profile, ReleaseError
 
-PROTECTED = {"postgres", "redis", "ollama"}
+PROTECTED = {"postgres", "valkey", "ollama"}
 CONTROL = {"gateway", "job-consumer"}
 # Match the durable drain used by the gateway, including undelivered callbacks.
 OUTSTANDING = (
@@ -123,7 +123,7 @@ class Stack:
         postgres = observed["postgres"][0].identifier
         for role, mount, volume in (
             ("postgres", "/var/lib/postgresql/data", "postgres_data"),
-            ("redis", "/data", None),
+            ("valkey", "/data", "valkey_data"),
             ("ollama", "/root/.ollama", "ollama_data"),
         ):
             if role not in observed:
@@ -140,14 +140,7 @@ class Stack:
                 template,
                 observed[role][0].identifier,
             )
-            if (
-                not identity
-                or (volume and identity != f"{self.project}_{volume}")
-                or (
-                    role == "redis"
-                    and not re.fullmatch("[a-zA-Z0-9_.-]{1,128}", identity)
-                )
-            ):
+            if identity != f"{self.project}_{volume}":
                 raise ReleaseError(f"Unexpected {role} volume")
             identities[role] = identity
         if volumes is not None and identities != volumes:
@@ -156,8 +149,8 @@ class Stack:
             raise ReleaseError("Live database history differs from the signed release")
         flag = inventory.docker(
             "exec",
-            observed["redis"][0].identifier,
-            "redis-cli",
+            observed["valkey"][0].identifier,
+            "valkey-cli",
             "--raw",
             "GET",
             "platform:maintenance_mode",
@@ -213,13 +206,13 @@ class Stack:
         self.compose("stop", "gateway")
         _, stores = self.inspect(partial=True, alternate=other, volumes=volumes)
         if (
-            "redis" in stores
+            "valkey" in stores
             and self.compose(
-                "exec", "-T", "redis", "redis-cli", "--raw", "SAVE"
+                "exec", "-T", "valkey", "valkey-cli", "--raw", "SAVE"
             ).strip()
             != "OK"
         ):
-            raise ReleaseError("Redis snapshot failed")
+            raise ReleaseError("Valkey snapshot failed")
         workers = sorted(self.plan.images.keys() - PROTECTED - CONTROL)
         for batch in (sorted(stores), workers, ["gateway"], ["job-consumer"]):
             if batch:

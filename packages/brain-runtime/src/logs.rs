@@ -25,9 +25,9 @@ const SERVICES: [&str; 13] = [
     "ocr-service",
     "ops-console",
     "postgres",
-    "redis",
     "transform-service",
     "tts-service",
+    "valkey",
     "video-service",
     "vlm-service",
 ];

@@ -82,9 +82,9 @@ async def rebuild_queue(conn: asyncpg.Connection, redis: Redis) -> int:
 
 async def _run() -> int:
     dsn = os.environ.get("DATABASE_URL")
-    url = os.environ.get("REDIS_URL")
+    url = os.environ.get("VALKEY_URL") or os.environ.get("REDIS_URL")
     if not dsn or not url:
-        raise RebuildError("Set DATABASE_URL and REDIS_URL explicitly")
+        raise RebuildError("Set DATABASE_URL and VALKEY_URL explicitly")
     versions = list(read_keys(settings))
     conn = await asyncpg.connect(dsn)
     try:

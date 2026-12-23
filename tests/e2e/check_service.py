@@ -254,7 +254,7 @@ async def check_circuit(env, normal, hits):
         "PROVIDER_CIRCUIT_WINDOW_SECONDS": "31",
         "PROVIDER_CIRCUIT_OPEN_SECONDS": "13",
     }
-    async with Redis.from_url(env["REDIS_URL"]) as redis:
+    async with Redis.from_url(env["VALKEY_URL"]) as redis:
         async with running(EXE, config) as client:
             await ask(client)
             assert await redis.get(failures) == b"1" and not await redis.exists(opened)
@@ -367,7 +367,7 @@ async def check_direct(env, hits):
             out, err = await asyncio.wait_for(child.communicate(), 20)
             assert child.returncode == code and not out, engine
             assert not err or b"local inference" in err
-        async with Redis.from_url(env["REDIS_URL"]) as redis:
+        async with Redis.from_url(env["VALKEY_URL"]) as redis:
             assert not await redis.exists("gpu_mutex:device:0")
     assert hits["ollama", "/api/generate"] == 1
     assert worker_calls == (hits["llm", "/health"], hits["llm", "/infer"])
@@ -546,7 +546,7 @@ async def exercise(db, env, normal, receiver, cb, hits):
             assert child.returncode == code and not out
             assert not err or b"local inference" in err
         # Process exit waits for both the database and Redis fences.
-        async with Redis.from_url(env["REDIS_URL"]) as redis:
+        async with Redis.from_url(env["VALKEY_URL"]) as redis:
             assert not await redis.exists("gpu_mutex:device:0")
     assert hits["probe"] == 2
 
@@ -577,7 +577,7 @@ async def main():
                 "HOST_GPU_METRICS": "true",
                 "HOST_GPU_SAMPLE_PATH": "nvidia-gpu.csv",
                 "DATABASE_URL": f"postgresql://pilot@/pilot?host={root}/db",
-                "REDIS_URL": f"unix://{root}/db/redis.sock",
+                "VALKEY_URL": f"unix://{root}/db/redis.sock",
                 "BRAIN_CONFIG_DIR": str(root / "config"),
                 "DEVICE_PROFILE": "dgx-spark-gb10",
                 "PLATFORM_ADMIN_KEY": secrets.token_hex(32),

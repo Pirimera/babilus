@@ -22,9 +22,9 @@ tools/.venv/bin/python -I tools/dev/demo.py
 For containerized API and queue development, run
 
 ```bash
-docker compose --env-file .env -f deploy/compose/base.yaml up -d --build redis postgres gateway job-consumer
+docker compose --env-file .env -f deploy/compose/base.yaml up -d --build valkey postgres gateway job-consumer
 ```
 
 Check `GET /health` and `GET /ready` on `http://127.0.0.1:3080`. Verify the required worker separately for inference. A host-only gateway has no job consumer and cannot resolve internal Compose service names by default. Use the container path for end-to-end jobs. Never publish worker ports to work around that difference.
 
-For integration tests use [CI's disposable stores](../../../tools/ci/stores/compose.yml) and [test settings](../../../.github/workflows/ci.yml) separately. They share the default local database and Redis ports with development. Avoid simultaneous startup. Do not point tests at a development or production database.
+For integration tests use [CI's disposable stores](../../../tools/ci/stores/compose.yml) and [test settings](../../../.github/workflows/ci.yml) separately. They share the default local database and Valkey ports with development. Avoid simultaneous startup. Do not point tests at a development or production database.

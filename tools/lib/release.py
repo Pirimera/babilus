@@ -82,6 +82,9 @@ def parse_manifest(
         roles = tuple(preview.roles)
     if previous and all(variable(role) not in values for role in STORES):
         roles = tuple(role for role in ROLES if role not in STORES)
+    # Releases before the rename published the same store as "redis".
+    if previous and "REDIS_IMAGE" in values:
+        roles = tuple("redis" if role == "valkey" else role for role in roles)
     if set(values) != {"SOURCE_COMMIT", *(variable(role) for role in roles)}:
         raise ReleaseError("Unexpected or missing release fields")
     if not re.fullmatch("[0-9a-f]{40}", values["SOURCE_COMMIT"]):
@@ -550,8 +553,8 @@ def deploy(
         enabled = compose(
             "exec",
             "-T",
-            "redis",
-            "redis-cli",
+            "valkey",
+            "valkey-cli",
             "--raw",
             "GET",
             "platform:maintenance_mode",
@@ -577,11 +580,11 @@ def deploy(
         if not profile.offline:
             compose("pull", *targets)
         if not role:
-            stores = ["postgres", "redis"]
+            stores = list(STORES)
             compose(
                 "up", "-d", "--no-build", "--wait", "--no-recreate", *local, *stores
             )
-        # Each Rust process checks its own keys, catalog, schema, Redis and bindings.
+        # Each Rust process checks its own keys, catalog, schema, Valkey and bindings.
         # A Compose run passes arguments to the binary entrypoint.
         for service in [role] if role else ["gateway", "job-consumer"]:
             compose("run", "--rm", "--no-deps", *local, service, "--check")
