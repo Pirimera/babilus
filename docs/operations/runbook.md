@@ -311,6 +311,28 @@ Manual promotion returns HTTP 409 for registered models and records `model.promo
 
 See [deployment guide](../deployment/README.md#rollback).
 
+### Local text transport
+
+`LOCAL_TEXT_TRANSPORT` in `.env` selects how local text requests travel. `worker` is the
+default and uses `llm-service`. `direct` lets the gateway and job consumer call Ollama
+or vLLM themselves. Do not use `direct` on a production site before the
+[acceptance criteria](../architecture/local-text-engines.md#acceptance-criteria) pass,
+including the real engine checks and a rehearsed rollback.
+
+To switch in an approved maintenance window:
+
+1. Set `LOCAL_TEXT_TRANSPORT=direct` in `.env`. Leave `llm-service` running.
+2. If `OLLAMA_URL` is set, confirm that this server has the text model. `llm-service`
+   always uses the local `ollama` container, but `direct` follows `OLLAMA_URL`.
+3. Run `./tools/release/production-stack-up.sh check`. It stops if the gateway and job
+   consumer have different engine settings.
+4. Run `./tools/release/production-stack-up.sh up`, then `verify-running`. Both send a
+   short synthetic request through the selected transport.
+
+To go back, set `LOCAL_TEXT_TRANSPORT=worker` and repeat steps 3 and 4. No image, database
+or queued job changes. Always recreate both roles together. A gateway and job consumer
+with different settings would send queued text to another engine.
+
 ### vLLM migration (GB10 / single GPU)
 
 Ollama stays the default engine. The optional `vllm-llm` service runs models that
@@ -349,7 +371,12 @@ from the console. Until then its tasks use their fallback.
 `vllm` is strict: if the server is unavailable, the request fails in the worker and the
 gateway tries the next permitted route. The worker never substitutes Ollama. `auto` uses
 vLLM when its `/v1/models` list contains the requested model and Ollama otherwise. To undo a switch to `vllm`,
-set `LLM_ENGINE=ollama` and recreate `llm-service`.
+set `LLM_ENGINE=ollama` and recreate `gateway`, `job-consumer` and `llm-service`. The
+release command accepts only `ollama` on the default GB10 profile.
+
+`VLLM_SERVER_URL` is the only vLLM address, for example `http://vllm-llm:8000`. The
+console and text requests both use it. Remove an older `VLLM_LLM_URL` from `.env`. The
+release check stops if the two point to different servers.
 
 To stop, press **stop** in the console. To remove the service, run the same compose
 command with `down`. Downloaded models stay in the `vllm_data` volume.

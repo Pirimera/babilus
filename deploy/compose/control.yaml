@@ -6,6 +6,13 @@ x-healthcheck-defaults: &healthcheck-defaults
   retries: 5
   start_period: 20s
 
+# Both roles need the same engine settings. A mismatch would send queued jobs elsewhere.
+x-text-engines: &text-engines
+  LOCAL_TEXT_TRANSPORT: "${LOCAL_TEXT_TRANSPORT:-worker}"
+  LLM_ENGINE: "${LLM_ENGINE:-ollama}"
+  OLLAMA_URL: "${OLLAMA_URL:-http://ollama:11434}"
+  VLLM_SERVER_URL: "${VLLM_SERVER_URL:-http://vllm-llm:8000}"
+
 services:
   redis:
     image: ${REDIS_IMAGE:?REDIS_IMAGE required}
@@ -50,6 +57,7 @@ services:
       - /sys:/host/sys:ro
       - ${BRAIN_HOST_MOUNT:-/opt/brain}:/host/root/opt/brain:ro
     environment:
+      <<: *text-engines
       BRAIN_RUNTIME: service
       DEVICE_PROFILE: ${DEVICE_PROFILE:?DEVICE_PROFILE required}
       BRAIN_BIND_HOST: "0.0.0.0"
@@ -94,6 +102,7 @@ services:
     volumes:
       - ../../config:/app/config:ro
     environment:
+      <<: *text-engines
       BRAIN_RUNTIME: service
       DEVICE_PROFILE: ${DEVICE_PROFILE:?DEVICE_PROFILE required}
       JOB_METRICS_PORT: "${JOB_METRICS_PORT:-3081}"

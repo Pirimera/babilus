@@ -18,9 +18,7 @@ from tools.lib.test_rust_compose import manifest
 
 
 async def init_schema(root: Path) -> None:
-    db = await asyncpg.connect(
-        host=str(root / "db"), user="pilot", database="postgres"
-    )
+    db = await asyncpg.connect(host=str(root / "db"), user="pilot", database="postgres")
     try:
         await db.execute((ROOT / "database/schema/init.sql").read_text())
     finally:
@@ -36,16 +34,20 @@ def main() -> None:
         subprocess.run(
             [sys.executable, ROOT / "deploy/install/init-job-keys.py", root], check=True
         )
-        for profile, layers in [
-            ("dev-local", ["base"]),
-            ("dev-local", ["prod", "inference"]),
-            ("dgx-spark-gb10", ["prod", "inference", "gpu"]),
-            ("vps-cpu", ["control"]),
+        for profile, layers, transport in [
+            ("dev-local", ["base"], "worker"),
+            ("dev-local", ["base"], "direct"),
+            ("dev-local", ["prod", "inference"], "worker"),
+            ("dgx-spark-gb10", ["prod", "inference", "gpu"], "worker"),
+            ("dgx-spark-gb10", ["prod", "inference", "gpu"], "direct"),
+            ("vps-cpu", ["control"], "worker"),
+            ("vps-cpu", ["control"], "direct"),
         ]:
             values = {
                 "DEVICE_PROFILE": profile,
                 "PLATFORM_ADMIN_KEY": secrets.token_hex(24),
                 "POSTGRES_PASSWORD": secrets.token_hex(24),
+                "LOCAL_TEXT_TRANSPORT": transport,
             }
             example = (ROOT / ".env.example").read_text() if layers == ["base"] else ""
             lines = [
@@ -96,6 +98,8 @@ def main() -> None:
                 ):
                     raise ValueError(f"Unexpected entrypoint for {role}")
                 settings = service["environment"]
+                if settings["LOCAL_TEXT_TRANSPORT"] != transport:
+                    raise ValueError(f"Text transport did not reach {role}")
                 settings.update(
                     DATABASE_URL=f"postgresql://pilot@/postgres?host={root}/db",
                     REDIS_URL=f"unix://{root}/db/redis.sock",
@@ -111,7 +115,9 @@ def main() -> None:
                     check=True,
                     timeout=30,
                 )
-            print(f"Checked both Rust services on {profile} ({','.join(layers)})")
+            print(
+                f"Checked both Rust services on {profile} ({','.join(layers)}, {transport})"
+            )
 
 
 if __name__ == "__main__":

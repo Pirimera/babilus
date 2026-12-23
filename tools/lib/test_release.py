@@ -1,5 +1,6 @@
 """Verify production manifests and shell plans without starting containers."""
 
+import copy
 import io
 import json
 import os
@@ -12,6 +13,13 @@ from unittest.mock import patch
 
 from tools.lib import deployment
 from tools.lib import release as deploy
+
+ENGINES = {
+    "LOCAL_TEXT_TRANSPORT": "worker",
+    "LLM_ENGINE": "ollama",
+    "OLLAMA_URL": "http://ollama:11434",
+    "VLLM_SERVER_URL": "http://vllm-llm:8000",
+}
 
 
 class ReleaseTests(unittest.TestCase):
@@ -352,6 +360,111 @@ class ReleaseTests(unittest.TestCase):
                     self.assertRaises(deploy.ReleaseError),
                 ):
                     config(json.dumps(document), self.pins, native=False)
-        services["llm-service"]["environment"]["LLM_ENGINE"] = "vllm"
+        for role in ("gateway", "job-consumer"):
+            environment = services[role]["environment"]
+            self.assertEqual(
+                {key: environment[key] for key in deploy.TEXT_ENGINES}, ENGINES
+            )
+        self.assertEqual(
+            services["llm-service"]["environment"]["VLLM_LLM_URL"],
+            "http://vllm-llm:8000/v1",
+        )
+        for roles in (["llm-service"], ["gateway", "job-consumer"]):
+            changed = copy.deepcopy(document)
+            for role in roles:
+                changed["services"][role]["environment"]["LLM_ENGINE"] = "vllm"
+            with self.subTest(roles=roles), self.assertRaises(deploy.ReleaseError):
+                config(json.dumps(changed), self.pins, native=False)
+
+    def test_site_engine_settings_reach_every_text_role(self) -> None:
+        if not shutil.which("docker"):
+            self.skipTest("Install Docker Compose for offline release validation")
+        (self.root / ".job-keys.env").touch()
+        base = (
+            "POSTGRES_PASSWORD=isolated-db-password\n"
+            "PLATFORM_ADMIN_KEY=isolated-admin-key\n"
+            "DEVICE_PROFILE=dgx-spark-gb10\n"
+        )
+        site = {
+            "LOCAL_TEXT_TRANSPORT": "direct",
+            "OLLAMA_URL": "http://ollama-b:11434",
+            "VLLM_SERVER_URL": "http://vllm-b:9000",
+        }
+        config = deploy.verify_config
+        with (
+            patch.dict(
+                os.environ,
+                {"PATH": os.environ["PATH"], "HOME": str(self.root)},
+                clear=True,
+            ),
+            patch.object(deploy, "verify_config", wraps=config) as checked,
+        ):
+            text = base + "".join(f"{key}={value}\n" for key, value in site.items())
+            (self.root / ".env").write_text(text)
+            deploy.deploy(self.root, self.pins, mode="check")
+            services = json.loads(checked.call_args.args[0])["services"]
+            for role in ("gateway", "job-consumer"):
+                environment = services[role]["environment"]
+                self.assertEqual(
+                    {key: environment[key] for key in deploy.TEXT_ENGINES},
+                    {**ENGINES, **site},
+                )
+            self.assertEqual(
+                services["llm-service"]["environment"]["VLLM_LLM_URL"],
+                "http://vllm-b:9000/v1",
+            )
+            # An empty assignment means the default, as for the other settings.
+            (self.root / ".env").write_text(base + "LLM_ENGINE=\nOLLAMA_URL=\n")
+            deploy.deploy(self.root, self.pins, mode="check")
+            for bad in (
+                "VLLM_LLM_URL=http://other:8000/v1",
+                "LOCAL_TEXT_TRANSPORT=Direct",
+                "LLM_ENGINE=auto",
+            ):
+                (self.root / ".env").write_text(f"{base}{bad}\n")
+                with self.subTest(bad=bad), self.assertRaises(deploy.ReleaseError):
+                    deploy.deploy(self.root, self.pins, mode="check")
+
+    def test_text_engine_settings_must_agree(self) -> None:
+        def check(changes: dict[str, dict[str, str]], offline: bool = False) -> None:
+            services = {
+                role: {"environment": {**ENGINES, **changes.get(name, {})}}
+                for name, role in (
+                    ("gateway", "gateway"),
+                    ("consumer", "job-consumer"),
+                )
+            }
+            if "worker" in changes:
+                services["llm-service"] = {"environment": changes["worker"]}
+            deploy.verify_text_engines(services, offline=offline)
+
+        def both(**settings: str) -> dict[str, dict[str, str]]:
+            return {"gateway": settings, "consumer": settings}
+
+        former = {"VLLM_LLM_URL": "http://vllm-llm:8000/v1"}
+        check({"worker": former})
+        check({"worker": {"VLLM_LLM_URL": "http://vllm-llm:8000/v1/"}})
+        # A CPU site has no worker, so its unused former address is harmless.
+        check(both(VLLM_LLM_URL="http://other:8000/v1"))
+        check(both(LLM_ENGINE="unused"))
+        check(both(LOCAL_TEXT_TRANSPORT="direct", LLM_ENGINE="AUTO"))
+        remote = {"OLLAMA_URL": "http://other:11434"}
+        check(both(**remote), offline=True)
+        rejected: list[dict[str, dict[str, str]]] = [
+            {role: {key: value}}
+            for role in ("gateway", "consumer")
+            for key in deploy.TEXT_ENGINES
+            for value in ("", "different")
+        ]
+        rejected += [
+            both(LOCAL_TEXT_TRANSPORT="other"),
+            both(LOCAL_TEXT_TRANSPORT="direct", LLM_ENGINE="other"),
+            {"worker": {"VLLM_LLM_URL": "http://other:8000/v1"}},
+            {"worker": {"VLLM_LLM_URL": "http://vllm-llm:8000//v1"}},
+            {"worker": former, "gateway": {"VLLM_LLM_URL": "http://other:8000/v1"}},
+        ]
+        for changes in rejected:
+            with self.subTest(changes=changes), self.assertRaises(deploy.ReleaseError):
+                check(changes)
         with self.assertRaises(deploy.ReleaseError):
-            config(json.dumps(document), self.pins, native=False)
+            check(both(LOCAL_TEXT_TRANSPORT="direct", **remote), offline=True)

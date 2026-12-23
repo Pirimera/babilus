@@ -43,7 +43,8 @@ services:
       LLM_MOCK: "${LLM_MOCK:-false}"
       OLLAMA_TIMEOUT: "${OLLAMA_TIMEOUT:-180}"
       VLLM_TIMEOUT: "${VLLM_TIMEOUT:-120}"
-      VLLM_LLM_URL: "${VLLM_LLM_URL:-http://vllm-llm:8000/v1}"
+      # Set VLLM_SERVER_URL instead. This name goes away with the worker.
+      VLLM_LLM_URL: "${VLLM_LLM_URL:-${VLLM_SERVER_URL:-http://vllm-llm:8000}/v1}"
     depends_on:
       - ollama
     networks: [internal]

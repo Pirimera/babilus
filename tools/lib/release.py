@@ -11,6 +11,7 @@ import sys
 import time
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -33,6 +34,7 @@ SERVICES = deployment.SERVICES
 STORES = deployment.STORES
 REQUIRED = deployment.LEGACY.required
 ROLES = (*SERVICES, "training", "image-gen", "tts")
+TEXT_ENGINES = ("LOCAL_TEXT_TRANSPORT", "LLM_ENGINE", "OLLAMA_URL", "VLLM_SERVER_URL")
 
 
 def repository(role: str) -> str:
@@ -184,6 +186,31 @@ def verify_remote(target: Remote) -> None:
         raise ReleaseError("Remote TLS or model verification failed") from None
 
 
+def verify_text_engines(services: dict[str, Any], *, offline: bool = False) -> None:
+    """Both control-plane roles and the worker must reach the same text engines."""
+    gateway = services["gateway"]["environment"]
+    consumer = services["job-consumer"]["environment"]
+    for key in TEXT_ENGINES:
+        if not gateway.get(key) or gateway[key] != consumer.get(key):
+            raise ReleaseError(f"{key} must match on the gateway and job consumer")
+    transport = gateway["LOCAL_TEXT_TRANSPORT"]
+    if transport not in ("worker", "direct"):
+        raise ReleaseError("LOCAL_TEXT_TRANSPORT must be worker or direct")
+    if transport == "direct":
+        if gateway["LLM_ENGINE"].lower() not in ("ollama", "vllm", "auto"):
+            raise ReleaseError("LLM_ENGINE must be ollama, vllm or auto")
+        if offline and gateway["OLLAMA_URL"] != "http://ollama:11434":
+            raise ReleaseError("Offline text requires the verified Ollama service")
+    if "llm-service" in services:
+        expected = gateway["VLLM_SERVER_URL"].rstrip("/") + "/v1"
+        for role in ("gateway", "job-consumer", "llm-service"):
+            former = services[role]["environment"].get("VLLM_LLM_URL")
+            if former and former.rstrip("/") != expected:
+                raise ReleaseError(
+                    "VLLM_LLM_URL differs from VLLM_SERVER_URL. Set only VLLM_SERVER_URL"
+                )
+
+
 def verify_config(
     content: str,
     pins: dict[str, str],
@@ -222,6 +249,7 @@ def verify_config(
     }
     if profiles != {plan.profile.device}:
         raise ReleaseError("Device profiles differ from the deployment plan")
+    verify_text_engines(services, offline=plan.profile.offline)
     target = None
     for role in ("gateway", "job-consumer"):
         env = services[role]["environment"]
@@ -288,6 +316,10 @@ def verify_config(
             or llm["LLM_MOCK"].lower() != "false"
             or vlm["VLM_ENGINE"] != "ollama"
             or vlm["VLM_MOCK"].lower() != "false"
+            or any(
+                services[role]["environment"]["LLM_ENGINE"] != "ollama"
+                for role in ("gateway", "job-consumer")
+            )
             or any(
                 services[role]["environment"].get(flag, "true").lower() != "false"
                 for role in ("gateway", "job-consumer")
@@ -415,6 +447,8 @@ def compose_context(
             "POSTGRES_PASSWORD",
             "PLATFORM_ADMIN_KEY",
             "FACE_DATA_DIR",
+            "VLLM_LLM_URL",
+            *TEXT_ENGINES,
         ):
             env.pop(variable_name, None)
     if profile.cpu:

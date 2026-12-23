@@ -1,6 +1,6 @@
 # Design: local text engines in the control plane
 
-**Accepted. Steps 1 and 2 are implemented, and `llm-service` remains the default.** Compose does not pass the new settings before step 3. This design supports decision [0003](../decisions/0003-local-text-in-rust.md). Default requests go through [llm-service](../../workers/llm/).
+**Accepted. Steps 1 to 3 are implemented, and `llm-service` remains the default.** This design supports decision [0003](../decisions/0003-local-text-in-rust.md). Default requests go through [llm-service](../../workers/llm/).
 
 ## Scope
 
@@ -66,9 +66,9 @@ Ollama currently ignores the client's temperature. Preserve that here and decide
 | Setting | Change |
 | --- | --- |
 | `LLM_ENGINE` | Read by gateway and consumer. The release check requires equal values. |
-| `OLLAMA_URL` | Both roles read it, but `base.yaml` sets it only for the gateway and the worker has a fixed address. Pass the same value to both roles. A site with an override moves its text requests to that server. |
-| `VLLM_SERVER_URL` | Already used by the managed server client. Replaces `VLLM_LLM_URL` for text. |
-| `VLLM_LLM_URL` | Startup fails if its origin differs from `VLLM_SERVER_URL`. The operator chooses one server. |
+| `OLLAMA_URL` | Compose passes the same value to both roles. The worker keeps its fixed address. In direct mode, a site with an override moves its text requests to that server. The offline profile rejects this. |
+| `VLLM_SERVER_URL` | The only vLLM address, for the managed server and for text. The worker derives its address from it. |
+| `VLLM_LLM_URL` | Former worker setting, removed with the worker. The release check and direct startup reject a different server. |
 | `OLLAMA_TIMEOUT`, `VLLM_TIMEOUT` | Not used for text. The request deadline applies. Vision keeps `OLLAMA_TIMEOUT`. |
 | `OLLAMA_MODEL` | Not used for text. Vision still accepts it as a last resort. |
 | `LOCAL_TEXT_TRANSPORT` | Temporary. `worker` or `direct`. Removed with the worker. |
@@ -91,7 +91,7 @@ Each step is a separate change and leaves the system releasable.
 
 1. **Test engines (done).** [Synthetic servers](../../tests/fixtures/engines.py) and a [recording](../../tests/fixtures/local_text.json) of the current worker's requests and results, checked by [check_local_text.py](../../tests/parity/check_local_text.py).
 2. **Direct transport (done).** The module and `LOCAL_TEXT_TRANSPORT`, with `worker` as the default. The local engine, GPU and service suites run with both values. The other text and chat suites speak the worker protocol and keep the default.
-3. **Release checks.** Pass the engine settings to both roles in Compose. Extend `tools/lib/release.py` to compare them. Update the runbook.
+3. **Release checks (done).** Compose passes the engine settings to both roles. [release.py](../../tools/lib/release.py) compares them. The [runbook](../operations/runbook.md#local-text-transport) covers the switch and its rollback.
 4. **Change the default.** Release with `direct`. Keep the worker image in the manifest and the container running.
 5. **Retire the worker.** In the following release remove `workers/llm`, its image, `LLM_IMAGE`, the temporary switch and unused parts of `brain-shared`. Update the default and portable release plans.
 
@@ -110,10 +110,13 @@ During step 4 set `LOCAL_TEXT_TRANSPORT=worker` and recreate the gateway and con
 - Real Ollama and vLLM servers pass the deployment probe, a streamed chat and a cancelled request. Record this separately from the synthetic results.
 - An operator rehearses the rollback on an isolated installation.
 
+## Decided
+
+There is one vLLM address, `VLLM_SERVER_URL`. Register a second server as a separate provider so that routing, policy and usage records can see it.
+
 ## Open questions
 
 | Question | Recommendation |
 | --- | --- |
 | What runs GPU qualification without the worker? | A small Rust probe in the gateway image that uses the same module. It needs no database and tests the shipped adapter. |
-| Does any site use different servers for `VLLM_LLM_URL` and `VLLM_SERVER_URL`? | Check before step 3. If so, keep a separate text origin. |
 | How long do both transports stay? | One release |

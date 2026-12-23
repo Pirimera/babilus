@@ -6,6 +6,13 @@ x-worker-security: &worker-security
   security_opt:
     - no-new-privileges:true
 
+# Both roles need the same engine settings. A mismatch would send queued jobs elsewhere.
+x-text-engines: &text-engines
+  LOCAL_TEXT_TRANSPORT: "${LOCAL_TEXT_TRANSPORT:-worker}"
+  LLM_ENGINE: "${LLM_ENGINE:-ollama}"
+  OLLAMA_URL: "${OLLAMA_URL:-http://ollama:11434}"
+  VLLM_SERVER_URL: "${VLLM_SERVER_URL:-http://vllm-llm:8000}"
+
 services:
   redis:
     image: brain-redis:local
@@ -76,6 +83,7 @@ services:
       - /sys:/host/sys:ro
       - /opt/brain:/host/root/opt/brain:ro
     environment:
+      <<: *text-engines
       BRAIN_RUNTIME: service
       LLM_MOCK: "false"
       VLM_MOCK: "false"
@@ -92,7 +100,6 @@ services:
       HOST_DISK_PATHS: ${HOST_DISK_PATHS:-/host/root/opt/brain,/host/root/opt/brain/data}
       HOST_GPU_METRICS: ${HOST_GPU_METRICS:-false}
       DOCKER_COMPOSE_PROJECT: ${DOCKER_COMPOSE_PROJECT:-deploy}
-      OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
       EMBED_MODEL: ${EMBED_MODEL:-nomic-embed-text}
       EMBED_DIMENSIONS: ${EMBED_DIMENSIONS:-768}
     depends_on:
@@ -127,6 +134,7 @@ services:
     volumes:
       - ../../config:/app/config:ro
     environment:
+      <<: *text-engines
       BRAIN_RUNTIME: service
       LLM_MOCK: "false"
       VLM_MOCK: "false"
