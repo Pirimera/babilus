@@ -52,6 +52,7 @@ tools/.venv/bin/python -m tests.performance.device --worker-port "$PILOT_PORT" -
 | [İstek kabulü](contract/check_admission.py) | İki veritabanında da tenant uyuşmazlığı, bakım modu, bozuk sayaçlar, devre dışı özellikler, kota, seçenekler ve iş türleri için 186 ret senaryosu. İşçi çağrıları, kullanım, iş, teslimat, denetim ve kuyruk kayıtları denetlenir. |
 | [API kaydı](contract/check_contract.py) | 68 yöntem ve yol için HTTP isteği, işlem kimlikleri, Bearer, yönetici kimliği, tenant hız sınırı ve `Retry-After` |
 | [Çevrimdışı demo](e2e/check_demo.py) | Geçersiz uygulama ayarları altında Rust geçidiyle ret, düzeltilmiş kaynağın kaldırılması, etiketli sabit yanıt, gerçek kuyruk ve imzalı sonuç. İzin verilmeyen bağlantılar ağ isteği göndermeden sınanır. |
+| [Yerel motorlar](parity/check_local_text.py) | Gerçek `llm-service` kodu ve doğrudan bağlantı, sentetik Ollama ve vLLM. Motor seçimi, gönderilen alanlar, JSON ve SSE yanıtları, bozuk veya eksik yanıt, süre sınırı, istemcinin ayrılması, yedek rota ve kuyruktaki zenginleştirme. Yalnız yeni kurulumda çalışır. |
 | [Yetenek API’si](parity/check_capabilities.py) | Taslak ve kayıtlı politika kararı, veri sınıfı, katalog görünürlüğü, sürüm izni ve iptali, eşleşen kaynaklar, kota ve kullanım. Reddedilen istekte iş, sağlayıcı çağrısı veya kullanım kaydı oluşmaması |
 | [Yerel özet](parity/check_summary.py) | İzin iptali ve yeniden verilmesi, kaynak sürümü, bozuk önbellek, görev süresi, şema, kullanım ve CPU profilinde dış çağrı yapılmadan ret. Yerel işçi sentetiktir. |
 | [Editoryal özet](parity/check_evidence.py) | Dört sentetik vaka, iki dilde istem ve kaynaklar, eksik veya yanlış sürümle ret, kısmi sonuç döndürmeme, önbelleksiz kullanım ve yetki iptali. [Puanlama testi](../tools/ci/test_capabilities.py) geçerli atıfla yanlış tarihi ayrıca sınar. |
@@ -75,6 +76,16 @@ tools/.venv/bin/python -m tests.performance.device --worker-port "$PILOT_PORT" -
 | [İşçi kapasitesi](performance/check_capacity.py) | Yönetim API’si ile çalışan tüketicide sınırı 1 → 2 → 1 değiştirme, süre sınırı, iptal ve kullanım |
 | [Uzun kuyruk](e2e/check_backlog.py) | Redis bildirimleri eksik 49 ve 25 saatlik sentetik işler, bekleyen teslimat, tek işçi ile ilerleme ve [SQL yüzdelikleri](../deploy/diagnostics/job-latency.sql) |
 | [Trafik raporu](performance/check_workload.py) | Yedi günlük kesintisiz örnekler, eksik zaman dilimi, sayaç düşüşü, süreç yenilenmesi ve boş veri denetimleri |
+
+## Yerel motor kaydı
+
+[Denetim](parity/check_local_text.py) genel API isteğini, motorlara giden istekleri ve sonucu [kayıtla](fixtures/local_text.json) karşılaştırır. [Sentetik motorlar](fixtures/engines.py) gerçek model çalıştırmaz. Kayıtta worker’a ait bilgi yoktur. Aynı kayıt, worker olmadan çalışan [doğrudan bağlantıyı](../docs/architecture/local-text-engines.md) da sınar. Bilinçli farklar betikteki durumun `direct` alanında yazılıdır. `--transport` yalnız bir yolu çalıştırır.
+
+Bilinçli bir davranış değişikliğinden sonra kaydı yenileyin ve farkı inceleyin. Görünür metin, kullanım ve bağlantının kapanması betikte ayrıca beklenir, bu yüzden yenileme bu hataları gizlemez.
+
+```bash
+tools/.venv/bin/python -m tests.parity.check_local_text --record
+```
 
 ## Kuyruk karşılaştırması
 

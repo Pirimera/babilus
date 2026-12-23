@@ -5,7 +5,7 @@ use reqwest::{Certificate, Client, Response, header, redirect};
 use serde_json::Value;
 use std::{env, net::Ipv4Addr, time::Duration};
 
-pub(super) const RESPONSE_LIMIT: usize = 4 * 1024 * 1024;
+pub(crate) const RESPONSE_LIMIT: usize = 4 * 1024 * 1024;
 const INVALID: StartupError = StartupError("private model registration");
 
 pub(crate) struct Remote {

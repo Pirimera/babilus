@@ -1,6 +1,6 @@
 # 0002 · Keep inference and training in Python
 
-**Status**. Current.
+**Status**. Current. [0003](0003-local-text-in-rust.md) will move the text adapter in `llm-service` to Rust.
 
 ## Context
 

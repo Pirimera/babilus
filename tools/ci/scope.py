@@ -57,6 +57,8 @@ def plan(paths: list[str] | None, mode: str) -> dict[str, object]:
         if path.startswith("workers/"):
             worker = path.split("/")[1]
             roles.update({worker} if worker in workers else workers)
+            # The gateway suite records the engine requests of this worker.
+            gateway |= worker == "llm"
         elif path.startswith("apps/training/"):
             roles.add("training")
             gateway = True  # feedback export integration

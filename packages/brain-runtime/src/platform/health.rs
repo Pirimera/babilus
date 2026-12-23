@@ -86,10 +86,15 @@ async fn workers(app: &Gateway) -> Value {
     let checks = crate::runtime::WORKERS
         .iter()
         .map(|&(service, _, _)| async move {
-            let address = app.workers.url(service).expect("validated worker");
+            // Direct text does not use the worker, so report the engine instead.
+            let (target, path) = app
+                .direct_text
+                .filter(|_| service == "llm-service")
+                .map_or((service, "/health"), |mode| mode.health());
+            let address = app.workers.url(target).expect("validated worker");
             let response = app
                 .http
-                .get(format!("{address}/health"))
+                .get(format!("{address}{path}"))
                 .timeout(Duration::from_secs(3))
                 .send()
                 .await;

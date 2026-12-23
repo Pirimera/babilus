@@ -1,0 +1,6041 @@
+{
+ "auto/list-error/chat": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/models"
+   ],
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "Merhaba world مرحبا",
+      "role": "assistant"
+     }
+    }
+   ],
+   "cloud_tokens": 0,
+   "model": "qwen3-30b-a3b",
+   "object": "chat.completion",
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "auto/list-error/stream": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/models"
+   ],
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "finish_reason": "stop",
+   "model": "qwen3-30b-a3b",
+   "status": 200,
+   "text": "Merhaba world مرحبا",
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "auto/list-malformed/chat": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/models"
+   ],
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "Merhaba world مرحبا",
+      "role": "assistant"
+     }
+    }
+   ],
+   "cloud_tokens": 0,
+   "model": "qwen3-30b-a3b",
+   "object": "chat.completion",
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "auto/list-malformed/stream": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/models"
+   ],
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "finish_reason": "stop",
+   "model": "qwen3-30b-a3b",
+   "status": 200,
+   "text": "Merhaba world مرحبا",
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "auto/list-silent/chat": {
+  "charged": 1,
+  "released": true,
+  "requests": [
+   [
+    "vllm",
+    "/v1/models"
+   ],
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "Merhaba world مرحبا",
+      "role": "assistant"
+     }
+    }
+   ],
+   "cloud_tokens": 0,
+   "model": "qwen3-30b-a3b",
+   "object": "chat.completion",
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "auto/listed-down/chat": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/models"
+   ],
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "auto/listed-down/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/models"
+   ],
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "auto/listed/chat": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/models"
+   ],
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "Merhaba world مرحبا",
+      "role": "assistant"
+     }
+    }
+   ],
+   "cloud_tokens": 0,
+   "model": "qwen3-30b-a3b",
+   "object": "chat.completion",
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "auto/listed/stream": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/models"
+   ],
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "finish_reason": "stop",
+   "model": "qwen3-30b-a3b",
+   "status": 200,
+   "text": "Merhaba world مرحبا",
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "auto/other-listed/chat": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/models"
+   ],
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "Merhaba world مرحبا",
+      "role": "assistant"
+     }
+    }
+   ],
+   "cloud_tokens": 0,
+   "model": "qwen3-30b-a3b",
+   "object": "chat.completion",
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "auto/other-listed/stream": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/models"
+   ],
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "finish_reason": "stop",
+   "model": "qwen3-30b-a3b",
+   "status": 200,
+   "text": "Merhaba world مرحبا",
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "auto/pinned-down/chat": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "example/pinned",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "auto/pinned-down/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "example/pinned",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "auto/pinned/chat": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "example/pinned",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "Merhaba world مرحبا",
+      "role": "assistant"
+     }
+    }
+   ],
+   "cloud_tokens": 0,
+   "model": "vllm:example/pinned",
+   "object": "chat.completion",
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "auto/pinned/stream": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "example/pinned",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "finish_reason": "stop",
+   "model": "vllm:example/pinned",
+   "status": 200,
+   "text": "Merhaba world مرحبا",
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "ollama/answer/chat": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "Merhaba world مرحبا",
+      "role": "assistant"
+     }
+    }
+   ],
+   "cloud_tokens": 0,
+   "model": "qwen3-30b-a3b",
+   "object": "chat.completion",
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "ollama/answer/stream": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "finish_reason": "stop",
+   "model": "qwen3-30b-a3b",
+   "status": 200,
+   "text": "Merhaba world مرحبا",
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "ollama/bad-finish/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "ollama/cut/chat": {
+  "charged": 0,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "ollama/cut/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "error": {
+    "code": "INFERENCE_FAILED",
+    "message": "Chat stream interrupted"
+   },
+   "model": "qwen3-30b-a3b",
+   "status": 200,
+   "text": "shown"
+  }
+ },
+ "ollama/deadline-after-text/stream": {
+  "charged": 0,
+  "released": true,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "error": {
+    "code": "INFERENCE_FAILED",
+    "message": "Chat stream interrupted"
+   },
+   "model": "qwen3-30b-a3b",
+   "status": 200,
+   "text": "shown"
+  }
+ },
+ "ollama/deadline/chat": {
+  "charged": 0,
+  "released": true,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "ollama/deadline/stream": {
+  "charged": 0,
+  "released": true,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "ollama/down/chat": {
+  "charged": 0,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "ollama/down/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "ollama/empty/chat": {
+  "charged": 0,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "ollama/empty/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "ollama/enrich/job": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "format": "json",
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 1500
+     },
+     "prompt": "Yaz (tr).\n\nText:\nSelam",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "content_hash": null,
+   "model": "qwen3-30b-a3b",
+   "output": "{\"primary_topic\": \"Gündem\", \"urgency_score\": 1, \"sentiment\": \"mixed\", \"risk_flags\": [], \"entities\": [], \"locations\": [], \"summary\": \"Haber\"}",
+   "routing": {
+    "attempts": [
+     {
+      "model": "qwen3-30b-a3b",
+      "slot": "primary",
+      "status": "ok",
+      "tier": "local"
+     }
+    ],
+    "model": "qwen3-30b-a3b",
+    "resolved_slot": "primary",
+    "source": "local"
+   },
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "input_tokens": 11,
+    "meter": "provider",
+    "output_tokens": 5,
+    "total_tokens": 16
+   }
+  }
+ },
+ "ollama/error-after-text/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "error": {
+    "code": "INFERENCE_FAILED",
+    "message": "Chat stream interrupted"
+   },
+   "model": "qwen3-30b-a3b",
+   "status": 200,
+   "text": "shown"
+  }
+ },
+ "ollama/error/chat": {
+  "charged": 0,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "ollama/error/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "ollama/fallback-cut/chat": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "unavailable",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": false,
+     "think": false
+    }
+   ],
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "turkish-gemma-9b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "Merhaba world مرحبا",
+      "role": "assistant"
+     }
+    }
+   ],
+   "cloud_tokens": 0,
+   "model": "turkish-gemma-9b-t1",
+   "object": "chat.completion",
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "ollama/fallback-cut/stream": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "unavailable",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ],
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "turkish-gemma-9b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "finish_reason": "stop",
+   "model": "turkish-gemma-9b-t1",
+   "status": 200,
+   "text": "Merhaba world مرحبا",
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "ollama/fallback-cut/text": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "unavailable",
+     "options": {
+      "num_predict": 1024
+     },
+     "prompt": "Yaz (tr).\n\nText:\nSelam",
+     "stream": false,
+     "think": false
+    }
+   ],
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "turkish-gemma-9b",
+     "options": {
+      "num_predict": 1024
+     },
+     "prompt": "Yaz (tr).\n\nText:\nSelam",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "output": "Merhaba world مرحبا",
+   "routing": {
+    "attempts": [
+     {
+      "model": "unavailable",
+      "slot": "primary",
+      "status": "failed",
+      "tier": "local"
+     },
+     {
+      "model": "turkish-gemma-9b-t1",
+      "slot": "fallback",
+      "status": "ok",
+      "tier": "local"
+     }
+    ],
+    "model": "turkish-gemma-9b-t1",
+    "resolved_slot": "fallback",
+    "source": "local"
+   },
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "cache_creation_input_tokens": null,
+    "cache_read_input_tokens": null,
+    "input_tokens": 11,
+    "meter": "provider",
+    "output_tokens": 5,
+    "total_tokens": 16
+   }
+  }
+ },
+ "ollama/fallback-missing/chat": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "unavailable",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": false,
+     "think": false
+    }
+   ],
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "turkish-gemma-9b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "Merhaba world مرحبا",
+      "role": "assistant"
+     }
+    }
+   ],
+   "cloud_tokens": 0,
+   "model": "turkish-gemma-9b-t1",
+   "object": "chat.completion",
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "ollama/fallback-missing/stream": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "unavailable",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ],
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "turkish-gemma-9b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "finish_reason": "stop",
+   "model": "turkish-gemma-9b-t1",
+   "status": 200,
+   "text": "Merhaba world مرحبا",
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "ollama/fallback-missing/text": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "unavailable",
+     "options": {
+      "num_predict": 1024
+     },
+     "prompt": "Yaz (tr).\n\nText:\nSelam",
+     "stream": false,
+     "think": false
+    }
+   ],
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "turkish-gemma-9b",
+     "options": {
+      "num_predict": 1024
+     },
+     "prompt": "Yaz (tr).\n\nText:\nSelam",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "output": "Merhaba world مرحبا",
+   "routing": {
+    "attempts": [
+     {
+      "model": "unavailable",
+      "slot": "primary",
+      "status": "failed",
+      "tier": "local"
+     },
+     {
+      "model": "turkish-gemma-9b-t1",
+      "slot": "fallback",
+      "status": "ok",
+      "tier": "local"
+     }
+    ],
+    "model": "turkish-gemma-9b-t1",
+    "resolved_slot": "fallback",
+    "source": "local"
+   },
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "cache_creation_input_tokens": null,
+    "cache_read_input_tokens": null,
+    "input_tokens": 11,
+    "meter": "provider",
+    "output_tokens": 5,
+    "total_tokens": 16
+   }
+  }
+ },
+ "ollama/fallback-reasoning-only/chat": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "unavailable",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": false,
+     "think": false
+    }
+   ],
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "turkish-gemma-9b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "Merhaba world مرحبا",
+      "role": "assistant"
+     }
+    }
+   ],
+   "cloud_tokens": 0,
+   "model": "turkish-gemma-9b-t1",
+   "object": "chat.completion",
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "ollama/fallback-reasoning-only/stream": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "unavailable",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ],
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "turkish-gemma-9b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "finish_reason": "stop",
+   "model": "turkish-gemma-9b-t1",
+   "status": 200,
+   "text": "Merhaba world مرحبا",
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "ollama/fallback-reasoning-only/text": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "unavailable",
+     "options": {
+      "num_predict": 1024
+     },
+     "prompt": "Yaz (tr).\n\nText:\nSelam",
+     "stream": false,
+     "think": false
+    }
+   ],
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "turkish-gemma-9b",
+     "options": {
+      "num_predict": 1024
+     },
+     "prompt": "Yaz (tr).\n\nText:\nSelam",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "output": "Merhaba world مرحبا",
+   "routing": {
+    "attempts": [
+     {
+      "model": "unavailable",
+      "slot": "primary",
+      "status": "failed",
+      "tier": "local"
+     },
+     {
+      "model": "turkish-gemma-9b-t1",
+      "slot": "fallback",
+      "status": "ok",
+      "tier": "local"
+     }
+    ],
+    "model": "turkish-gemma-9b-t1",
+    "resolved_slot": "fallback",
+    "source": "local"
+   },
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "cache_creation_input_tokens": null,
+    "cache_read_input_tokens": null,
+    "input_tokens": 11,
+    "meter": "provider",
+    "output_tokens": 5,
+    "total_tokens": 16
+   }
+  }
+ },
+ "ollama/http-error/chat": {
+  "charged": 0,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "ollama/http-error/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "ollama/invalid-utf8/chat": {
+  "charged": 0,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "ollama/invalid-utf8/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "ollama/json-alias/text": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "format": "json",
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 1024
+     },
+     "prompt": "Yaz (tr).\n\nText:\nSelam",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "output": "{\"a\":\"ş\"}",
+   "routing": {
+    "attempts": [
+     {
+      "model": "qwen3-30b-a3b",
+      "slot": "primary",
+      "status": "ok",
+      "tier": "local"
+     }
+    ],
+    "model": "qwen3-30b-a3b",
+    "resolved_slot": "primary",
+    "source": "local"
+   },
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "cache_creation_input_tokens": null,
+    "cache_read_input_tokens": null,
+    "input_tokens": 11,
+    "meter": "provider",
+    "output_tokens": 5,
+    "total_tokens": 16
+   }
+  }
+ },
+ "ollama/json/text": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "format": "json",
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 300
+     },
+     "prompt": "Yaz (tr).\n\nText:\nSelam",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "output": "{\"a\":\"ş\"}",
+   "routing": {
+    "attempts": [
+     {
+      "model": "qwen3-30b-a3b",
+      "slot": "primary",
+      "status": "ok",
+      "tier": "local"
+     }
+    ],
+    "model": "qwen3-30b-a3b",
+    "resolved_slot": "primary",
+    "source": "local"
+   },
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "cache_creation_input_tokens": null,
+    "cache_read_input_tokens": null,
+    "input_tokens": 11,
+    "meter": "provider",
+    "output_tokens": 5,
+    "total_tokens": 16
+   }
+  }
+ },
+ "ollama/latest-tag/chat": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "turkish-gemma-9b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "tagged",
+      "role": "assistant"
+     }
+    }
+   ],
+   "cloud_tokens": 0,
+   "model": "turkish-gemma-9b-t1",
+   "object": "chat.completion",
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "ollama/latest-tag/stream": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "turkish-gemma-9b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "finish_reason": "stop",
+   "model": "turkish-gemma-9b-t1",
+   "status": 200,
+   "text": "tagged",
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "ollama/leave-after-text/stream": {
+  "charged": 0,
+  "released": true,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ]
+ },
+ "ollama/leave/chat": {
+  "charged": 0,
+  "released": false,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ]
+ },
+ "ollama/leave/stream": {
+  "charged": 0,
+  "released": true,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ]
+ },
+ "ollama/length/chat": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "cut short",
+      "role": "assistant"
+     }
+    }
+   ],
+   "cloud_tokens": 0,
+   "model": "qwen3-30b-a3b",
+   "object": "chat.completion",
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "ollama/length/stream": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "finish_reason": "length",
+   "model": "qwen3-30b-a3b",
+   "status": 200,
+   "text": "cut short",
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "ollama/long/stream": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "finish_reason": "stop",
+   "model": "qwen3-30b-a3b",
+   "status": 200,
+   "text": "5400000 characters, sha256:2df31a06cb3249e66f79d24f1917e771fdfaceb13ee1d0bf8eeada41c61b73c7",
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "ollama/malformed/chat": {
+  "charged": 0,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "ollama/malformed/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "ollama/nested-marker/chat": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "",
+      "role": "assistant"
+     }
+    }
+   ],
+   "cloud_tokens": 0,
+   "model": "qwen3-30b-a3b",
+   "object": "chat.completion",
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "ollama/nested-marker/stream": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "finish_reason": "stop",
+   "model": "qwen3-30b-a3b",
+   "status": 200,
+   "text": "<think>rest",
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "ollama/next-engine/chat": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "example/pinned",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ],
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "Merhaba world مرحبا",
+      "role": "assistant"
+     }
+    }
+   ],
+   "cloud_tokens": 0,
+   "model": "qwen3-30b-a3b",
+   "object": "chat.completion",
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "ollama/next-engine/stream": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "example/pinned",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ],
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "finish_reason": "stop",
+   "model": "qwen3-30b-a3b",
+   "status": 200,
+   "text": "Merhaba world مرحبا",
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "ollama/no-end/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "error": {
+    "code": "INFERENCE_FAILED",
+    "message": "Chat stream interrupted"
+   },
+   "model": "qwen3-30b-a3b",
+   "status": 200,
+   "text": "shown"
+  }
+ },
+ "ollama/no-fallback-after-text/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "unavailable",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "error": {
+    "code": "INFERENCE_FAILED",
+    "message": "Chat stream interrupted"
+   },
+   "model": "unavailable",
+   "status": 200,
+   "text": "shown"
+  }
+ },
+ "ollama/no-usage/chat": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "one two",
+      "role": "assistant"
+     }
+    }
+   ],
+   "cloud_tokens": 0,
+   "model": "qwen3-30b-a3b",
+   "object": "chat.completion",
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "completion_tokens": 2,
+    "prompt_tokens": 8,
+    "total_tokens": 10
+   }
+  }
+ },
+ "ollama/no-usage/stream": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "finish_reason": "stop",
+   "model": "qwen3-30b-a3b",
+   "status": 200,
+   "text": "one two",
+   "usage": {
+    "completion_tokens": 2,
+    "prompt_tokens": 8,
+    "total_tokens": 10
+   }
+  }
+ },
+ "ollama/non-text/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "ollama/options/chat": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 45
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "Merhaba world مرحبا",
+      "role": "assistant"
+     }
+    }
+   ],
+   "cloud_tokens": 0,
+   "model": "qwen3-30b-a3b",
+   "object": "chat.completion",
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "ollama/options/stream": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 45
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "finish_reason": "stop",
+   "model": "qwen3-30b-a3b",
+   "status": 200,
+   "text": "Merhaba world مرحبا",
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "ollama/oversized-line/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "ollama/oversized/chat": {
+  "charged": 0,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "ollama/pinned-down/chat": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "example/pinned",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "ollama/pinned-down/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "example/pinned",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "ollama/pinned/chat": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "example/pinned",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "Merhaba world مرحبا",
+      "role": "assistant"
+     }
+    }
+   ],
+   "cloud_tokens": 0,
+   "model": "vllm:example/pinned",
+   "object": "chat.completion",
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "ollama/pinned/stream": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "example/pinned",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "finish_reason": "stop",
+   "model": "vllm:example/pinned",
+   "status": 200,
+   "text": "Merhaba world مرحبا",
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "ollama/reasoning-only/chat": {
+  "charged": 0,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "ollama/reasoning-only/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "ollama/reasoning-only/text": {
+  "charged": 0,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 1024
+     },
+     "prompt": "Yaz (tr).\n\nText:\nSelam",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "ollama/text/text": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 1024
+     },
+     "prompt": "Yaz (tr).\n\nText:\nSelam",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "output": "Merhaba world مرحبا",
+   "routing": {
+    "attempts": [
+     {
+      "model": "qwen3-30b-a3b",
+      "slot": "primary",
+      "status": "ok",
+      "tier": "local"
+     }
+    ],
+    "model": "qwen3-30b-a3b",
+    "resolved_slot": "primary",
+    "source": "local"
+   },
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "cache_creation_input_tokens": null,
+    "cache_read_input_tokens": null,
+    "input_tokens": 11,
+    "meter": "provider",
+    "output_tokens": 5,
+    "total_tokens": 16
+   }
+  }
+ },
+ "ollama/wrong-model/chat": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "other",
+      "role": "assistant"
+     }
+    }
+   ],
+   "cloud_tokens": 0,
+   "model": "qwen3-30b-a3b",
+   "object": "chat.completion",
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "ollama/wrong-model/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "unset/pinned-down/chat": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "example/pinned",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "unset/pinned-down/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "example/pinned",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "unset/pinned/chat": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "example/pinned",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "Merhaba world مرحبا",
+      "role": "assistant"
+     }
+    }
+   ],
+   "cloud_tokens": 0,
+   "model": "vllm:example/pinned",
+   "object": "chat.completion",
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "unset/pinned/stream": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "example/pinned",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "finish_reason": "stop",
+   "model": "vllm:example/pinned",
+   "status": 200,
+   "text": "Merhaba world مرحبا",
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "unset/registered/chat": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "Merhaba world مرحبا",
+      "role": "assistant"
+     }
+    }
+   ],
+   "cloud_tokens": 0,
+   "model": "qwen3-30b-a3b",
+   "object": "chat.completion",
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "unset/registered/stream": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 4096
+     },
+     "prompt": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+     "stream": true,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "finish_reason": "stop",
+   "model": "qwen3-30b-a3b",
+   "status": 200,
+   "text": "Merhaba world مرحبا",
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "vllm/answer/chat": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "Merhaba world مرحبا",
+      "role": "assistant"
+     }
+    }
+   ],
+   "cloud_tokens": 0,
+   "model": "qwen3-30b-a3b",
+   "object": "chat.completion",
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "vllm/answer/stream": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "finish_reason": "stop",
+   "model": "qwen3-30b-a3b",
+   "status": 200,
+   "text": "Merhaba world مرحبا",
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "vllm/bad-finish/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "vllm/cut/chat": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "vllm/cut/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "error": {
+    "code": "INFERENCE_FAILED",
+    "message": "Chat stream interrupted"
+   },
+   "model": "qwen3-30b-a3b",
+   "status": 200,
+   "text": "shown"
+  }
+ },
+ "vllm/deadline-after-text/stream": {
+  "charged": 0,
+  "released": true,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "error": {
+    "code": "INFERENCE_FAILED",
+    "message": "Chat stream interrupted"
+   },
+   "model": "qwen3-30b-a3b",
+   "status": 200,
+   "text": "shown"
+  }
+ },
+ "vllm/deadline/chat": {
+  "charged": 0,
+  "released": true,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "vllm/deadline/stream": {
+  "charged": 0,
+  "released": true,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "vllm/down/chat": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "vllm/down/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "vllm/empty/chat": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "vllm/empty/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "vllm/enrich/job": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 1500,
+     "messages": [
+      {
+       "content": "Yaz (tr).",
+       "role": "system"
+      },
+      {
+       "content": "Text:\nSelam",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "response_format": {
+      "type": "json_object"
+     },
+     "stream": false,
+     "temperature": 0.2
+    }
+   ]
+  ],
+  "result": {
+   "content_hash": null,
+   "model": "qwen3-30b-a3b",
+   "output": "{\"primary_topic\": \"Gündem\", \"urgency_score\": 1, \"sentiment\": \"mixed\", \"risk_flags\": [], \"entities\": [], \"locations\": [], \"summary\": \"Haber\"}",
+   "routing": {
+    "attempts": [
+     {
+      "model": "qwen3-30b-a3b",
+      "slot": "primary",
+      "status": "ok",
+      "tier": "local"
+     }
+    ],
+    "model": "qwen3-30b-a3b",
+    "resolved_slot": "primary",
+    "source": "local"
+   },
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "input_tokens": 11,
+    "meter": "provider",
+    "output_tokens": 5,
+    "total_tokens": 16
+   }
+  }
+ },
+ "vllm/error-after-text/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "error": {
+    "code": "INFERENCE_FAILED",
+    "message": "Chat stream interrupted"
+   },
+   "model": "qwen3-30b-a3b",
+   "status": 200,
+   "text": "shown"
+  }
+ },
+ "vllm/error/chat": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "vllm/error/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "vllm/fallback-cut/chat": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "unavailable",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ],
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "turkish-gemma-9b-t1",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "Merhaba world مرحبا",
+      "role": "assistant"
+     }
+    }
+   ],
+   "cloud_tokens": 0,
+   "model": "turkish-gemma-9b-t1",
+   "object": "chat.completion",
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "vllm/fallback-cut/stream": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "unavailable",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ],
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "turkish-gemma-9b-t1",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "finish_reason": "stop",
+   "model": "turkish-gemma-9b-t1",
+   "status": 200,
+   "text": "Merhaba world مرحبا",
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "vllm/fallback-cut/text": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 1024,
+     "messages": [
+      {
+       "content": "Yaz (tr).",
+       "role": "system"
+      },
+      {
+       "content": "Text:\nSelam",
+       "role": "user"
+      }
+     ],
+     "model": "unavailable",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ],
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 1024,
+     "messages": [
+      {
+       "content": "Yaz (tr).",
+       "role": "system"
+      },
+      {
+       "content": "Text:\nSelam",
+       "role": "user"
+      }
+     ],
+     "model": "turkish-gemma-9b-t1",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "output": "Merhaba world مرحبا",
+   "routing": {
+    "attempts": [
+     {
+      "model": "unavailable",
+      "slot": "primary",
+      "status": "failed",
+      "tier": "local"
+     },
+     {
+      "model": "turkish-gemma-9b-t1",
+      "slot": "fallback",
+      "status": "ok",
+      "tier": "local"
+     }
+    ],
+    "model": "turkish-gemma-9b-t1",
+    "resolved_slot": "fallback",
+    "source": "local"
+   },
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "cache_creation_input_tokens": null,
+    "cache_read_input_tokens": null,
+    "input_tokens": 11,
+    "meter": "provider",
+    "output_tokens": 5,
+    "total_tokens": 16
+   }
+  }
+ },
+ "vllm/fallback-missing/chat": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "unavailable",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ],
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "turkish-gemma-9b-t1",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "Merhaba world مرحبا",
+      "role": "assistant"
+     }
+    }
+   ],
+   "cloud_tokens": 0,
+   "model": "turkish-gemma-9b-t1",
+   "object": "chat.completion",
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "vllm/fallback-missing/stream": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "unavailable",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ],
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "turkish-gemma-9b-t1",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "finish_reason": "stop",
+   "model": "turkish-gemma-9b-t1",
+   "status": 200,
+   "text": "Merhaba world مرحبا",
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "vllm/fallback-missing/text": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 1024,
+     "messages": [
+      {
+       "content": "Yaz (tr).",
+       "role": "system"
+      },
+      {
+       "content": "Text:\nSelam",
+       "role": "user"
+      }
+     ],
+     "model": "unavailable",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ],
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 1024,
+     "messages": [
+      {
+       "content": "Yaz (tr).",
+       "role": "system"
+      },
+      {
+       "content": "Text:\nSelam",
+       "role": "user"
+      }
+     ],
+     "model": "turkish-gemma-9b-t1",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "output": "Merhaba world مرحبا",
+   "routing": {
+    "attempts": [
+     {
+      "model": "unavailable",
+      "slot": "primary",
+      "status": "failed",
+      "tier": "local"
+     },
+     {
+      "model": "turkish-gemma-9b-t1",
+      "slot": "fallback",
+      "status": "ok",
+      "tier": "local"
+     }
+    ],
+    "model": "turkish-gemma-9b-t1",
+    "resolved_slot": "fallback",
+    "source": "local"
+   },
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "cache_creation_input_tokens": null,
+    "cache_read_input_tokens": null,
+    "input_tokens": 11,
+    "meter": "provider",
+    "output_tokens": 5,
+    "total_tokens": 16
+   }
+  }
+ },
+ "vllm/fallback-reasoning-only/chat": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "unavailable",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ],
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "turkish-gemma-9b-t1",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "Merhaba world مرحبا",
+      "role": "assistant"
+     }
+    }
+   ],
+   "cloud_tokens": 0,
+   "model": "turkish-gemma-9b-t1",
+   "object": "chat.completion",
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "vllm/fallback-reasoning-only/stream": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "unavailable",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ],
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "turkish-gemma-9b-t1",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "finish_reason": "stop",
+   "model": "turkish-gemma-9b-t1",
+   "status": 200,
+   "text": "Merhaba world مرحبا",
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "vllm/fallback-reasoning-only/text": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 1024,
+     "messages": [
+      {
+       "content": "Yaz (tr).",
+       "role": "system"
+      },
+      {
+       "content": "Text:\nSelam",
+       "role": "user"
+      }
+     ],
+     "model": "unavailable",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ],
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 1024,
+     "messages": [
+      {
+       "content": "Yaz (tr).",
+       "role": "system"
+      },
+      {
+       "content": "Text:\nSelam",
+       "role": "user"
+      }
+     ],
+     "model": "turkish-gemma-9b-t1",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "output": "Merhaba world مرحبا",
+   "routing": {
+    "attempts": [
+     {
+      "model": "unavailable",
+      "slot": "primary",
+      "status": "failed",
+      "tier": "local"
+     },
+     {
+      "model": "turkish-gemma-9b-t1",
+      "slot": "fallback",
+      "status": "ok",
+      "tier": "local"
+     }
+    ],
+    "model": "turkish-gemma-9b-t1",
+    "resolved_slot": "fallback",
+    "source": "local"
+   },
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "cache_creation_input_tokens": null,
+    "cache_read_input_tokens": null,
+    "input_tokens": 11,
+    "meter": "provider",
+    "output_tokens": 5,
+    "total_tokens": 16
+   }
+  }
+ },
+ "vllm/http-error/chat": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "vllm/http-error/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "vllm/invalid-utf8/chat": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "vllm/invalid-utf8/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "vllm/json-alias/text": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 1024,
+     "messages": [
+      {
+       "content": "Yaz (tr).",
+       "role": "system"
+      },
+      {
+       "content": "Text:\nSelam",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "response_format": {
+      "type": "json_object"
+     },
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "output": "{\"a\":\"ş\"}",
+   "routing": {
+    "attempts": [
+     {
+      "model": "qwen3-30b-a3b",
+      "slot": "primary",
+      "status": "ok",
+      "tier": "local"
+     }
+    ],
+    "model": "qwen3-30b-a3b",
+    "resolved_slot": "primary",
+    "source": "local"
+   },
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "cache_creation_input_tokens": null,
+    "cache_read_input_tokens": null,
+    "input_tokens": 11,
+    "meter": "provider",
+    "output_tokens": 5,
+    "total_tokens": 16
+   }
+  }
+ },
+ "vllm/json/text": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 300,
+     "messages": [
+      {
+       "content": "Yaz (tr).",
+       "role": "system"
+      },
+      {
+       "content": "Text:\nSelam",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "response_format": {
+      "type": "json_object"
+     },
+     "stream": false,
+     "temperature": 0.2
+    }
+   ]
+  ],
+  "result": {
+   "output": "{\"a\":\"ş\"}",
+   "routing": {
+    "attempts": [
+     {
+      "model": "qwen3-30b-a3b",
+      "slot": "primary",
+      "status": "ok",
+      "tier": "local"
+     }
+    ],
+    "model": "qwen3-30b-a3b",
+    "resolved_slot": "primary",
+    "source": "local"
+   },
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "cache_creation_input_tokens": null,
+    "cache_read_input_tokens": null,
+    "input_tokens": 11,
+    "meter": "provider",
+    "output_tokens": 5,
+    "total_tokens": 16
+   }
+  }
+ },
+ "vllm/leave-after-text/stream": {
+  "charged": 0,
+  "released": true,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ]
+ },
+ "vllm/leave/chat": {
+  "charged": 0,
+  "released": false,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ]
+ },
+ "vllm/leave/stream": {
+  "charged": 0,
+  "released": true,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ]
+ },
+ "vllm/length/chat": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "cut short",
+      "role": "assistant"
+     }
+    }
+   ],
+   "cloud_tokens": 0,
+   "model": "qwen3-30b-a3b",
+   "object": "chat.completion",
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "vllm/length/stream": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "finish_reason": "length",
+   "model": "qwen3-30b-a3b",
+   "status": 200,
+   "text": "cut short",
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "vllm/long/stream": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "finish_reason": "stop",
+   "model": "qwen3-30b-a3b",
+   "status": 200,
+   "text": "5400000 characters, sha256:2df31a06cb3249e66f79d24f1917e771fdfaceb13ee1d0bf8eeada41c61b73c7",
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "vllm/malformed/chat": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "vllm/malformed/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "vllm/nested-marker/chat": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "",
+      "role": "assistant"
+     }
+    }
+   ],
+   "cloud_tokens": 0,
+   "model": "qwen3-30b-a3b",
+   "object": "chat.completion",
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "vllm/nested-marker/stream": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "finish_reason": "stop",
+   "model": "qwen3-30b-a3b",
+   "status": 200,
+   "text": "<think>rest",
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "vllm/no-end/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "error": {
+    "code": "INFERENCE_FAILED",
+    "message": "Chat stream interrupted"
+   },
+   "model": "qwen3-30b-a3b",
+   "status": 200,
+   "text": "shown"
+  }
+ },
+ "vllm/no-fallback-after-text/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "unavailable",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "error": {
+    "code": "INFERENCE_FAILED",
+    "message": "Chat stream interrupted"
+   },
+   "model": "unavailable",
+   "status": 200,
+   "text": "shown"
+  }
+ },
+ "vllm/no-finish/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "vllm/no-usage/chat": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "one two",
+      "role": "assistant"
+     }
+    }
+   ],
+   "cloud_tokens": 0,
+   "model": "qwen3-30b-a3b",
+   "object": "chat.completion",
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "completion_tokens": 2,
+    "prompt_tokens": 8,
+    "total_tokens": 10
+   }
+  }
+ },
+ "vllm/no-usage/stream": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "finish_reason": "stop",
+   "model": "qwen3-30b-a3b",
+   "status": 200,
+   "text": "one two",
+   "usage": {
+    "completion_tokens": 2,
+    "prompt_tokens": 8,
+    "total_tokens": 10
+   }
+  }
+ },
+ "vllm/non-text/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "vllm/options/chat": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 45,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": false,
+     "temperature": 0.25
+    }
+   ]
+  ],
+  "result": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "Merhaba world مرحبا",
+      "role": "assistant"
+     }
+    }
+   ],
+   "cloud_tokens": 0,
+   "model": "qwen3-30b-a3b",
+   "object": "chat.completion",
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "vllm/options/stream": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 45,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.25
+    }
+   ]
+  ],
+  "result": {
+   "finish_reason": "stop",
+   "model": "qwen3-30b-a3b",
+   "status": 200,
+   "text": "Merhaba world مرحبا",
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "vllm/oversized-line/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "vllm/oversized/chat": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "vllm/pinned-down/chat": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "example/pinned",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "vllm/pinned-down/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "example/pinned",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "vllm/pinned/chat": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "example/pinned",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "Merhaba world مرحبا",
+      "role": "assistant"
+     }
+    }
+   ],
+   "cloud_tokens": 0,
+   "model": "vllm:example/pinned",
+   "object": "chat.completion",
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "vllm/pinned/stream": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "example/pinned",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "finish_reason": "stop",
+   "model": "vllm:example/pinned",
+   "status": 200,
+   "text": "Merhaba world مرحبا",
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "vllm/reasoning-only/chat": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "vllm/reasoning-only/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "vllm/reasoning-only/text": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 1024,
+     "messages": [
+      {
+       "content": "Yaz (tr).",
+       "role": "system"
+      },
+      {
+       "content": "Text:\nSelam",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ },
+ "vllm/text/text": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 1024,
+     "messages": [
+      {
+       "content": "Yaz (tr).",
+       "role": "system"
+      },
+      {
+       "content": "Text:\nSelam",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "output": "Merhaba world مرحبا",
+   "routing": {
+    "attempts": [
+     {
+      "model": "qwen3-30b-a3b",
+      "slot": "primary",
+      "status": "ok",
+      "tier": "local"
+     }
+    ],
+    "model": "qwen3-30b-a3b",
+    "resolved_slot": "primary",
+    "source": "local"
+   },
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "cache_creation_input_tokens": null,
+    "cache_read_input_tokens": null,
+    "input_tokens": 11,
+    "meter": "provider",
+    "output_tokens": 5,
+    "total_tokens": 16
+   }
+  }
+ },
+ "vllm/wrong-model/chat": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "choices": [
+    {
+     "finish_reason": "stop",
+     "index": 0,
+     "message": {
+      "content": "other",
+      "role": "assistant"
+     }
+    }
+   ],
+   "cloud_tokens": 0,
+   "model": "qwen3-30b-a3b",
+   "object": "chat.completion",
+   "source": "local",
+   "status": 200,
+   "usage": {
+    "completion_tokens": 5,
+    "prompt_tokens": 11,
+    "total_tokens": 16
+   }
+  }
+ },
+ "vllm/wrong-model/stream": {
+  "charged": 0,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 4096,
+     "messages": [
+      {
+       "content": "SYSTEM:\n Kısa yanıt ver. \n\nUSER:\nSelam\n\n/no_think\n\nASSISTANT:",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "stream": true,
+     "stream_options": {
+      "include_usage": true
+     },
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "detail": {
+    "error": {
+     "attempts": [
+      {
+       "slot": "primary",
+       "status": "failed",
+       "tier": "local"
+      }
+     ],
+     "code": "INFERENCE_FAILED",
+     "message": "No primary or fallback backend available"
+    }
+   },
+   "status": 502
+  }
+ }
+}

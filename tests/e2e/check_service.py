@@ -91,6 +91,17 @@ async def endpoint(name, hits, reader, writer):
         elif name == "ollama" and path == "/api/embeddings":
             assert json.loads(body)["prompt"] == "embed"
             data = {"embedding": [1.0] + [0.0] * 767}
+        elif name == "ollama" and path == "/api/version":
+            data = {"version": "synthetic"}
+        elif name == "ollama" and path == "/api/generate":
+            assert json.loads(body) == {
+                "model": "qwen3:30b-a3b",
+                "prompt": "Reply with OK only.",
+                "stream": False,
+                "think": False,
+                "options": {"num_predict": 16},
+            }
+            data = {"model": "qwen3:30b-a3b", "response": "OK", "done": True}
         elif name == "llm" and path == "/infer" and "task" not in json.loads(body):
             assert json.loads(body) == {
                 "input": "Reply with OK only.",
@@ -270,6 +281,46 @@ async def check_circuit(env, normal, hits):
             await ask(client)
             assert 120 < await redis.ttl(opened) <= 180
             await ask(client, skipped=True)
+
+
+async def check_direct(env, hits):
+    """Settings, health and the deployment probe without llm-service."""
+    direct = env | {
+        "LOCAL_TEXT_TRANSPORT": "direct",
+        "VLLM_LLM_URL": "http://vllm-llm:8000/v1",
+    }
+    for exe in (EXE, CONSUMER):
+        await reject(exe, env, "LOCAL_TEXT_TRANSPORT", LOCAL_TEXT_TRANSPORT="Direct")
+        for key, value in (
+            ("LLM_ENGINE", "llama"),
+            ("LLM_ENGINE", ""),
+            ("VLLM_LLM_URL", "http://other:8000/v1"),
+        ):
+            await reject(exe, direct, key, **{key: value})
+        async with process(exe, direct, "--check") as child:
+            assert await asyncio.wait_for(child.communicate(), 6) == (b"", b"")
+            assert child.returncode == 0
+    worker_calls = hits["llm", "/health"], hits["llm", "/infer"]
+    async with running(EXE, direct) as gateway:
+        response = await gateway.get(
+            DETAIL,
+            headers={
+                "Authorization": "Bearer " + env["PLATFORM_ADMIN_KEY"],
+                "Tailscale-User-Login": "test",
+            },
+        )
+        assert response.json()["workers"]["llm"] == "ok"
+        assert hits["ollama", "/api/version"] == 1
+    # The default release requires Ollama. This vLLM address does not resolve.
+    for engine, code in (("ollama", 0), ("vllm", 1)):
+        async with process(EXE, direct | {"LLM_ENGINE": engine}, "--probe") as child:
+            out, err = await asyncio.wait_for(child.communicate(), 20)
+            assert child.returncode == code and not out, engine
+            assert not err or b"local inference" in err
+        async with Redis.from_url(env["REDIS_URL"]) as redis:
+            assert not await redis.exists("gpu_mutex:device:0")
+    assert hits["ollama", "/api/generate"] == 1
+    assert worker_calls == (hits["llm", "/health"], hits["llm", "/infer"])
 
 
 async def check_host_gpu(gateway, admin, env, host):
@@ -539,6 +590,7 @@ async def main():
             )
             await check_provider_catalog(root, env)
             await exercise(db, env, keys["normal"], receiver, cb, hits)
+            await check_direct(env, hits)
             await check_circuit(env, keys["normal"], hits)
             await db.execute(
                 "UPDATE schema_migrations SET checksum='drift' WHERE version=7"

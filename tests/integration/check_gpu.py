@@ -1,4 +1,7 @@
-"""Verify GPU admission against private PostgreSQL and Redis, with no physical GPU."""
+"""Verify GPU admission against private PostgreSQL and Redis, with no physical GPU.
+
+Both local text transports must hold the device until the engine is released.
+"""
 
 from __future__ import annotations
 
@@ -28,7 +31,9 @@ HOLDER = """
 
 
 class Worker:
-    def __init__(self):
+    def __init__(self, direct):
+        self.direct = direct
+        self.started = asyncio.Event()
         self.released = asyncio.Event()
         self.calls = 0
 
@@ -37,10 +42,26 @@ class Worker:
             path = (await reader.readline()).split()[1]
             fields = BytesHeaderParser().parsebytes(await reader.readuntil(b"\r\n\r\n"))
             raw = await reader.readexactly(int(fields.get("Content-Length", "0")))
-            if path != b"/health":
+            assert path != b"/infer" or b'"tts"' in raw or not self.direct
+            if path not in (b"/health", b"/api/version"):
                 self.calls += 1
             writer.write(b"HTTP/1.1 200 OK\r\nConnection: close\r\n")
-            if path == b"/infer/stream":
+            generate = json.loads(raw) if path == b"/api/generate" else None
+            if generate and not generate["stream"] and "hold" in generate["prompt"]:
+                self.released.clear()
+                self.started.set()
+                await asyncio.wait_for(reader.read(1), 35)
+                self.released.set()
+            elif generate:
+                self.released.clear()
+                writer.write(b"Content-Type: application/x-ndjson\r\n\r\n")
+                done = not generate["stream"]
+                writer.write(encode({"response": "Merhaba!", "done": done}) + b"\n")
+                await writer.drain()
+                if not done:
+                    await asyncio.wait_for(reader.read(1), 35)
+                    self.released.set()
+            elif path == b"/infer/stream":
                 self.released.clear()
                 writer.write(b"Content-Type: application/x-ndjson\r\n\r\n")
                 writer.write(encode({"content": "Merhaba!"}) + b"\n")
@@ -188,6 +209,29 @@ async def verify(service, worker, keys):
             body = await asyncio.wait_for(response.aread(), 4)
             assert b"INFERENCE_FAILED" in body and b"[DONE]" not in body
         await released(1)
+        if worker.direct:
+            # Buffered requests hold the device as well, and no worker remains to
+            # continue generation after the caller leaves or the lease is lost.
+            for cause in ("disconnect", "fence"):
+                worker.started.clear()
+                call = asyncio.create_task(
+                    client.post(PATH, json=request("hold", False))
+                )
+                await asyncio.wait_for(worker.started.wait(), 5)
+                pid = await db.fetchval(HOLDER, 1)
+                assert pid
+                if cause == "disconnect":
+                    call.cancel()
+                    await asyncio.gather(call, return_exceptions=True)
+                else:
+                    assert await db.fetchval("SELECT pg_terminate_backend($1)", pid)
+                await asyncio.wait_for(
+                    worker.released.wait(), 1 + 3 * (cause == "fence")
+                )
+                await released(1)
+                if cause == "fence":
+                    assert (await call).status_code == 502
+            calls = worker.calls
         audio = await client.post(AUDIO, json=BODY)
         assert audio.status_code == 200 and worker.calls == calls + 1
         await released(1)
@@ -207,20 +251,27 @@ async def verify(service, worker, keys):
                 f'brain_gpu_mutex_wait_ms_count{{component="gateway",group="{group}",status="acquired"}}'
                 in metrics.text
             )
-        for event in ("lost", "fence_lost"):
+        for event, count in (("lost", 1), ("fence_lost", 1 + worker.direct)):
             assert (
-                f'brain_gpu_lease_events_total{{component="gateway",event="{event}"}} 1'
+                f'brain_gpu_lease_events_total{{component="gateway",event="{event}"}} {count}'
                 in metrics.text
             )
 
 
 async def main():
-    worker = Worker()
-    server = await asyncio.start_server(worker.handle, "127.0.0.1", 0)
-    port = server.sockets[0].getsockname()[1]
-    async with server, gateways(port, timeout_ms=30_000) as (roles, keys, _):
-        await verify(roles["fresh"], worker, keys)
-    print("Rust GPU admission, fencing, renewal, cancellation and redaction passed")
+    for transport in ("worker", "direct"):
+        worker = Worker(transport == "direct")
+        server = await asyncio.start_server(worker.handle, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        settings = {"LOCAL_TEXT_TRANSPORT": transport}
+        async with (
+            server,
+            gateways(port, timeout_ms=30_000, settings=settings) as (roles, keys, _),
+        ):
+            await verify(roles["fresh"], worker, keys)
+        print(
+            f"Rust GPU admission, fencing, renewal, cancellation and redaction passed ({transport})"
+        )
 
 
 if __name__ == "__main__":

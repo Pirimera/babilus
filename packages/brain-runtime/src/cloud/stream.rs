@@ -298,10 +298,16 @@ impl Decoder {
     }
 }
 
+/// A server that must answer with one model, within a total reply size.
+pub(crate) struct Expected {
+    pub model: String,
+    pub limit: usize,
+}
+
 pub(crate) fn events<S, E>(
     provider: String,
     chunks: S,
-    expected_model: Option<String>,
+    expected: Option<Expected>,
 ) -> impl Stream<Item = Result<Event, ()>>
 where
     S: Stream<Item = Result<Bytes, E>>,
@@ -310,15 +316,16 @@ where
         let mut chunks = Box::pin(chunks);
         let mut sse = Sse::default();
         let mut decoder = Decoder::default();
-        let mut remaining = super::remote::RESPONSE_LIMIT;
+        let model = expected.as_ref().map(|e| e.model.as_str());
+        let mut remaining = expected.as_ref().map(|e| e.limit);
         'read: while let Some(chunk) = chunks.next().await {
             let chunk = chunk.map_err(|_| ())?;
-            if expected_model.is_some() {
-                remaining = remaining.checked_sub(chunk.len()).ok_or(())?;
+            if let Some(left) = &mut remaining {
+                *left = left.checked_sub(chunk.len()).ok_or(())?;
             }
             for byte in chunk {
                 if let Some(data) = sse.push(byte)? {
-                    if let Some(delta) = decoder.decode(&provider, &data, expected_model.as_deref())? {
+                    if let Some(delta) = decoder.decode(&provider, &data, model)? {
                         yield delta;
                     }
                     if decoder.marker {

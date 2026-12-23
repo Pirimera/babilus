@@ -12,6 +12,7 @@ mod feedback;
 mod gpu;
 mod hub;
 mod jobs;
+mod local;
 mod logs;
 mod model_catalog;
 mod operations;
@@ -93,6 +94,8 @@ struct Gateway {
     require_identity: bool,
     http: reqwest::Client,
     workers: runtime::Workers,
+    /// Set when local text bypasses llm-service.
+    direct_text: Option<local::Mode>,
 }
 
 fn digest(value: &str) -> [u8; 32] {

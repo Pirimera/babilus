@@ -1,5 +1,6 @@
 //! Service mode is explicit. Harness addresses, roots and test-only switches
 //! cannot participate in service startup. Only static error labels leave here.
+use crate::local::{self, Mode};
 use crate::{Gateway, LEDGER, StartupError, Stores, config, digest, gpu, logs, routing_catalog};
 use brain_jobs::{Keyring, outbound::Policy};
 use std::{collections::BTreeMap, env, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
@@ -98,6 +99,27 @@ impl Workers {
     }
     pub fn url(&self, service: &str) -> Option<&str> {
         self.0.get(service).map(String::as_str)
+    }
+}
+
+// Both roles read the same values. A mismatch would send jobs to another engine.
+fn direct_text() -> Result<Option<Mode>, StartupError> {
+    Mode::parse(
+        &value("LOCAL_TEXT_TRANSPORT", "worker")?,
+        &env::var("LLM_ENGINE").unwrap_or_else(|_| "ollama".into()),
+    )
+}
+
+/// The worker's former vLLM address must not silently point to another server.
+fn check_vllm(raw: Option<&str>, server: &str) -> Result<(), StartupError> {
+    let Some(raw) = raw.filter(|s| !s.is_empty()) else {
+        return Ok(());
+    };
+    let base = raw.trim_end_matches('/').strip_suffix("/v1").unwrap_or(raw);
+    if origin(base).as_deref() == Some(server) {
+        Ok(())
+    } else {
+        Err(StartupError("VLLM_LLM_URL"))
     }
 }
 
@@ -267,6 +289,13 @@ async fn service(consumer: bool) -> Result<Gateway, StartupError> {
         .map_err(|_| StartupError("provider catalog"))?;
     cloud.preflight(&providers["providers"])?;
     let workers = Workers::service()?;
+    let direct_text = direct_text()?;
+    if direct_text.is_some() {
+        let server = workers
+            .url("vllm-llm")
+            .ok_or(StartupError("VLLM_SERVER_URL"))?;
+        check_vllm(env::var("VLLM_LLM_URL").ok().as_deref(), server)?;
+    }
     let bind = Some(bind(consumer)?);
     let require_identity = flag("OPS_REQUIRE_TAILSCALE")?;
     let outbound = Policy::service(&env::var("SSRF_ALLOWED_HOSTS").unwrap_or_default())
@@ -288,6 +317,7 @@ async fn service(consumer: bool) -> Result<Gateway, StartupError> {
         config: Arc::new(cfg),
         http: http()?,
         workers,
+        direct_text,
         metrics: Arc::default(),
         consumer_metrics: consumer.then(Arc::default),
         outbound: Arc::new(outbound),
@@ -301,7 +331,19 @@ async fn service(consumer: bool) -> Result<Gateway, StartupError> {
 // Explicit deployment probe, independent of liveness/readiness and tenant traffic.
 // Use the configured inference service and the same GPU guard as ordinary requests.
 pub(crate) async fn probe(app: &Gateway) -> Result<(), StartupError> {
-    let payload = serde_json::json!({"input":"Reply with OK only.","options":{"max_tokens":16}});
+    const PROMPT: &str = "Reply with OK only.";
+    let options = serde_json::json!({"max_tokens":16});
+    if let Some(mode) = app.direct_text {
+        return tokio::time::timeout(
+            Duration::from_secs(210),
+            probe_direct(app, mode, PROMPT, &options),
+        )
+        .await
+        .ok()
+        .flatten()
+        .ok_or(StartupError("local inference"));
+    }
+    let payload = serde_json::json!({"input":PROMPT,"options":options});
     let result = tokio::time::timeout(
         Duration::from_secs(210),
         crate::worker::infer(app, "llm-service", &payload, Duration::from_secs(210)),
@@ -322,6 +364,44 @@ pub(crate) async fn probe(app: &Gateway) -> Result<(), StartupError> {
     } else {
         Err(StartupError("local inference"))
     }
+}
+
+// Without a worker default the device profile names the model, as in routing.
+async fn probe_direct(
+    app: &Gateway,
+    mode: Mode,
+    prompt: &str,
+    options: &serde_json::Value,
+) -> Option<()> {
+    let (devices, defaults, models) = tokio::try_join!(
+        app.config.shared_yaml("device-profiles.yaml"),
+        app.config.shared_yaml("models/defaults.yaml"),
+        app.config.shared_yaml("models/registry.yaml"),
+    )
+    .ok()?;
+    let model = [
+        &devices["profiles"][&app.config.device_profile]["models"]["llm"],
+        &defaults["models"]["llm"]["production"],
+    ]
+    .into_iter()
+    .filter_map(|v| v.as_str().map(str::trim))
+    .find(|s| !s.is_empty())?;
+    let input = local::Input {
+        model,
+        ollama_model: crate::text::ollama_model(&models["registry"], model),
+        prompt,
+        messages: None,
+        options,
+    };
+    let budget = Duration::from_secs(210);
+    let deadline = tokio::time::Instant::now() + budget;
+    let mut permit = gpu::acquire(app, "llm-service", budget).await.ok()?;
+    let reply = permit
+        .run(local::complete(app, mode, &input, deadline))
+        .await
+        .ok()?
+        .ok()?;
+    (reply.engine == local::Engine::Ollama && !reply.output.trim().is_empty()).then_some(())
 }
 
 pub(crate) async fn load(consumer: bool) -> Result<Gateway, StartupError> {
@@ -404,6 +484,7 @@ async fn isolated(consumer: bool) -> Result<Gateway, ()> {
         require_identity: env::var("OPS_REQUIRE_TAILSCALE").as_deref() == Ok("true"),
         http: http().map_err(|_| ())?,
         workers: Workers::isolated(port),
+        direct_text: direct_text().map_err(|_| ())?,
     })
 }
 
@@ -431,6 +512,25 @@ mod tests {
             Some("https://llm-service:8010")
         );
         assert!(Workers::isolated(53000).url("attacker").is_none());
+    }
+    #[test]
+    fn direct_text_accepts_only_the_managed_vllm_server() {
+        let server = "http://vllm-llm:8000";
+        for raw in [
+            None,
+            Some(""),
+            Some("http://vllm-llm:8000/v1"),
+            Some("http://vllm-llm:8000/v1/"),
+        ] {
+            assert!(check_vllm(raw, server).is_ok(), "{raw:?}");
+        }
+        for raw in [
+            "http://other:8000/v1",
+            "http://vllm-llm:9000/v1",
+            "http://vllm-llm:8000/v2",
+        ] {
+            assert_eq!(check_vllm(Some(raw), server).unwrap_err().0, "VLLM_LLM_URL");
+        }
     }
     #[test]
     fn require_explicit_database_and_credentials_for_tcp() {

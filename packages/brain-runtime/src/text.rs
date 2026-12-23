@@ -163,7 +163,7 @@ fn usage(raw: &Value) -> Value {
     })
 }
 
-fn visible(raw: &str) -> String {
+pub(crate) fn visible(raw: &str) -> String {
     let mut filter = Filter::default();
     filter.feed(raw) + &filter.finish()
 }
@@ -247,6 +247,21 @@ async fn infer(
         .await
         .ok()?;
         return Some((response.output, usage(&response.usage)));
+    }
+    if let Some(mode) = app.direct_text {
+        let input = crate::local::Input {
+            model: &target.model,
+            ollama_model: target.ollama_model.as_deref(),
+            prompt: plan.payload["prompt"].as_str()?,
+            messages: Some(&plan.payload["messages"]),
+            options: &plan.payload["options"],
+        };
+        let reply = permit
+            .run(crate::local::complete(app, mode, &input, plan.deadline))
+            .await
+            .ok()?
+            .ok()?;
+        return Some((reply.output, usage(&reply.usage)));
     }
     let service = "llm-service";
     let worker = app.workers.url(service)?;

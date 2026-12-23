@@ -57,6 +57,7 @@ class ScopeTests(unittest.TestCase):
         push = plan(files, "push")
         self.assertEqual(names(push["tests"]), {"ocr"})
         self.assertFalse(push["gateway"])
+        self.assertTrue(plan(["workers/llm/src/engine.py"], "push")["gateway"])
         self.assertFalse(push["builds"])
         pr = plan(files + ["apps/ops-console/Dockerfile"], "pr")
         self.assertEqual(names(pr["tests"]), {"ocr"})

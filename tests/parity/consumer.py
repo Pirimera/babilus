@@ -60,9 +60,11 @@ async def consume(
     device_profile="dev-local",
     remote=None,
     stderr=None,
+    settings=None,
 ):
     assert min(worker_port, receiver_port) >= 32768
     root, env = prepare(service, keys, worker_port)
+    env.update(settings or {})
     if remote:
         apply_remote(env, remote)
     env.update(

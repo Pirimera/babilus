@@ -387,8 +387,20 @@ struct Cache<'a> {
     model_version: &'a Value,
     provider_version: &'a Value,
     prompt_version: &'a Value,
-    worker: &'a str,
+    /// Where local text runs. A changed engine or address may serve other weights.
+    local: Value,
     cloud: &'a crate::cloud::Cloud,
+}
+
+fn local_endpoint(app: &Gateway) -> Option<Value> {
+    Some(match app.direct_text {
+        None => json!([app.workers.url("llm-service")?, "llm"]),
+        Some(mode) => json!([
+            mode.name(),
+            app.workers.url("ollama")?,
+            app.workers.url("vllm-llm")?
+        ]),
+    })
 }
 
 impl Cache<'_> {
@@ -424,7 +436,7 @@ impl Cache<'_> {
                 if provider["worker_service"] != "llm-service" {
                     return None;
                 }
-                ("n/a", json!([self.worker, "llm"]))
+                ("n/a", self.local.clone())
             } else {
                 (
                     self.cloud.status(&t.provider),
@@ -504,7 +516,7 @@ impl Plan {
             model_version: &manifest["version"],
             provider_version: &route.providers["version"],
             prompt_version: &catalog["default"]["version"],
-            worker: app.workers.url("llm-service").ok_or_else(Error::backend)?,
+            local: local_endpoint(app).ok_or_else(Error::backend)?,
         }
         .key(tenant, &key, &payload, &route);
         Ok(Self {
@@ -771,7 +783,7 @@ mod tests {
             model_version: &Value::Null,
             provider_version: &Value::Null,
             prompt_version: &Value::Null,
-            worker: "http://worker.invalid",
+            local: json!(["http://worker.invalid", "llm"]),
             cloud,
         }
     }
@@ -834,7 +846,7 @@ mod tests {
                 ..cache_fixture(&cloud)
             },
             Cache {
-                worker: "http://replica.invalid",
+                local: json!(["http://replica.invalid", "llm"]),
                 ..cache_fixture(&cloud)
             },
         ] {

@@ -3,7 +3,7 @@ use super::{
     admission::{Plan, Stores},
     cloud::{self, stream::Event},
     filter::Filter,
-    now,
+    local, now,
     text::Target,
 };
 use async_stream::{stream, try_stream};
@@ -270,13 +270,34 @@ async fn external(
     let events = cloud::stream::events(
         route.provider.clone(),
         response.bytes_stream(),
-        (route.provider == "remote").then(|| route.model.clone()),
+        (route.provider == "remote").then(|| cloud::stream::Expected {
+            model: route.model.clone(),
+            limit: cloud::remote::RESPONSE_LIMIT,
+        }),
     );
     let mut rest = parts(events, route.model.clone(), prompt_words);
     let Some(Ok(Part::First { text: first, model })) = rest.next().await else {
         return Err(());
     };
     let rest = monitored_parts(&app.gpu_leases, rest, deadline, std::future::pending());
+    Ok((model, Answer::Stream { first, rest }))
+}
+
+async fn streamed(
+    app: &Gateway,
+    events: impl Stream<Item = Result<Event, ()>> + Send + 'static,
+    route: &Target,
+    prompt_words: usize,
+    deadline: Instant,
+    permit: &mut crate::gpu::Permit,
+) -> Attempt {
+    // Poll once in the request task to capture its provider timing context
+    // and keep fallback available until the first visible text.
+    let mut rest = parts(events, route.model.clone(), prompt_words);
+    let Some(Ok(Part::First { text: first, model })) = permit.run(rest.next()).await? else {
+        return Err(());
+    };
+    let rest = monitored_parts(&app.gpu_leases, rest, deadline, permit.transfer().revoked());
     Ok((model, Answer::Stream { first, rest }))
 }
 
@@ -295,6 +316,29 @@ async fn attempt(
     let mut options = json!({"max_tokens":chat.max_tokens.unwrap_or(4096)});
     if let Some(value) = chat.temperature {
         options["temperature"] = json!(value);
+    }
+    let prompt_words = prompt.split_whitespace().count();
+    if let Some(mode) = app.direct_text {
+        let input = local::Input {
+            model: &route.model,
+            ollama_model: route.ollama_model.as_deref(),
+            prompt,
+            messages: None,
+            options: &options,
+        };
+        if chat.stream {
+            let events = permit
+                .run(local::events(app, mode, &input, deadline))
+                .await??;
+            return streamed(app, events, route, prompt_words, deadline, permit).await;
+        }
+        let reply = permit
+            .run(local::complete(app, mode, &input, deadline))
+            .await??;
+        return Ok((
+            route.model.clone(),
+            json_answer(&reply.output, &reply.usage, prompt_words, 0),
+        ));
     }
     let service = "llm-service";
     let worker = app.workers.url(service).ok_or(())?;
@@ -321,20 +365,9 @@ async fn attempt(
     if !response.status().is_success() {
         return Err(());
     }
-    let prompt_words = prompt.split_whitespace().count();
     if chat.stream {
-        // Poll once in the request task to capture its provider timing context
-        // and keep fallback available until the first visible text.
-        let mut rest = parts(
-            local_events(response, route.model.clone()),
-            route.model.clone(),
-            prompt_words,
-        );
-        let Some(Ok(Part::First { text: first, model })) = permit.run(rest.next()).await? else {
-            return Err(());
-        };
-        let rest = monitored_parts(&app.gpu_leases, rest, deadline, permit.transfer().revoked());
-        return Ok((model, Answer::Stream { first, rest }));
+        let events = local_events(response, route.model.clone());
+        return streamed(app, events, route, prompt_words, deadline, permit).await;
     }
     let mut data = Vec::<u8>::new();
     while let Some(chunk) = permit.run(response.chunk()).await?.map_err(|_| ())? {

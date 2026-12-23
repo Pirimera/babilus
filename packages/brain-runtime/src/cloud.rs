@@ -2,7 +2,7 @@
 //! The operator catalog cannot redirect a credential to a different authority.
 pub(crate) mod listing;
 pub(crate) mod notices;
-mod remote;
+pub(crate) mod remote;
 pub(crate) mod series;
 pub(crate) mod stream;
 pub(crate) mod trial;

@@ -141,8 +141,9 @@ async def start_gateway(
     device_profile,
     remote,
     hardware,
+    settings,
 ):
-    env = environment(root)
+    env = environment(root) | (settings or {})
     if remote:
         apply_remote(env, remote)
 
@@ -207,6 +208,7 @@ async def gateways(
     capability_models=None,
     include_upgraded=True,
     hardware=None,
+    settings=None,
 ):
     if not 32768 <= worker_port <= 65535 or not 1 <= rate_limit <= 1_000_000:
         raise ValueError("Invalid test worker or rate limit")
@@ -258,6 +260,7 @@ async def gateways(
                     device_profile,
                     remote,
                     hardware,
+                    settings,
                 )
                 db = await asyncpg.connect(
                     host=str(root / role), user="pilot", database="pilot"

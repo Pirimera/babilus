@@ -4647,7 +4647,7 @@ components:
           type: object
         workers:
           type: object
-          description: Empty on vps-cpu. No local worker probes are issued on this profile.
+          description: Empty on vps-cpu. No local worker probes are issued on this profile. The llm entry reports Ollama or vLLM when the control plane calls the text engine directly.
           additionalProperties:
             type: string
         job_consumer:
