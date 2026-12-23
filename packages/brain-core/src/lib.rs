@@ -1,4 +1,6 @@
 //! Pure helpers shared by the gateway and consumer.
+pub mod identity;
+
 use serde_json::Value;
 
 // Match json.dumps(sort_keys=True, ensure_ascii=False, separators=(",", ":")).

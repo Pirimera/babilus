@@ -1,6 +1,6 @@
 # Third-party Cargo dependencies
 
-This source distribution references 279 external package versions.
+This source distribution references 285 external package versions.
 The table includes build and target-specific dependencies across the entire
 [lockfile](Cargo.lock), which records the archive checksums. It reports the
 license expressions declared by upstream authors. No external crate archives
@@ -16,6 +16,7 @@ licenses and notices that apply to each artifact before distributing binaries.
 | [android_system_properties](https://crates.io/crates/android_system_properties/0.1.7) | 0.1.7 | `MIT OR Apache-2.0` |
 | [arc-swap](https://crates.io/crates/arc-swap/1.9.5) | 1.9.5 | `MIT OR Apache-2.0` |
 | [arcstr](https://crates.io/crates/arcstr/1.2.0) | 1.2.0 | `Apache-2.0 OR MIT OR Zlib` |
+| [argon2](https://crates.io/crates/argon2/0.6.0) | 0.6.0 | `MIT OR Apache-2.0` |
 | [arrayvec](https://crates.io/crates/arrayvec/0.7.9) | 0.7.9 | `MIT OR Apache-2.0` |
 | [async-lock](https://crates.io/crates/async-lock/3.5.0) | 3.5.0 | `Apache-2.0 OR MIT` |
 | [async-stream-impl](https://crates.io/crates/async-stream-impl/0.3.6) | 0.3.6 | `MIT` |
@@ -30,8 +31,10 @@ licenses and notices that apply to each artifact before distributing binaries.
 | [backon](https://crates.io/crates/backon/1.7.1) | 1.7.1 | `Apache-2.0` |
 | [base64](https://crates.io/crates/base64/0.22.1) | 0.22.1 | `MIT OR Apache-2.0` |
 | [base64](https://crates.io/crates/base64/0.23.1) | 0.23.1 | `MIT OR Apache-2.0` |
+| [base64ct](https://crates.io/crates/base64ct/1.8.3) | 1.8.3 | `Apache-2.0 OR MIT` |
 | [bitflags](https://crates.io/crates/bitflags/2.13.2) | 2.13.2 | `MIT OR Apache-2.0` |
 | [bitreader](https://crates.io/crates/bitreader/0.3.11) | 0.3.11 | `MIT OR Apache-2.0` |
+| [blake2](https://crates.io/crates/blake2/0.11.0) | 0.11.0 | `MIT OR Apache-2.0` |
 | [block-buffer](https://crates.io/crates/block-buffer/0.12.2) | 0.12.2 | `MIT OR Apache-2.0` |
 | [bumpalo](https://crates.io/crates/bumpalo/3.20.4) | 3.20.4 | `MIT OR Apache-2.0` |
 | [bytemuck](https://crates.io/crates/bytemuck/1.25.2) | 1.25.2 | `Zlib OR Apache-2.0 OR MIT` |
@@ -145,7 +148,9 @@ licenses and notices that apply to each artifact before distributing binaries.
 | [parking](https://crates.io/crates/parking/2.2.1) | 2.2.1 | `Apache-2.0 OR MIT` |
 | [parking_lot](https://crates.io/crates/parking_lot/0.12.5) | 0.12.5 | `MIT OR Apache-2.0` |
 | [parking_lot_core](https://crates.io/crates/parking_lot_core/0.9.12) | 0.9.12 | `MIT OR Apache-2.0` |
+| [password-hash](https://crates.io/crates/password-hash/0.6.1) | 0.6.1 | `MIT OR Apache-2.0` |
 | [percent-encoding](https://crates.io/crates/percent-encoding/2.3.2) | 2.3.2 | `MIT OR Apache-2.0` |
+| [phc](https://crates.io/crates/phc/0.6.1) | 0.6.1 | `Apache-2.0 OR MIT` |
 | [phf](https://crates.io/crates/phf/0.13.1) | 0.13.1 | `MIT` |
 | [phf_shared](https://crates.io/crates/phf_shared/0.13.1) | 0.13.1 | `MIT` |
 | [pin-project-lite](https://crates.io/crates/pin-project-lite/0.2.19) | 0.2.19 | `Apache-2.0 OR MIT` |
@@ -191,6 +196,7 @@ licenses and notices that apply to each artifact before distributing binaries.
 | [serde_json](https://crates.io/crates/serde_json/1.0.157) | 1.0.157 | `MIT OR Apache-2.0` |
 | [serde_path_to_error](https://crates.io/crates/serde_path_to_error/0.1.20) | 0.1.20 | `MIT OR Apache-2.0` |
 | [serde_urlencoded](https://crates.io/crates/serde_urlencoded/0.7.1) | 0.7.1 | `MIT/Apache-2.0` |
+| [sha1](https://crates.io/crates/sha1/0.11.0) | 0.11.0 | `MIT OR Apache-2.0` |
 | [sha2](https://crates.io/crates/sha2/0.11.3) | 0.11.3 | `MIT OR Apache-2.0` |
 | [shlex](https://crates.io/crates/shlex/2.0.1) | 2.0.1 | `MIT OR Apache-2.0` |
 | [signal-hook-registry](https://crates.io/crates/signal-hook-registry/1.4.9) | 1.4.9 | `MIT OR Apache-2.0` |
