@@ -23,6 +23,10 @@
     "console_port": {
       "description": "A private console is optional on CPU. The legacy GB10 stack requires it.",
       "oneOf": [{"type": "null"}, {"$ref": "#/$defs/port"}]
+    },
+    "web_console_port": {
+      "description": "Start the console with personal accounts on this loopback port. It needs CONSOLE_ORIGIN and .console-keys.env.",
+      "$ref": "#/$defs/port"
     }
   },
   "$defs": {"port": {"type": "integer", "minimum": 1, "maximum": 65535}},
@@ -33,10 +37,13 @@
   }, {
     "if": {"properties": {"profile": {"const": "nvidia-single"}, "device_profile": {"const": "dgx-spark-gb10"}, "offline": {"const": false}}},
     "else": {"properties": {"vision_engine": {"const": "ollama"}, "speech": {"const": false}}}
+  }, {
+    "if": {"properties": {"offline": {"const": true}}},
+    "then": {"properties": {"web_console_port": false}}
   }],
   "if": {"required": ["purpose"]},
   "then": {
-    "properties": {"platform": {"const": "linux/amd64"}, "offline": {"const": false}, "gateway_port": false, "console_port": false},
+    "properties": {"platform": {"const": "linux/amd64"}, "offline": {"const": false}, "gateway_port": false, "console_port": false, "web_console_port": false},
     "oneOf": [
       {"properties": {
         "profile": {"const": "nvidia-single"},

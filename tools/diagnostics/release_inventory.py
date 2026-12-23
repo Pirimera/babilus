@@ -24,6 +24,7 @@ REVISION = r"[a-f0-9]{40}"
 OPTIONAL = {
     "image-gen": "image-gen-service",
     "tts": "tts-service",
+    "console": "console",
     "training": "fine-tune-runner",
 }
 # Never request the complete container configuration, command, environment or logs.
@@ -210,7 +211,7 @@ def engine(role: str, rust: list[str]) -> str:
         return role
     if role == "vllm-vlm":
         return "vllm"
-    return "nginx" if role == "ops-console" else "python"
+    return "nginx" if role in ("ops-console", "console") else "python"
 
 
 def observed_role(

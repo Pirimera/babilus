@@ -4,7 +4,7 @@
 
 ## Rol matrisi
 
-[Normal sürüm](../../tools/lib/release.py) `prod`, `inference` ve `gpu` katmanlarını, `core` ve `inference` profillerini seçer. Yerel mimari CI denemesi GPU katmanını atlar. Her iki planda da 12 zorunlu servis bulunur. Başvuru sürümünde 14 imaj rolü vardır. Bunların 11’i zorunlu servislere aittir. Ollama ayrıca [çıkarım katmanında](../../deploy/compose/inference.yaml) sabitlenir.
+[Normal sürüm](../../tools/lib/release.py) `prod`, `inference` ve `gpu` katmanlarını, `core` ve `inference` profillerini seçer. Yerel mimari CI denemesi GPU katmanını atlar. Her iki planda da 12 zorunlu servis bulunur. Başvuru sürümünde 15 imaj rolü vardır. Bunların 11’i zorunlu servislere aittir. Ollama ayrıca [çıkarım katmanında](../../deploy/compose/inference.yaml) sabitlenir.
 
 | Rol | Çalışma ortamı | İmaj ve kanıt |
 |---|---|---|
@@ -15,6 +15,7 @@
 | `llm`, `vlm`, `face`, `ocr`, `transform`, `video` | Python | [Worker kaydı](../../workers/worker-images.yaml) ve rol başına imaj özeti |
 | `ollama` | Yerel model sunucusu | Sunucu imajı, kurulu model ağırlıklarının sürümünü göstermez. |
 | `vllm-vlm` | vLLM | İsteğe bağlı. [Kurulum profilinde](../../deploy/profiles/README.md) `"vision_engine": "vllm"` ile seçilir. İmaj [katmanda](../../deploy/compose/vision-vllm.yaml) sabitlenir. |
+| `console` | Nginx | İsteğe bağlı. Profilde `"web_console_port"` ile seçilir. `CONSOLE_IMAGE`, [konsol imajı](../../apps/console/Dockerfile) |
 | `tts` | Python, işlemcide eSpeak NG | İsteğe bağlı. Profilde `"speech": true` ile seçilir. |
 | `image-gen`, `training` | İsteğe bağlı | Sürümde yer alır. Üretim motoru veya eğitim adımı bulunmadığı için başlatılmaz. |
 

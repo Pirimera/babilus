@@ -132,10 +132,10 @@ Queued and processing jobs retain their encrypted keys. Cancellation and confirm
 
 ### Console accounts
 
-The console listener is optional and uses its own port, 3082 on the Compose network. The platform key keeps working on the gateway port. The [console](../../apps/console/README.md) uses it but is not in a release image yet. The portable package does not support it, because a new release directory would not receive the key file.
+The console listener is optional and uses its own port, 3082 on the Compose network. The platform key keeps working on the gateway port. The [console](../../apps/console/README.md) runs beside the ops console when the deployment profile sets `web_console_port`. The portable package does not support it, because a new release directory would not receive the key file.
 
 1. Run `python3 deploy/install/init-console-keys.py` in the installation directory. It creates `.console-keys.env` with mode `0600` and keeps an existing file. Back it up separately from the database. Without this key nobody can sign in, and every account needs a new setup token.
-2. Set `CONSOLE_ORIGIN` in `.env` to the exact addresses browsers use, separated by commas. Use HTTPS, or HTTP on loopback for an SSH port forward. Run the release check and recreate the gateway.
+2. Set `CONSOLE_ORIGIN` in `.env` to the exact addresses browsers use, separated by commas. Use HTTPS, or HTTP on loopback for an SSH port forward. Add `"web_console_port": 3091` to the [deployment profile](../../deploy/profiles/README.md). Run the release check and start the stack with that profile. The check fails when the origin or key is missing.
 3. Create the first administrator. The token works once and expires after 24 hours. Treat it like a password.
 
    ```bash
@@ -146,7 +146,9 @@ The console listener is optional and uses its own port, 3082 on the Compose netw
 
 The same command replaces the credentials of an existing user, keeps the role and ends open sessions. Use it when the last administrator loses a device. It refuses a disabled user.
 
-A proxy in front of the listener must overwrite `X-Real-IP`. Sign-in limits and audit records use that address. Ten attempts per user and 60 per address are allowed in five minutes. Codes depend on the server clock, so check time synchronization when valid codes fail.
+The console port is bound to loopback. Publish it inside the tailnet with `tailscale serve --bg --https=443 http://127.0.0.1:3091`, after checking `tailscale serve status` for existing entries. Never use Tailscale Funnel. To undo it, run `tailscale serve --https=443 off`. For recovery without Tailscale, forward port 3091 over SSH and list `http://localhost:3091` in `CONSOLE_ORIGIN`.
+
+The console proxy takes the client address from the last `X-Forwarded-For` entry, which Tailscale Serve sets, and overwrites `X-Real-IP`. Sign-in limits and audit records use that address. Someone with a shell on the host can forge it, which weakens the per-address limit but not the per-user limit. Ten attempts per user and 60 per address are allowed in five minutes. Codes depend on the server clock, so check time synchronization when valid codes fail.
 
 To rotate the key, add a new version to `CONSOLE_SECRET_KEYS`, set `CONSOLE_SECRET_ACTIVE_VERSION` and recreate the gateway. Existing users keep the old version until their next reset. Remove a version only when no `console_users.totp_key_version` refers to it.
 

@@ -52,7 +52,7 @@ class ScopeTests(unittest.TestCase):
             self.assertTrue(scope.pop("code"))
             self.assertFalse(any(scope.values()))
 
-    def test_console_changes_only_run_console_checks(self) -> None:
+    def test_console_changes_only_check_and_build_the_console(self) -> None:
         for file in (
             "apps/console/src/App.tsx",
             "packages/publikit/ui/src/index.ts",
@@ -60,6 +60,7 @@ class ScopeTests(unittest.TestCase):
         ):
             scope = plan([file], "pr")
             self.assertTrue(scope.pop("code") and scope.pop("console"))
+            self.assertEqual(names(scope.pop("builds")), {"console"})
             self.assertFalse(any(scope.values()))
         self.assertTrue(plan(None, "push")["console"])
         self.assertFalse(plan(["workers/ocr/src/main.py"], "push")["console"])

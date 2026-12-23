@@ -174,6 +174,22 @@ services:
       - gateway
     networks: [internal]
 
+  console:
+    build:
+      context: ../../
+      dockerfile: apps/console/Dockerfile
+    profiles: [web-console]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "127.0.0.1:${WEB_CONSOLE_PORT:-3091}:3091"
+    depends_on:
+      - gateway
+    networks: [internal]
+
   face-service:
     <<: *worker-security
     build:

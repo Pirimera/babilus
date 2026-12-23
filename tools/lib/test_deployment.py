@@ -267,6 +267,50 @@ class DeploymentTests(unittest.TestCase):
         with self.assertRaisesRegex(dp.ReleaseError, "Portable"):
             dp.resolve(self.root, profile, pins)
 
+    def test_web_console_is_optional_and_receives_no_secrets(self) -> None:
+        keys = "CONSOLE_ORIGIN=https://console.example.test\n"
+        secret = self.root / ".console-keys.env"
+        pins = manifest()
+        for name in ("nvidia-single", *dp.CPU):
+            self.assertNotIn("console", self.target(name).roles)
+            profile = self.target(name, web_console_port=13091)
+            plan = dp.resolve(self.root, profile, pins)
+            self.assertEqual(plan.layers[-1], "web-console")
+            self.assertEqual(plan.images["console"], pins["CONSOLE_IMAGE"])
+            self.assertIn(
+                "CONSOLE_SECRET_KEYS", plan.summary("a" * 40)["required_keys"]
+            )
+            # Without its origin and key the gateway keeps the listener closed.
+            secret.unlink(missing_ok=True)
+            with self.assertRaisesRegex(dp.ReleaseError, "CONSOLE_ORIGIN"):
+                self.render(profile, pins)
+            secret.write_text(keys + 'CONSOLE_SECRET_KEYS={"v1":"synthetic"}\n')
+            doc = self.render(profile, pins)
+            console = doc["services"]["console"]
+            self.assertFalse(console.get("environment"))
+            self.assertFalse(console.get("volumes"))
+            self.assertTrue(console["read_only"])
+            self.assertEqual(console["ports"][0]["host_ip"], "127.0.0.1")
+            self.assertEqual(console["ports"][0]["published"], "13091")
+            console["environment"] = {"CONSOLE_SECRET_KEYS": "synthetic"}
+            with self.assertRaisesRegex(dp.ReleaseError, "exposed"):
+                release.verify_config(
+                    json.dumps(doc), pins, native=False, plan=plan, root=self.root
+                )
+        for changes in (
+            {"web_console_port": 3080},
+            {"web_console_port": "3091"},
+            {"web_console_port": 0},
+            {"console_port": 3091, "web_console_port": 3091},
+            {"offline": True, "web_console_port": 3091},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(dp.ReleaseError):
+                self.target(**changes)
+        profile = self.target(web_console_port=3091)
+        (self.root / "portable.json").touch()
+        with self.assertRaisesRegex(dp.ReleaseError, "Portable"):
+            dp.resolve(self.root, profile, pins)
+
     def test_rejects_unknown_ambiguous_or_unimplemented_profiles(self) -> None:
         for changes in (
             {"profile": "demo"},

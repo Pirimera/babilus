@@ -62,7 +62,7 @@ babilus/
 │   ├── gateway/              # Rust gateway binary, health probe and shared image build
 │   ├── job-consumer/         # Rust queue consumer binary
 │   ├── ops-console/          # Private administration UI
-│   ├── console/              # Its React successor, in development
+│   ├── console/              # Its React successor with personal accounts
 │   └── training/             # Feedback and dataset pipeline
 ├── packages/                 # Rust core, jobs, shared runtime, Python utilities and Publikit
 ├── workers/                  # Independently packaged inference services
