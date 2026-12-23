@@ -132,7 +132,7 @@ Queued and processing jobs retain their encrypted keys. Cancellation and confirm
 
 ### Console accounts
 
-The console listener is optional and uses its own port, 3082 on the Compose network. The platform key keeps working on the gateway port. No console application uses the listener yet. The portable package does not support it, because a new release directory would not receive the key file.
+The console listener is optional and uses its own port, 3082 on the Compose network. The platform key keeps working on the gateway port. The [console](../../apps/console/README.md) uses it but is not in a release image yet. The portable package does not support it, because a new release directory would not receive the key file.
 
 1. Run `python3 deploy/install/init-console-keys.py` in the installation directory. It creates `.console-keys.env` with mode `0600` and keeps an existing file. Back it up separately from the database. Without this key nobody can sign in, and every account needs a new setup token.
 2. Set `CONSOLE_ORIGIN` in `.env` to the exact addresses browsers use, separated by commas. Use HTTPS, or HTTP on loopback for an SSH port forward. Run the release check and recreate the gateway.
@@ -141,6 +141,8 @@ The console listener is optional and uses its own port, 3082 on the Compose netw
    ```bash
    ./tools/release/production-stack-up.sh compose exec gateway brain-gateway console-setup USERNAME
    ```
+
+4. Open the console, choose **Set up an account with a token** and paste the token. A link ending in `#setup=TOKEN` opens the same page. Add the account to an authenticator app, choose a password, then sign in with the next code.
 
 The same command replaces the credentials of an existing user, keeps the role and ends open sessions. Use it when the last administrator loses a device. It refuses a disabled user.
 
