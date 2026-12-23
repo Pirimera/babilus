@@ -4,3 +4,5 @@
 #
 # Example:
 # CVE-2024-12345  # base image glibc; no fix on slim-bookworm yet (reviewed 2026-07-09)
+
+CVE-2026-146838  # Debian 13 libc6 in the Rust images. Needs the CP1255 (yi_US) locale, which Babilus never sets. No Debian 13 fix yet (reviewed 2026-12-23)
