@@ -25,11 +25,37 @@ def _photo(height: int, width: int) -> bytes:
 
 def test_models_run_on_blank_images() -> None:
     assert detect_faces(_photo(64, 64)) == []
-    assert detect_faces(_photo(1, 3000)) == []
+    # The model returned random faces for these sizes on some runs only.
+    for short in (1, 32, 33, 50):
+        for long in (32, 640, 3000):
+            for _ in range(3):
+                assert detect_faces(_photo(short, long)) == []
+                assert detect_faces(_photo(long, short)) == []
     face = np.array([8, 8, 40, 40, 20, 24, 40, 24, 30, 34, 22, 42, 38, 42, 1.0])
     vector = models.embed(np.zeros((64, 64, 3), dtype=np.uint8), face.astype("f4"))
     assert vector.shape == (128,)
     assert np.linalg.norm(vector) == pytest.approx(1)
+
+
+@pytest.mark.parametrize(
+    ("photo", "expected"),
+    [((1, 3000), (1920, 33)), ((640, 32), (33, 640)), ((33, 640), (640, 33))],
+)
+def test_thin_images_are_extended_without_moving_faces(
+    monkeypatch: pytest.MonkeyPatch,
+    photo: tuple[int, int],
+    expected: tuple[int, int],
+) -> None:
+    detector = Mock()
+    detector.detect.return_value = 1, np.full((1, 15), 4, dtype=np.float32)
+    monkeypatch.setattr(models, "_detector", lambda: detector)
+    image = np.full((*photo, 3), 9, dtype=np.uint8)
+    face = models.detect(image)[0]
+    detector.setInputSize.assert_called_once_with(expected)
+    sent = detector.detect.call_args.args[0]
+    assert sent.shape[1::-1] == expected
+    assert sent[0, 0, 0] == 9
+    assert face[0] == pytest.approx(4 * max(1, max(photo) / 1920))
 
 
 def test_boxes_are_scaled_to_the_photo_and_clipped(
