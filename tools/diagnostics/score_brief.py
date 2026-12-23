@@ -9,7 +9,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator  # type: ignore[import-untyped]
 
-from tools.lib.capability_packs import ROOT, load_pack, strict_json
+from tools.lib.capability_packs import EVIDENCE, ROOT, load_pack, strict_json
 from tools.lib.runtime_packs import PINNED
 
 VERDICTS = (
@@ -29,6 +29,8 @@ def template(
     pack = load_pack(ROOT / "capabilities" / name.replace(".", "/"))
     if PINNED.get((pack.capability_id, pack.version)) != pack.digest:
         raise ValueError("unreviewed revision")
+    if pack.behavior != EVIDENCE:
+        raise ValueError("this review form covers source-cited packs only")
     case = pack.evaluation_case(case_id)
     if not isinstance(output, dict) or not Draft202012Validator(
         pack.schema("output")

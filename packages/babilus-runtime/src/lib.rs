@@ -10,6 +10,7 @@ mod consumer;
 mod dispatch;
 mod embedding;
 mod feedback;
+mod findings;
 mod gpu;
 mod hub;
 mod jobs;

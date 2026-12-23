@@ -101,7 +101,7 @@ impl Submission {
         }
         secret(&self.callback_secret)?;
         if kind == "capability.run" {
-            crate::capabilities::quote_job(&self.payload(), policy, &self.callback_url, "")?;
+            crate::capabilities::Job::authorize(&self.payload(), policy, &self.callback_url)?;
         } else if kind == "content.enrich" {
             if ["cache", "no_cache"]
                 .iter()

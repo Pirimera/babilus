@@ -9,7 +9,7 @@ from copy import deepcopy
 from typing import Any
 
 from tools.diagnostics.score_brief import score, template
-from tools.lib.capability_packs import ROOT, load_pack
+from tools.lib.capability_packs import EVIDENCE, ROOT, load_pack
 from tools.lib.runtime_packs import PINNED
 
 
@@ -38,6 +38,8 @@ def replay(
     pack = load_pack(ROOT / "capabilities" / name.replace(".", "/"))
     if pack.digest != PINNED[name, pack.version]:
         raise ValueError("unreviewed revision")
+    if pack.behavior != EVIDENCE:
+        raise ValueError("blind review covers source-cited packs only")
     case = pack.evaluation_case(case_id)
     body = {
         "version": pack.version,

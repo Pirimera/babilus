@@ -6,6 +6,7 @@ from uuid import UUID
 from tests.contract.client import ContractClient
 from tests.parity.environment import gateways
 from tools.lib.capability_packs import load_catalog, repository_packs
+from tools.lib.runtime_packs import PINNED
 
 CATALOG = "/v1/capabilities"
 VERSION = CATALOG + "/evidence.quote/versions/1.0.0"
@@ -141,11 +142,12 @@ async def exercise(service, keys):
         assert [(item["capability_id"], item["version"]) for item in visible] == [
             ("legal.clauses", "0.1.0"),
             ("publishing.brief", "0.1.0"),
+            ("publishing.proofread", "0.1.0"),
         ]
         for name, version in packs:
             selector = {**CURRENT, "task": f"capability.{name}@{version}"}
             plan = await check(EFFECTIVE, 200, headers=admin, params=selector)
-            if name in {"legal.clauses", "publishing.brief"} and version == "0.1.0":
+            if (name, version) in PINNED:
                 assert plan["capability_decision"]["allowed"]
                 assert not plan["capability_decision"]["external_allowed"]
                 continue

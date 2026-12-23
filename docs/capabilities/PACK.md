@@ -2,13 +2,29 @@
 
 [Katalog](README.md) · [Ürün yol haritası](../roadmap/README.md)
 
-**Deneysel dosya biçimi.** [Altı örnek paket](../../capabilities/README.md) [bildirim şeması](../../contracts/schemas/evidence-pack.v1.json) ile çevrimdışı doğrulanır. [Paketleri çevrimdışı deneyin](../../examples/quickstart/README.md). B06 okuyucusu bir geliştirme aracıdır. Geçitler bu dizini taramaz. Çalışan `legal.clauses` 0.1.0 ve [`publishing.brief` 0.1.0](../development/capability-api.md#kaynaklı-editoryal-özet) için sürüm, içerik özeti ve eşzamanlı çalışma biçimi sabittir. Bu metin [mevcut yapılandırma yükleyicisini](../../config/README.md) veya [API sözleşmesini](../../contracts/openapi.yaml) değiştirmez. Aşağıdaki örneği doğrudan çalışan yapılandırmaya eklemeyin.
+**Deneysel dosya biçimi.** [Örnek paketler](../../capabilities/README.md) [bildirim şeması](../../contracts/schemas/evidence-pack.v1.json) ile çevrimdışı doğrulanır. [Paketleri çevrimdışı deneyin](../../examples/quickstart/README.md). B06 okuyucusu bir geliştirme aracıdır. Geçitler bu dizini taramaz. Çalışan `legal.clauses` 0.1.0, [`publishing.brief` 0.1.0](../development/capability-api.md#kaynaklı-editoryal-özet) ve [`publishing.proofread` 0.1.0](../development/capability-api.md#metin-içi-tutarlılık-denetimi) için sürüm, içerik özeti ve çalışma biçimleri sabittir. Bu metin [mevcut yapılandırma yükleyicisini](../../config/README.md) veya [API sözleşmesini](../../contracts/openapi.yaml) değiştirmez. Aşağıdaki örneği doğrudan çalışan yapılandırmaya eklemeyin.
 
 ### Çalışan sürümü doğrulama
 
-Depo kökünde `tools/.venv/bin/python -m tools.lib.runtime_packs` komutu [sabitlenmiş paketi](../../tools/lib/runtime_packs.py), HTTP sözleşmesini ve [iki geçidin kullandığı dosyayı](../../contracts/schemas/runtime-packs.v1.json) karşılaştırır. İçerik değişikliği yeni sürüm ve inceleme gerektirir. Onaylanan sürüm, SHA-256 özeti ve sözleşme örneklerini güncelledikten sonra komutu `--write` ile çalıştırın ve farkı inceleyin. Her iki geçidi yeniden paketleyin. Kayıt dosyasına beklenen yanıtlar veya değerlendirme dosyaları girmez.
+Depo kökünde `tools/.venv/bin/python -m tools.lib.runtime_packs` komutu [sabitlenmiş paketi](../../tools/lib/runtime_packs.py), HTTP sözleşmesini ve [geçit ve tüketicinin kullandığı dosyayı](../../contracts/schemas/runtime-packs.v1.json) karşılaştırır. İçerik değişikliği yeni sürüm ve inceleme gerektirir. Kayıt dosyasına beklenen yanıtlar veya değerlendirme dosyaları girmez.
 
-Paket şemasında 64 kaynağa kadar izin vardır. [HTTP sınırı](../development/capability-api.md#kaynaklı-editoryal-özet) sekiz kaynaktır. Bildirimdeki kuyruklu kip B13 kapsamındadır. Sürüm iznini geri almak için kurumun tam politikasını eşitleyin.
+### Yeni bir paketi çalıştırılabilir yapma
+
+Paket, çalışma ortamının desteklediği bir sonuç davranışını kullanıyorsa geçit veya tüketici kodu değişmez.
+
+| Davranış | Girdi | Sonuç |
+| --- | --- | --- |
+| `evidence_draft` (varsayılan) | 1–8 sürümlü kaynak | Kaynak gösteren maddeler, `EvidenceDraft` |
+| `document_findings` | Tek belge | Konumlu bulgular, `FindingReport` |
+
+1. `capabilities/alan/görev` altında 11 veri dosyasını hazırlayın. `document_findings` için bildirime `result` bölümünü ekleyin. Denetim adları, bulgu türleri, izinli işlemler ve en az konum sayısı burada tanımlanır. Çıktı şeması aynı değerlerle daraltılır.
+2. İncelenen sürümü ve SHA-256 özetini [`PINNED`](../../tools/lib/runtime_packs.py) tablosuna ekleyin. Kuyruk da incelendiyse sürümü `QUEUED` kümesine yazın. [Kaynak envanterine](../../tools/release/public_inventory.py) aynı özeti ekleyin.
+3. `tools/.venv/bin/python -m tools.lib.runtime_packs --write` komutunu çalıştırın ve kayıt dosyasındaki farkı inceleyin. Her girdi `entry_sha256` ile mühürlenir. Komut dışında değiştirilen veya desteklenmeyen davranış isteyen girdi çalışmaz.
+4. Geçidi ve tüketiciyi birlikte yeniden paketleyin. Operatör, kurum politikasında `capability.<kimlik>@<sürüm>` iznini açar. Kuyruk için alıcı izni de gerekir.
+
+Paketi kopyalamak, sabitlemek veya imaja eklemek hiçbir kuruma izin vermez. Yeni bir sonuç davranışı bu yolla eklenemez. İncelenmiş Rust kodu gerektirir. `terminology` denetim adı, sözlük kaynağı desteklenene kadar bildirimde reddedilir.
+
+Paket şemasında 64 kaynağa kadar izin vardır. [HTTP sınırı](../development/capability-api.md#kaynaklı-editoryal-özet) sekiz kaynaktır. Bildirimdeki `job` kipi tek başına kuyruğu açmaz. Sürüm iznini geri almak için kurumun tam politikasını eşitleyin.
 
 ## 1. Paketin sınırı
 
@@ -75,7 +91,8 @@ Bu talimat, erişim ve çıktı denetimlerinin yerine geçmez. Kurumun izin verm
 | Bildirim | `format_version` tam sayı 1. Paket sürümü üç sayısal bileşen içerir. Deneysel 0.x ve ilk ana sürüm 1.x desteklenir. Örneğin `0.1.0` geçerlidir. Başında gereksiz sıfır olan bileşenler reddedilir. |
 | Yerleşim | Depoda `capabilities/alan/görev` yolu `alan.görev` kimliğine karşılık gelir. [Örnek dizindeki](../../capabilities/publishing/brief/) 11 dosya gereklidir. Her dosya boş olmayan UTF-8 metin olmalıdır. Dosya başına üst sınır 1 MiB. Ek dosya, simgesel bağlantı, yinelenen JSON veya YAML anahtarı ve YAML takma adı reddedilir. |
 | Dil | `tr` ve `en` anahtarları sırasıyla `prompts/tr.md` ve `prompts/en.md` dosyalarına bağlıdır. `pack.prompt("en")` yüklenen metni verir. Tanımsız dilde hata döner. Çeviri kalitesini alan inceleyicisi değerlendirir. |
-| Şema | Girdi ve çıktı birer kapalı JSON nesnesidir. Okuyucu JSON Schema 2020-12 kullanır. `$schema` verilirse yalnızca kökteki standart taslak tanımlayıcısı kabul edilir. Bu adresten indirme yapılmaz. Düzenli ifadeler mevcut boş olmayan metin ve sürümlü kaynak biçimleriyle sınırlıdır. |
+| Şema | Girdi ve çıktı birer kapalı JSON nesnesidir. Okuyucu JSON Schema 2020-12 kullanır. `$schema` verilirse yalnızca kökteki standart taslak tanımlayıcısı kabul edilir. Bu adresten indirme yapılmaz. Düzenli ifadeler mevcut boş olmayan metin, sürümlü kaynak ve belge sürümü biçimleriyle sınırlıdır. |
+| Bulgular | `document_findings` vakalarında `sources` yerine `input` bulunur. Beklenen her konum belgedeki metinle birebir eşleşmelidir. |
 | İçerik | Gösterim örneği ile JSONL vakaları çözümlenmiş şemalardan geçmelidir. Her vaka kimliği ve vaka içindeki kaynak sürümleri tekildir. Çıktı yalnızca ilgili girdideki kaynakları gösterebilir. |
 
 Başvuru, tek anahtarlı bir nesne olmalıdır. Örneğin `{"$ref":"#/$defs/source"}` aynı belgedeki tanımı, `{"$ref":"input.json#/$defs/source/properties/ref"}` komşu girdi şemasındaki sürümlü referans biçimini kullanır. Yalnızca `input.json` ve `output.json` içindeki nesne alanlarına gidilebilir. Her iki dosya bellekte çözülür. Eksik, uzak, döngüsel veya paket dışı başvurular ile `$id` ve dinamik başvurular reddedilir. Bir işaretçi en çok 512 karakter olabilir. Çözülen her şema için sınırlar 40 iç içe adım, 4.096 düğüm ve metin alanları ile anahtarlarında toplam 1.048.576 karakterdir.

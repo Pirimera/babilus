@@ -58,6 +58,8 @@ impl Claim {
 async fn claim(db: &Pool) -> Result<Option<Claim>, DeliveryError> {
     let conn = db.get().await.map_err(|_| DeliveryError)?;
     // A claimed earlier run remains pending until its last attempt settles.
+    // delivery_allowed only knows the evidence.quote grant. Every other queued
+    // capability needs the grant, task switch and active version of its own job.
     conn.query_opt(
         "WITH due AS (
             SELECT d.delivery_id,u.tenant_id FROM job_deliveries d
@@ -73,7 +75,24 @@ async fn claim(db: &Pool) -> Result<Option<Claim>, DeliveryError> {
                next_attempt_at=clock_timestamp()+interval '60 seconds'
         FROM due WHERE due.delivery_id=d.delivery_id
         RETURNING d.delivery_id,d.job_id,d.run_id,due.tenant_id,d.claim_id,d.attempts,
-                  delivery_allowed(d.job_id,due.tenant_id,d.callback_url) AS allowed,
+                  COALESCE((
+                    SELECT CASE WHEN j.job_type='capability.run' AND c.id<>'evidence.quote' THEN
+                      j.callback_url=d.callback_url AND p.policy_json->>'tenant_id'=j.tenant_id
+                      AND COALESCE(p.policy_json->'enabled','true')='true'::jsonb
+                      AND NOT EXISTS (
+                        SELECT FROM unnest(ARRAY['text','capability.run','capability_run','text_generate']) f
+                        WHERE COALESCE(p.policy_json->'features'->f,'true')<>'true'::jsonb)
+                      AND p.policy_json->'features'->('capability.'||c.id||'@'||c.version)='true'::jsonb
+                      AND COALESCE(p.policy_json->'models'->>('active.'||c.id),c.version)=c.version
+                      AND p.policy_json->'features'->('capability.callback.'||
+                          encode(sha256(convert_to(d.callback_url,'UTF8')),'hex'))='true'::jsonb
+                    ELSE delivery_allowed(j.id,due.tenant_id,d.callback_url) END
+                    FROM jobs j
+                    CROSS JOIN LATERAL (SELECT j.payload_json#>>'{options,capability_id}' AS id,
+                                               j.payload_json#>>'{options,run,version}' AS version) c
+                    LEFT JOIN tenant_policies p ON p.tenant_id=j.tenant_id
+                    WHERE j.id=d.job_id AND j.tenant_id=due.tenant_id
+                  ),false) AS allowed,
                   d.callback_url,d.key_version,d.ciphertext,d.body",
         &[],
     )

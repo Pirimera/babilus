@@ -6,7 +6,7 @@ Tek bir yeteneğin iznini açmak veya kaldırmak ek şema değişikliği gerekti
 
 Bir editörün “10 Mayıs” ifadesinin hangi duyuruda geçtiğini görmek istediğini düşünün. `evidence.quote` sürüm `1.0.0`, istekteki metinlerde ifadeyi birebir arar ve eşleşen kaynak sürümlerini giriş sırasıyla döndürür. Büyük küçük harf, boşluk ve Unicode karakter farkları sonucu değiştirir. Eşleşme, duyurunun gerçekliğini veya tarihin hâlâ geçerli olduğunu kanıtlamaz. Her sonuç insan incelemesi gerektirir.
 
-Bu eşzamanlı işlem Rust geçidinde CPU ile çalışır. Model, ağdan kaynak okuma, araç, önbellek, iş kuyruğu veya callback kullanmaz. İkinci yerleşik yetenek [tek kaynaktan özet](#tek-kaynaktan-yerel-özet) üretir ve ayrı izin gerektirir. [Kaynaklı editoryal özet](#kaynaklı-editoryal-özet) ayrı bir sürüm izniyle çalışır. Aynı yöntemle sözleşme maddeleri çıkarılabilir. Diğer dört alan paketi çevrimdışı kalır.
+Bu eşzamanlı işlem Rust geçidinde CPU ile çalışır. Model, ağdan kaynak okuma, araç, önbellek, iş kuyruğu veya callback kullanmaz. İkinci yerleşik yetenek [tek kaynaktan özet](#tek-kaynaktan-yerel-özet) üretir ve ayrı izin gerektirir. [Kaynaklı editoryal özet](#kaynaklı-editoryal-özet) ayrı bir sürüm izniyle çalışır. Aynı yöntemle sözleşme maddeleri çıkarılabilir. [Metin içi tutarlılık denetimi](#metin-içi-tutarlılık-denetimi) tek bir belgedeki çelişkileri konumuyla gösterir. Diğer dört alan paketi çevrimdışı kalır.
 
 ## Erişim ve geri alma
 
@@ -175,6 +175,61 @@ Herhangi bir kritik hata veya yanlış durum ya da eksik dayanak değerlendirmes
 
 [İki geçidi karşılaştıran test](../../tests/parity/check_evidence.py) · [Paket sürümünü doğrulama](../capabilities/PACK.md)
 
+## Metin içi tutarlılık denetimi
+
+Başlık 12 Mayıs, gövde 13 Mayıs diyor. `publishing.proofread` sürüm `0.1.0` iki yeri de işaretler. Hangi tarihin doğru olduğunu seçmez ve metni yeniden yazmaz. Yönetici tam politikada `"capability.publishing.proofread@0.1.0": true` iznini açar. Model, yerel yürütme ve görev koşulları editoryal özetle aynıdır.
+
+```bash
+curl -fsS -H "Authorization: Bearer $TENANT_TOKEN" \
+  -H 'Content-Type: application/json' \
+  "$BABILUS_URL/v1/capabilities/publishing.proofread/run" --data-binary @- <<'JSON'
+{
+  "version": "0.1.0",
+  "locale": "tr",
+  "input": {
+    "document_revision": "7",
+    "language": "tr",
+    "title": "Zirve 12 Mayıs’ta başlayacak",
+    "body": "Zirve 13 Mayıs’ta başlayacak. Kayıtlar açıldı."
+  }
+}
+JSON
+```
+
+`locale` gerekçelerin, `language` belgenin dilidir. `title` isteğe bağlıdır ve en çok 512, `body` en çok 16.384 karakterdir. `document_revision` harf, rakam, nokta, tire ve alt çizgiden oluşan en çok 64 karakterlik bir kimliktir. `sources` gönderilmez. Örnek bir `output` şöyledir.
+
+```json
+{
+  "document_revision": "7",
+  "status": "complete",
+  "checks": {"consistency": {"status": "complete", "fields": ["title", "body"]}},
+  "findings": [{
+    "kind": "meaning_conflict", "severity": "major", "action": "review",
+    "spans": [
+      {"field": "title", "start": 6, "end": 14, "text": "12 Mayıs"},
+      {"field": "body", "start": 6, "end": 14, "text": "13 Mayıs"}
+    ],
+    "replacement": null,
+    "reason": "Aynı zirve için iki farklı başlangıç tarihi veriliyor. Kaynağı kontrol edin."
+  }]
+}
+```
+
+**Konum.** `start` ve `end`, gönderilen alanda sıfırdan sayılan Unicode kod noktalarıdır. Başlangıç dahil, bitiş hariçtir. JavaScript dizgeleri UTF-16 birimleri kullandığı için `Array.from(text).slice(start, end)` ile kesin. Model konum vermez. Metni alıntılar, geçit konumu hesaplar. Belgede bulunmayan veya birden çok kez geçip sırası belirtilmeyen alıntı yanıtın tamamını geçersiz kılar. Belge değiştiyse eski konumları kullanmayın.
+
+**Boş liste.** `checks` yalnızca tamamlanan denetimleri ve karşılaştırılan alanları listeler. Başlık yoksa `fields` yalnızca `body` içerir. HTTP 200 ile gelen boş `findings`, bu denetimlerde bulgu çıkmadığını belirtir. Metnin hatasız olduğunu göstermez. Terim sözlüğü denetimi bu sürümde yoktur.
+
+| Sonuç | Senkron | Kuyruk |
+| --- | --- | --- |
+| Bulgu var | 200, `FINDINGS_REPORTED` | `completed`, aynı `output` |
+| Bulgu yok | 200, `NO_FINDINGS` | `completed`, boş `findings` |
+| Süre aşımı veya model hatası | 502, `INFERENCE_FAILED` | Sınırlı deneme sonrası `failed`, aynı hata |
+| Geçersiz çıktı veya konum | 502, `SCHEMA_VALIDATION_FAILED` | Yeniden denenmeden `failed`, aynı hata |
+
+Bu sürümde kısmi sonuç yoktur. Tek bir bulgu bile geçersizse rapor ve kullanım kaydı oluşmaz. Testler sabit model yanıtları kullanır. Gerçek modelin çelişki bulma başarısı henüz ölçülmedi.
+
+[Karşılaştırma testi](../../tests/parity/check_proofread.py) · [Kuyruk testi](../../tests/e2e/check_proofread_jobs.py)
+
 ## Hata durumları
 
 | HTTP | İstemci davranışı |
@@ -216,7 +271,7 @@ SELECT state, count(*) FROM capability_runs
 
 012 ile eklenen teslimat kontrolü için 014 geçişinden sonra tüm tüketicileri ve geçitleri birlikte güncelleyin.
 Eski tüketiciyle bu işi açmayın. CPU kurulumlarında eşzamanlı yolu kullanın.
-İş kapsamı sadece `evidence.quote` 1.0.0. İzinli hedefin tam URL dizgesinin
+Bu bölümdeki örnek `evidence.quote` 1.0.0 içindir. [Paket işleri](#kuyrukta-paket-çalıştırma) aynı alanları kullanır. İzinli hedefin tam URL dizgesinin
 UTF-8 baytları üzerinden SHA-256 alın. Kurum politikasında
 `capability.callback.<küçük harfli hex özet>` ve
 `capability.evidence.quote@1.0.0` özelliklerini açıkça etkinleştirin.
@@ -237,6 +292,18 @@ Kuyrukta ve teslimat denemesinde güncel izinler aranır. Yetki kaldırılırsa
 başarısızlık bildirimi de gönderilmez. Yalnızca iş için tutulan gövde
 mevcut iş saklama kurallarına tabidir. Senkron kayıt anahtarı bu işleri etkilemez.
 
+### Kuyrukta paket çalıştırma
+
+Katalogdaki `modes` alanında `job` bulunan paketler aynı yolla kuyruğa alınır. Şu anda yalnızca `publishing.proofread` 0.1.0 bu kapsamdadır. `publishing.brief` ve `legal.clauses` eşzamanlı kalır, kuyrukta 400 döner. Politikada paketin kendi sürüm izni ve alıcı izni gerekir. `evidence.quote` izni yerine geçmez.
+
+```json
+{"job_type":"capability.run","input_urls":[],"options":{"capability_id":"publishing.proofread","run":{"version":"0.1.0","locale":"tr","input":{"document_revision":"7","language":"tr","body":"Kayıtlar açıldı."}}}}
+```
+
+Tüketici her denemede güncel izni yeniden okur. Teslimat denemeleri kaydedilmiş gövdeyi gönderir ve modeli çağırmaz. Kullanım yalnızca tamamlanan iş için bir kez yazılır. Sonuç kaydedilmeden tüketici durursa iş kira süresi dolunca yeniden çalışır. Bu durumda model ikinci kez çağrılabilir, kullanım yine bir kez yazılır.
+
+İzni açmadan önce geçidi ve tüm tüketicileri birlikte güncelleyin. Eski tüketici bu işleri reddeder. Önceki imaja dönmeden önce izni kaldırın ve bekleyen işleri bitirin. Şema değişikliği gerekmez.
+
 ## İnsan kararı
 
 013 geçişi ve kurum politikasında açık `capability.outcomes` izni gerekir.
@@ -251,8 +318,9 @@ oturumuyla `POST /v1/runs/{run_id}/outcomes` çağırır. İlk gönderimden
 200 ve `duplicate: false` ilk kaydı, `true` aynı olayın tekrarını belirtir.
 Aynı anahtarla farklı veri 409 döndürür. Mevcut yetenek izni ve başarılı
 çalıştırma gerekir. Başka kuruma ait çalıştırma 404 döndürür. Senkron
-çağrılarda kayıt açılmalıdır. Kuyrukta tamamlanan işin çalışma kimliğini
-kullanın. Olaylar birbirini ezmez. Ham düzeltme, eğitim izni veya yayın
+çağrılarda kayıt açılmalıdır. Kuyrukta tamamlanan `evidence.quote` işinin
+çalışma kimliğini kullanın. Diğer paket işleri için karar kaydı henüz
+desteklenmez ve 404 döner. Olaylar birbirini ezmez. Ham düzeltme, eğitim izni veya yayın
 onayı alınmaz.
 
 ## Sözleşme istisnaları

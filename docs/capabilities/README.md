@@ -2,7 +2,7 @@
 
 [Ürün yol haritası](../roadmap/README.md) · [Paket yazma rehberi](PACK.md)
 
-**Altı referans tasarımı ve 24 genişleme adayı.** Her alan sayfasında bir görevin girdisi, işleme kuralı, çıktısı, durma koşulu, insan kararı ve iki sentetik örneği var. Ardından dört ek fikir geliyor. İlk kullanılabilir alan paketi [kaynak gösteren editoryal özettir](../development/capability-api.md#kaynaklı-editoryal-özet). [Madde çıkarımı](legal.md) aynı eşzamanlı yolda kullanılabilir. Diğer dört örnek öneri aşamasındadır. Bugünkü API kapsamı için [OpenAPI](../../contracts/openapi.yaml) geçerlidir.
+**Altı referans tasarımı ve 24 genişleme adayı.** Her alan sayfasında bir görevin girdisi, işleme kuralı, çıktısı, durma koşulu, insan kararı ve iki sentetik örneği var. Ardından dört ek fikir geliyor. İlk kullanılabilir alan paketi [kaynak gösteren editoryal özettir](../development/capability-api.md#kaynaklı-editoryal-özet). [Madde çıkarımı](legal.md) aynı eşzamanlı yolda kullanılabilir. [Metin içi tutarlılık denetimi](publishing.md#metin-içi-tutarlılık-denetimi) eşzamanlı veya kuyrukta çalışır. Diğer dört örnek öneri aşamasındadır. Bugünkü API kapsamı için [OpenAPI](../../contracts/openapi.yaml) geçerlidir.
 
 | Alan | İlk paket | Özellikle sınanacak konu | Hedef |
 |---|---|---|---|
