@@ -115,6 +115,17 @@ def test_credentials_rejected_even_for_trusted_hosts(username, monkeypatch) -> N
     assert MARKER not in str(error.value)
 
 
+@pytest.mark.parametrize("host", ["127.0.0.1", "10.0.0.8", "169.254.169.254", "[::1]"])
+def test_private_addresses_have_no_global_exception(host, monkeypatch) -> None:
+    # Older releases honored this variable. An exact trusted host is the only exception.
+    monkeypatch.setenv("SSRF_ALLOW_PRIVATE_URLS", "true")
+    monkeypatch.delenv("SSRF_ALLOWED_HOSTS", raising=False)
+    with pytest.raises(UrlSecurityError, match="forbidden range"):
+        validate_outbound_url(f"http://{host}/image")
+    monkeypatch.setenv("SSRF_ALLOWED_HOSTS", host.strip("[]"))
+    validate_outbound_url(f"http://{host}/image")
+
+
 @pytest.mark.parametrize(
     "url",
     [
@@ -125,7 +136,6 @@ def test_credentials_rejected_even_for_trusted_hosts(username, monkeypatch) -> N
     ],
 )
 def test_url_errors_only_describe_static_reason(url, monkeypatch) -> None:
-    monkeypatch.delenv("SSRF_ALLOW_PRIVATE_URLS", raising=False)
     monkeypatch.delenv("SSRF_ALLOWED_HOSTS", raising=False)
     monkeypatch.setattr(
         socket, "getaddrinfo", Mock(side_effect=socket.gaierror(MARKER))

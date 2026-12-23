@@ -216,7 +216,10 @@ async def _fetch(client: httpx.AsyncClient, url: str, budget: int) -> bytes:
                 return await read_bounded_response(response, max_bytes=budget)
             if hop == MAX_MEDIA_REDIRECTS:
                 break
-            target = target.join(response.headers["location"])
+            following = target.join(response.headers["location"])
+            if target.scheme == "https" and following.scheme == "http":
+                raise ValueError("Insecure media redirect")
+            target = following
             client.cookies.clear()
     raise ValueError("Too many media redirects")
 

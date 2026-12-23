@@ -231,10 +231,10 @@ Older workers expect a URL and cannot consume the new payload.
 Review the [media limits](../architecture/overview.md#medya-işleme-sınırları) and the
 [environment template](../../.env.example). Keep the byte and pixel settings in
 sync across processes. The gateway and consumer need access to the media store.
-Development Compose now blocks private destinations by default. For an internal
-store or callback, list its exact trusted hostname in `SSRF_ALLOWED_HOSTS`.
-Check the hostname of every redirect as well. Never enable the development
-private-network bypass on a production host.
+Every service blocks private destinations. For an internal store or callback,
+list its exact trusted hostname in `SSRF_ALLOWED_HOSTS`. Check the hostname of
+every redirect as well. Workers no longer read `SSRF_ALLOW_PRIVATE_URLS`. Replace
+it with the exact hosts before upgrading. A redirect from HTTPS to HTTP fails.
 
 Run the worker tests with FFmpeg for video and transform, eSpeak NG for speech
 and Tesseract with English and Turkish data for OCR. Verify that an analysis of

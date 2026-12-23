@@ -6,9 +6,9 @@ cannot make the platform reach internal services (Redis, Postgres, workers,
 cloud metadata endpoints).
 
 Environment:
-- ``SSRF_ALLOW_PRIVATE_URLS=true`` disables the private-range block (dev only).
 - ``SSRF_ALLOWED_HOSTS=host1,host2`` exempts specific hostnames (e.g. an
-  internal object store that must stay reachable).
+  internal object store that must stay reachable). As in the Rust services,
+  there is no switch that allows every private address.
 """
 
 from __future__ import annotations
@@ -26,14 +26,6 @@ ALLOWED_SCHEMES = ("http", "https")
 
 class UrlSecurityError(ValueError):
     """Raised when a consumer-supplied URL fails SSRF validation."""
-
-
-def _allow_private() -> bool:
-    return os.environ.get("SSRF_ALLOW_PRIVATE_URLS", "").strip().lower() in (
-        "1",
-        "true",
-        "yes",
-    )
 
 
 def _allowed_hosts() -> frozenset[str]:
@@ -115,7 +107,7 @@ def pin_outbound_url(url: str, *, purpose: str = "url") -> tuple[str, str | None
     if port == 0 or "\\" in parsed.netloc or any(c.isspace() for c in parsed.netloc):
         raise UrlSecurityError(f"{purpose}: invalid host or port")
 
-    if _allow_private() or host.lower() in _allowed_hosts():
+    if host.lower() in _allowed_hosts():
         return url, None
 
     try:
