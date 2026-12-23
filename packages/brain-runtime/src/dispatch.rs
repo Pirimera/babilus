@@ -6,6 +6,7 @@ use crate::{
     text,
     vision::{self, media},
 };
+use futures_util::{StreamExt, stream::FuturesOrdered};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -197,11 +198,17 @@ impl Job<'_> {
             .filter(|s| !s.is_empty())
             .unwrap_or("tr");
         let mut result = json!({"recognition":{}});
-        for (task, provider) in selected {
-            result["recognition"][task] = self
-                .detect(provider, task, &image.data, Some(locale))
-                .await?;
+        // Run every task at once, but settle them in the requested order. The first
+        // failure in that order decides the outcome and drops the later requests.
+        let mut detections = selected
+            .iter()
+            .map(|&(task, provider)| self.detect(provider, task, &image.data, Some(locale)))
+            .collect::<FuturesOrdered<_>>();
+        for &(task, _) in &selected {
+            result["recognition"][task] =
+                detections.next().await.ok_or_else(Failure::unavailable)??;
         }
+        drop(detections);
         if self.kind == "recognize_and_transform" {
             let payload = Transform {
                 job_id: self.id,

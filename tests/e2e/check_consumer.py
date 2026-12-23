@@ -38,6 +38,7 @@ class Pipeline:
         self.stall = False
         self.decline_first = True
         self.retry_once = False
+        self.recognitions = defaultdict(lambda: asyncio.Barrier(3))
 
     async def serve(self, reader, writer):
         try:
@@ -98,6 +99,10 @@ class Pipeline:
                     output["thumbnail"] = "ok"
                 else:
                     assert base64.b64decode(payload["image_base64"]) == PNG
+                    if "job_id" in payload and "locale" in payload:
+                        # Answer a recognition job only while all three tasks wait.
+                        barrier = self.recognitions[payload["job_id"]]
+                        await asyncio.wait_for(barrier.wait(), 5)
                     output[task] = GOOD[task]
                 data = json.dumps(output).encode()
             writer.write(

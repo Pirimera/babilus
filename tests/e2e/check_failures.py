@@ -49,6 +49,7 @@ class FailedWorker:
     def __init__(self):
         self.calls = Counter()
         self.errors = []
+        self.pending = asyncio.Event()
 
     async def serve(self, reader, writer):
         try:
@@ -66,6 +67,14 @@ class FailedWorker:
                 payload = json.loads(await reader.readexactly(size))
                 task = payload.get("task", "transform")
                 self.calls[task] += 1
+                if task == "text":
+                    # The earlier task fails, so the consumer must drop this request.
+                    self.pending.set()
+                    assert await asyncio.wait_for(reader.read(1), 5) == b""
+                    self.calls["dropped"] += 1
+                    return
+                if task == "labels" and "job_id" in payload:
+                    await asyncio.wait_for(self.pending.wait(), 5)
                 data = encode(invalid_output(task))
             writer.write(
                 b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: %d\r\n\r\n"
@@ -77,6 +86,7 @@ class FailedWorker:
             KeyError,
             ValueError,
             AssertionError,
+            TimeoutError,
             asyncio.IncompleteReadError,
         ) as exc:
             self.errors.append(type(exc).__name__)
@@ -92,7 +102,7 @@ async def admit(client, db, port, secret):
         if kind == "content.enrich":
             options = {"input": "enrichment", "no_cache": True}
         elif kind == "recognize":
-            options = {"tasks": ["labels"]}
+            options = {"tasks": ["labels", "text"]}
         elif kind == "recognize_and_transform":
             options = {"tasks": ["faces"]}
         body = {
@@ -133,6 +143,7 @@ async def admit(client, db, port, secret):
 async def run(role, service, keys, worker, receiver, port, target):
     _, url, db, redis = service
     worker.calls.clear()
+    worker.pending.clear()
     receiver.decline_first = False
     async with httpx.AsyncClient(
         base_url=url,
@@ -189,6 +200,8 @@ async def run(role, service, keys, worker, receiver, port, target):
             content_enrich=3,
             download=3,
             labels=2,
+            text=1,
+            dropped=1,
             faces=1,
             moderation=1,
             transform=1,
