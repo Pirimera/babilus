@@ -18,14 +18,16 @@ pub(crate) enum Failure {
     Invalid,
 }
 
+pub(crate) fn encoded(response: &Response) -> bool {
+    response
+        .headers()
+        .get_all(header::CONTENT_ENCODING)
+        .iter()
+        .any(|v| !v.as_bytes().eq_ignore_ascii_case(b"identity"))
+}
+
 pub(crate) async fn bounded(mut response: Response, limit: usize) -> Result<Vec<u8>, Failure> {
-    if response.content_length().is_some_and(|n| n > limit as u64)
-        || response
-            .headers()
-            .get_all(header::CONTENT_ENCODING)
-            .iter()
-            .any(|v| !v.as_bytes().eq_ignore_ascii_case(b"identity"))
-    {
+    if response.content_length().is_some_and(|n| n > limit as u64) || encoded(&response) {
         return Err(Failure::Invalid);
     }
     let mut bytes = Vec::new();

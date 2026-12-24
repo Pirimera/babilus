@@ -1,5 +1,9 @@
 //! Job consumer. Admission, claim and callback each use separate durable boundaries.
-use crate::{Gateway, dispatch, jobs, operations::Category, platform, tenants};
+use crate::{
+    Gateway, dispatch, jobs,
+    operations::{Category, Rejection},
+    platform, tenants,
+};
 use babilus_jobs::{
     outbox,
     store::{self, Claim, Outcome},
@@ -134,9 +138,14 @@ async fn pop(
 }
 
 // Only correlate server-generated IDs after the fenced transition succeeds.
-fn record_failure(app: &Gateway, job: &Claim, phase: &'static str, category: Category) {
+fn record_failure(
+    app: &Gateway,
+    job: &Claim,
+    phase: &'static str,
+    (category, rejection): (Category, Option<Rejection>),
+) {
     if let Some(metrics) = &app.consumer_metrics {
-        metrics.failure(phase, category);
+        metrics.failure(phase, category, rejection);
     }
     let id = if job.id.strip_prefix("job_").is_some_and(|s| {
         s.len() == 12
@@ -147,8 +156,11 @@ fn record_failure(app: &Gateway, job: &Claim, phase: &'static str, category: Cat
     } else {
         "unknown"
     };
+    let code = rejection.map_or_else(String::new, |reason| {
+        format!(" error_code={}", reason.code())
+    });
     eprintln!(
-        "job_failure job={id} attempt={} phase={phase} category={}",
+        "job_failure job={id} attempt={} phase={phase} category={}{code}",
         job.attempts,
         category.label()
     );
@@ -263,7 +275,10 @@ async fn handle(app: Gateway, id: String, limits: Limits) -> Result<(), ()> {
             }
         }
     };
-    let category = result.as_ref().err().map(|error| error.category);
+    let cause = result
+        .as_ref()
+        .err()
+        .map(|error| (error.category, error.rejection));
     let (result, error, cloud_tokens, cache) = match result {
         Ok((output, cache)) => (Some(output), None, 0, cache),
         Err(err) if err.retryable && job.attempts < limits.attempts => {
@@ -271,7 +286,7 @@ async fn handle(app: Gateway, id: String, limits: Limits) -> Result<(), ()> {
                 .await
                 .map_err(|_| ())?
             {
-                record_failure(&app, &job, "retry", err.category);
+                record_failure(&app, &job, "retry", (err.category, err.rejection));
                 if let Some(metrics) = &app.consumer_metrics {
                     metrics.processed(&job.job_type, "retry", start.elapsed());
                 }
@@ -305,8 +320,8 @@ async fn handle(app: Gateway, id: String, limits: Limits) -> Result<(), ()> {
                 start.elapsed(),
             );
         }
-        if let Some(category) = category {
-            record_failure(&app, &job, "failed", category);
+        if let Some(cause) = cause {
+            record_failure(&app, &job, "failed", cause);
             dead_letter(&app, std::slice::from_ref(&id)).await;
         }
     }

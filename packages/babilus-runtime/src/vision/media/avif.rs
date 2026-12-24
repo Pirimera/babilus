@@ -1,5 +1,6 @@
 //! AVIF metadata validation. Do not decode AV1 pixels in the gateway.
 use super::{MAX_IMAGE_BYTES, MAX_PIXELS};
+use crate::operations::Rejection::{self, MediaInvalid, MediaPixels, MediaType};
 use std::{borrow::Cow, io::Cursor};
 use zenavif_parse::{
     AV1Metadata, DecodeConfig, ExtentSource, ItemLocation, SeekableAnimationParser, SparseAvifMeta,
@@ -10,15 +11,19 @@ const MAX_FRAMES: u32 = 10_000;
 // Six sample tables per track for color and optional alpha.
 const MAX_TABLE_ENTRIES: usize = 6 * 2 * MAX_FRAMES as usize;
 type Dimensions = (u32, u32);
+type Checked<T = ()> = Result<T, Rejection>;
 
-fn budget((width, height): Dimensions, count: usize) -> Option<()> {
+fn budget((width, height): Dimensions, count: usize) -> Checked {
     let area = u64::from(width) * u64::from(height);
-    let pixels = area.checked_mul(u64::try_from(count).ok()?)?;
-    (1..=MAX_PIXELS).contains(&pixels).then_some(())
+    match area.saturating_mul(count as u64) {
+        0 => Err(MediaInvalid),
+        1..=MAX_PIXELS => Ok(()),
+        _ => Err(MediaPixels),
+    }
 }
 
-fn sequence(data: &[u8], count: usize) -> Option<()> {
-    let meta = AV1Metadata::parse_sequence_header_prefix(data).ok()?;
+fn sequence(data: &[u8], count: usize) -> Checked {
+    let meta = AV1Metadata::parse_sequence_header_prefix(data).map_err(|_| MediaInvalid)?;
     budget(
         (meta.max_frame_width.get(), meta.max_frame_height.get()),
         count,
@@ -33,23 +38,27 @@ fn word(data: &[u8], offset: usize) -> Option<u32> {
 
 // The parser requires a coding brand. Pillow also accepts a generic HEIF
 // brand with AVIF compatibility. Only normalize the parser's copy.
-fn branded(bytes: &[u8]) -> Option<Cow<'_, [u8]>> {
-    let brand = bytes.get(8..12)?;
+fn branded(bytes: &[u8]) -> Checked<Cow<'_, [u8]>> {
+    let brand = bytes.get(8..12).ok_or(MediaInvalid)?;
     match brand {
-        b"avif" | b"avis" => Some(Cow::Borrowed(bytes)),
+        b"avif" | b"avis" => Ok(Cow::Borrowed(bytes)),
         b"mif1" | b"msf1" => {
-            let (compatible, tail) = bytes.get(16..word(bytes, 0)? as usize)?.as_chunks::<4>();
+            let (compatible, tail) = word(bytes, 0)
+                .and_then(|end| bytes.get(16..end as usize))
+                .ok_or(MediaInvalid)?
+                .as_chunks::<4>();
             if !tail.is_empty() {
-                return None;
+                return Err(MediaInvalid);
             }
             let code = [b"avis", b"avif"]
                 .into_iter()
-                .find(|code| compatible.contains(*code))?;
+                .find(|code| compatible.contains(*code))
+                .ok_or(MediaType)?;
             let mut view = bytes.to_vec();
             view[8..12].copy_from_slice(code);
-            Some(Cow::Owned(view))
+            Ok(Cow::Owned(view))
         }
-        _ => None,
+        _ => Err(MediaType),
     }
 }
 
@@ -121,47 +130,50 @@ impl Container {
         Some(())
     }
 
-    fn animation(&self, bytes: &[u8], config: &DecodeConfig) -> Option<()> {
-        let mut parser =
-            SeekableAnimationParser::new(Cursor::new(bytes), config, &Unstoppable).ok()?;
+    fn animation(&self, bytes: &[u8], config: &DecodeConfig) -> Checked {
+        let mut parser = SeekableAnimationParser::new(Cursor::new(bytes), config, &Unstoppable)
+            .map_err(|_| MediaInvalid)?;
         let info = parser.animation_info();
-        if self.track_area == 0
-            || self.track_area.checked_mul(info.frame_count as u64)? > MAX_PIXELS
-        {
-            return None;
+        if self.track_area == 0 {
+            return Err(MediaInvalid);
+        }
+        if self.track_area.saturating_mul(info.frame_count as u64) > MAX_PIXELS {
+            return Err(MediaPixels);
         }
         budget(parser.animation_dimensions(), info.frame_count)?;
         if self.media.is_empty() || info.timescale == 0 {
-            return None;
+            return Err(MediaInvalid);
         }
         // Resolve each sample against mdat and cap cumulative copies even if
         // several samples alias the same source range.
         let mut remaining = MAX_IMAGE_BYTES;
         for i in 0..info.frame_count {
-            let frame = parser.read_frame(i).ok()?;
+            let frame = parser.read_frame(i).map_err(|_| MediaInvalid)?;
             if frame.alpha_data.is_some() != info.has_alpha {
-                return None;
+                return Err(MediaInvalid);
             }
             for data in std::iter::once(frame.data).chain(frame.alpha_data) {
                 if data.is_empty() {
-                    return None;
+                    return Err(MediaInvalid);
                 }
-                remaining = remaining.checked_sub(data.len())?;
+                remaining = remaining.checked_sub(data.len()).ok_or(MediaInvalid)?;
                 if i == 0 {
                     sequence(&data, info.frame_count)?;
                 }
             }
         }
-        Some(())
+        Ok(())
     }
 
-    fn still(&self, bytes: &[u8], config: &DecodeConfig) -> Option<()> {
-        let (start, end) = self.metadata?;
+    fn still(&self, bytes: &[u8], config: &DecodeConfig) -> Checked {
+        let (start, end) = self.metadata.ok_or(MediaInvalid)?;
         let payload = &bytes[start..end];
-        let ftyp = bytes.get(8..word(bytes, 0)? as usize)?;
-        let mut meta =
-            SparseAvifMeta::parse(ftyp, payload, start as u64, config, &Unstoppable).ok()?;
-        let size = meta.spatial_extents()?;
+        let ftyp = word(bytes, 0)
+            .and_then(|end| bytes.get(8..end as usize))
+            .ok_or(MediaInvalid)?;
+        let mut meta = SparseAvifMeta::parse(ftyp, payload, start as u64, config, &Unstoppable)
+            .map_err(|_| MediaInvalid)?;
+        let size = meta.spatial_extents().ok_or(MediaInvalid)?;
         budget((size.width, size.height), 1)?;
         let idat = meta
             .idat_range_in_meta()
@@ -195,34 +207,35 @@ impl Container {
             }
             (!data.is_empty()).then_some(data)
         };
-        let primary = prefix(meta.primary_extents())?;
+        let primary = prefix(meta.primary_extents()).ok_or(MediaInvalid)?;
         if meta.is_grid() {
-            let grid = meta.resolve_grid(&primary).ok()?;
+            let grid = meta.resolve_grid(&primary).map_err(|_| MediaInvalid)?;
             budget((grid.output_width, grid.output_height), 1)?;
             for i in 0..meta.grid_tile_count() {
-                sequence(&prefix(meta.tile_extents(i)?)?, 1)?;
+                let tile = meta.tile_extents(i).and_then(&mut prefix);
+                sequence(&tile.ok_or(MediaInvalid)?, 1)?;
                 if let Some(alpha) = meta.alpha_tile_extents(i) {
-                    sequence(&prefix(alpha)?, 1)?;
+                    sequence(&prefix(alpha).ok_or(MediaInvalid)?, 1)?;
                 }
             }
         } else {
             sequence(&primary, 1)?;
             if let Some(alpha) = meta.alpha_extents() {
-                sequence(&prefix(alpha)?, 1)?;
+                sequence(&prefix(alpha).ok_or(MediaInvalid)?, 1)?;
             }
         }
-        Some(())
+        Ok(())
     }
 }
 
-pub(super) fn validate(bytes: &[u8]) -> Option<()> {
+pub(super) fn validate(bytes: &[u8]) -> Checked {
     let bytes = branded(bytes)?;
     let config = DecodeConfig::default()
         .with_max_animation_frames(MAX_FRAMES)
         .with_total_megapixels_limit((MAX_PIXELS / 1_000_000) as u32)
         .with_peak_memory_limit(MAX_IMAGE_BYTES as u64);
     let mut container = Container::default();
-    container.inspect(&bytes, 0)?;
+    container.inspect(&bytes, 0).ok_or(MediaInvalid)?;
     if container.movie {
         container.animation(&bytes, &config)?;
     }
@@ -230,9 +243,9 @@ pub(super) fn validate(bytes: &[u8]) -> Option<()> {
         container.still(&bytes, &config)?;
     }
     if &bytes[8..12] == b"avis" && !container.movie {
-        return None;
+        return Err(MediaInvalid);
     }
-    Some(())
+    Ok(())
 }
 
 #[cfg(test)]
@@ -256,24 +269,24 @@ mod tests {
         assert_eq!(image.data, encoded);
         let mut bytes = STANDARD.decode(encoded).unwrap();
         for end in 0..bytes.len() {
-            assert!(raster(&bytes[..end]).is_none());
+            assert!(raster(&bytes[..end]).is_err());
         }
         let payload = bytes.windows(4).position(|s| s == b"mdat").unwrap() + 4;
         bytes[payload..].fill(0);
-        assert!(raster(&bytes).is_none());
+        assert_eq!(raster(&bytes), Err(MediaInvalid));
         assert!(frame(&STANDARD.encode(bytes)).await.is_err());
     }
 
     #[test]
     fn cumulative_frame_pixels_must_be_positive_and_bounded() {
-        assert_eq!(budget((5000, 2500), 4), Some(()));
-        for (dims, count) in [
-            ((5000, 2500), 5),
-            ((0, 1), 1),
-            ((1, 1), 0),
-            ((u32::MAX, u32::MAX), 2),
+        assert_eq!(budget((5000, 2500), 4), Ok(()));
+        for (dims, count, reason) in [
+            ((5000, 2500), 5, MediaPixels),
+            ((0, 1), 1, MediaInvalid),
+            ((1, 1), 0, MediaInvalid),
+            ((u32::MAX, u32::MAX), 2, MediaPixels),
         ] {
-            assert!(budget(dims, count).is_none());
+            assert_eq!(budget(dims, count), Err(reason));
         }
     }
 

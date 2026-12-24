@@ -528,6 +528,28 @@ async def exercise(db, env, normal, receiver, cb, hits):
                 "babilus_gateway_duration_ms"
                 in (await gateway.get("/metrics", headers=admin)).text
             )
+            # The JSON reply of a health endpoint is a reachable, unsupported file.
+            source = env["OLLAMA_URL"] + "/health"
+            refused = await gateway.post(
+                "/v1/jobs/submit",
+                headers=tenant,
+                json=job
+                | {
+                    "job_type": "recognize",
+                    "input_urls": [{"url": source}],
+                    "options": {},
+                    "idempotency_key": "refused",
+                },
+            )
+            assert refused.status_code == 202
+            info = await wait_state(db, refused.json()["job_id"])
+            assert json.loads(info["body"])["error_code"] == "MEDIA_TYPE_UNSUPPORTED"
+            stats = (await worker.get("/metrics", headers=admin)).text
+            assert (
+                'babilus_job_failures_total{component="job_consumer",category="input",phase="failed",error_code="MEDIA_TYPE_UNSUPPORTED"} 1'
+                in stats
+            )
+            assert source not in stats
             for enabled in [True, False]:
                 response = await gateway.post(
                     "/v1/admin/maintenance/enable",

@@ -71,6 +71,7 @@ tools/.venv/bin/python -m tests.performance.device --worker-port "$PILOT_PORT" -
 | [İşler](integration/check_jobs.py) ve [sahiplik](integration/check_leases.py) | Aynı anahtarlı yarış, 409, tenant sınırı, iptal, süresi dolan sahiplik ve sonuçla aynı işlemde kullanım ve teslimat |
 | [Tüketici](e2e/check_consumer.py) ve [hatalar](e2e/check_failures.py) | İki Rust geçidinden Rust tüketicisine altı etkin tür, iki kapalı tür, izin kaybı, eksik kuyruk indeksi, süreç ölümü, kurtarma |
 | [B02 iş tanılama](e2e/check_job_diagnostics.py) | Üç geçiş aşamasında hazır olma, örnek işin HTTP sonucu, 503 sonrası imzalı teslimat, aynı genel ret için iki ayrı iç neden ve [özel sayaçlar](../docs/operations/runbook.md#diagnose-job-failures) |
+| [Girdi ret nedenleri](e2e/check_rejections.py) | Video, 403, 404, bozuk ve büyük dosya, piksel sınırı, izinsiz yönlendirme. Kodun iş yanıtında, imzalı teslimatta ve günlükte aynı olması, adresin hiçbirine yazılmaması, 503 için yeniden deneme |
 | [Teslimat](integration/check_delivery.py) ve [yeniden başlatma](e2e/check_rollback.py) | İmzalı gövde, 503 sonrası tekrar, iki tüketici, süresi dolan teslimat hakkı, tüketici yeniden başladığında bekleyen imzalı teslimatı tamamlama |
 | [GPU sahipliği](integration/check_gpu.py) | Tek ve çok cihaz eşlemesi, kilit yenileme, önceki sahip, bağlantı kopması, PostgreSQL kaybı ve Valkey kaydının değişimi |
 | [Servis kipi](e2e/check_service.py) | Ayrı işçi adresleri, şema ve anahtar hataları, sekiz gün bekleyen iş, imzalı teslimat, ölçümler, bakım ve kapanış |

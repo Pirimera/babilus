@@ -861,6 +861,7 @@ paths:
                           type: string
                         error:
                           type: [string, "null"]
+                        error_code: {$ref: "#/components/schemas/JobErrorCode"}
                         vision:
                           $ref: "#/components/schemas/VisionAnalyzeResponse"
                         capability: {$ref: "#/components/schemas/CapabilityRunResult"}
@@ -4547,6 +4548,42 @@ components:
               $ref: "#/components/schemas/EnrichmentResult"
         error:
           type: [string, "null"]
+        error_code: {$ref: "#/components/schemas/JobErrorCode"}
+
+    JobErrorCode:
+      type: string
+      description: |
+        Why a job input was refused. The field accompanies error "Job rejected",
+        which stays unchanged, and appears in job status and the signed callback.
+        It is absent for every other outcome, including rejections without a known
+        input reason. Treat an unknown value as a general input rejection. New
+        values may be added. A refused job is not retried.
+
+        - SOURCE_URL_REJECTED: The input URL or a redirect breaks an address rule,
+          or its host did not resolve when the job started. The rule is not named.
+        - SOURCE_FORBIDDEN: The source answered 401 or 403.
+        - SOURCE_NOT_FOUND: The source answered 404 or 410.
+        - SOURCE_HTTP_ERROR: The source answered with another unusable status. 408,
+          429 and 5xx are retried and fail as "Provider unavailable" without a code.
+        - MEDIA_TYPE_UNSUPPORTED: The content is not a supported image, such as a
+          video, or the requested tasks do not accept a PDF.
+        - MEDIA_TOO_LARGE: The file exceeds 32 MiB. Size is checked before type.
+        - MEDIA_PIXEL_LIMIT_EXCEEDED: The image exceeds 50 million pixels, counted
+          over all frames.
+        - MEDIA_INVALID: The image is damaged, incomplete or cannot be decoded.
+
+        recognize and recognize_and_transform report every value. Other job types
+        with input URLs report only SOURCE_URL_REJECTED. vision.analyze reports
+        media failures in vision.errors.
+      enum:
+        - SOURCE_URL_REJECTED
+        - SOURCE_FORBIDDEN
+        - SOURCE_NOT_FOUND
+        - SOURCE_HTTP_ERROR
+        - MEDIA_TYPE_UNSUPPORTED
+        - MEDIA_TOO_LARGE
+        - MEDIA_PIXEL_LIMIT_EXCEEDED
+        - MEDIA_INVALID
 
     FeedbackRequest:
       type: object

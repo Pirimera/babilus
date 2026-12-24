@@ -47,13 +47,30 @@ fn bad_key() -> Error {
     )
 }
 
+// The consumer stores a refused input's code in the result document. Report it
+// beside `error` and leave `result` as it was before codes existed.
+fn take_code(result: &mut Value) -> Option<Value> {
+    let fields = result.as_object_mut()?;
+    let code = fields.remove("error_code")?;
+    if fields.is_empty() {
+        *result = Value::Null;
+    }
+    Some(code)
+}
+
 fn view(row: &Row) -> Value {
-    let result = row
+    let mut result = row
         .get::<_, Option<Value>>("result_json")
         .unwrap_or(Value::Null);
+    let code = (row.get::<_, &str>("status") == "failed")
+        .then(|| take_code(&mut result))
+        .flatten();
     let mut response = json!({"job_id":row.get::<_,&str>("id"),"tenant_id":row.get::<_,&str>("tenant_id"),
         "job_type":row.get::<_,&str>("job_type"),"status":row.get::<_,&str>("status"),
         "result":result,"error":row.get::<_,Option<&str>>("error_message")});
+    if let Some(code) = code {
+        response["error_code"] = code;
+    }
     if let Some(raw) = result.get("_delivery").filter(|v| v.is_object()) {
         let mut delivery = json!({"callback_delivered":raw["callback_delivered"],"callback_attempts":raw["callback_attempts"]});
         for key in ["delivery_id", "state"] {
