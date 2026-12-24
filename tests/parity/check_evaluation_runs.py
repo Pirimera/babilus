@@ -627,7 +627,7 @@ async def with_thinking(service, keys, worker):
         assert {(t["state"], t["code"]) for t in b} == {("blocked", "TARGET_CHANGED")}
 
 
-async def serve(work, **options):
+async def serve(work, together, **options):
     worker = SetWorker()
     server = await asyncio.start_server(worker.handle, "127.0.0.1", 0)
     port = server.sockets[0].getsockname()[1]
@@ -635,7 +635,11 @@ async def serve(work, **options):
         server,
         gateways(port, capability_models=LISTED, console=True, **options) as found,
     ):
+        # Starting or stopping an installation blocks this process for seconds. A call of
+        # another one would look slow, and the runner tells a dead engine by its speed.
+        await together.wait()
         await work(worker, *found)
+        await together.wait()
     assert not worker.errors
 
 
@@ -672,10 +676,11 @@ async def engine_away(worker, roles, keys, _):
 
 async def main():
     # Three separate installations run side by side, because each spends its time waiting.
+    together = asyncio.Barrier(3)
     await asyncio.gather(
-        serve(stored),
-        serve(interrupted, include_upgraded=False),
-        serve(engine_away, include_upgraded=False),
+        serve(stored, together),
+        serve(interrupted, together, include_upgraded=False),
+        serve(engine_away, together, include_upgraded=False),
     )
     print("evaluation runs: plan, report, marks, priority, recovery and deletion OK")
 
