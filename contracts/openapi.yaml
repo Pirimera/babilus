@@ -2955,6 +2955,108 @@ paths:
         "503":
           $ref: "#/components/responses/InferenceUnavailable"
 
+  /v1/admin/playground/capabilities/{capability_id}/versions/{version}:
+    get:
+      tags: [admin]
+      summary: Platform playground — preview the local models for one capability version
+      description: |
+        Lists the device default and every model in the operator's capability_models
+        with the reason for a refusal. It reads configuration only, calls no model and
+        counts as no request. A preview does not authorize a run. An empty list means that
+        this device has no local text model.
+      operationId: adminPlaygroundCapabilityPreview
+      x-required-role: operator
+      security:
+        - adminAuth: []
+        - consoleSession: []
+      parameters:
+        - $ref: "#/components/parameters/CapabilityId"
+        - name: version
+          in: path
+          required: true
+          schema: {type: string, minLength: 1, maxLength: 32}
+      responses:
+        "200":
+          description: Models in configuration order, the device default first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaygroundCapabilityPreview"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
+        "404":
+          $ref: "#/components/responses/CapabilityNotFound"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+
+  /v1/admin/playground/capabilities/{capability_id}/run:
+    post:
+      tags: [admin]
+      summary: Platform playground — run one capability version on one pinned local model
+      description: |
+        Uses the checks, prompt and output validation of runCapability with platform
+        defaults instead of a tenant policy. Exactly one model receives the input, without
+        fallback or result cache. A refused model receives nothing. The engine must name
+        the pinned model in its own reply. Otherwise the run fails with MODEL_MISMATCH and
+        the answer is dropped. An llm-service image older than this operation does not
+        report that name. The input and the answer are not stored or logged. An
+        audit record names the capability and the model. A run changes neither tenant
+        policy nor live routing. The public capability API does not accept a model.
+      operationId: adminPlaygroundCapabilityRun
+      x-required-role: operator
+      security:
+        - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/CapabilityId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlaygroundCapabilityRequest"
+      responses:
+        "200":
+          description: The answer of the pinned model for human review
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaygroundCapabilityResult"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: TARGET_NOT_ALLOWED, or the console role or CSRF token was refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+              example:
+                detail:
+                  error: {code: TARGET_NOT_ALLOWED, message: This model is not approved for the capability}
+        "404":
+          $ref: "#/components/responses/CapabilityNotFound"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "502":
+          description: INFERENCE_FAILED, SCHEMA_VALIDATION_FAILED for a refused answer, or MODEL_MISMATCH.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+        "504":
+          description: TIMEOUT. The model did not answer within the time limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+
   /v1/admin/playground/vision/analyze:
     post:
       tags: [admin]
@@ -3983,6 +4085,51 @@ components:
           pattern: '\S'
         options:
           $ref: "#/components/schemas/TextOptions"
+
+    PlaygroundCapabilityPreview:
+      type: object
+      additionalProperties: false
+      required: [capability_id, version, execution, external_allowed, limitations, targets]
+      properties:
+        capability_id: {type: string}
+        version: {type: string}
+        execution: {const: local}
+        external_allowed: {const: false}
+        limitations: {type: array, items: {type: string}}
+        targets:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [model, default, allowed, reason]
+            properties:
+              model: {type: string}
+              default: {type: boolean, description: The device's own model for this task.}
+              allowed: {type: boolean}
+              reason:
+                enum: [ALLOWED, NOT_APPROVED, STRUCTURED_OUTPUT_REQUIRED, TOOLS_NOT_ALLOWED, TASK_NOT_APPROVED, NOT_REGISTERED]
+
+    PlaygroundCapabilityRequest:
+      type: object
+      additionalProperties: false
+      required: [model, run]
+      properties:
+        model: {type: string, minLength: 1, description: A registered model ID from the preview.}
+        run:
+          description: The request of runCapability without tenant_id.
+          allOf:
+            - $ref: "#/components/schemas/CapabilityRunRequest"
+            - properties: {tenant_id: false}
+
+    PlaygroundCapabilityResult:
+      type: object
+      additionalProperties: false
+      required: [model, duration_ms, result]
+      properties:
+        model: {type: string, description: The pinned model that the engine confirmed.}
+        duration_ms: {type: integer, minimum: 0, description: Time in the gateway including the wait for the device.}
+        result:
+          $ref: "#/components/schemas/CapabilityRunResult"
 
     PlaygroundVisionAnalyzeRequest:
       type: object
@@ -5804,7 +5951,9 @@ components:
                 - RATE_LIMIT_UNAVAILABLE
                 - AUTH_BACKEND_UNAVAILABLE
                 - BACKEND_UNAVAILABLE
+                - MODEL_MISMATCH
                 - MODEL_UNAVAILABLE
+                - TARGET_NOT_ALLOWED
                 - TASK_UNAVAILABLE
                 - MODEL_NOT_FOUND
                 - MODEL_PROMOTION_UNAVAILABLE
