@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 from babilus_shared.stream_frames import sse_data
 
-from src.generation import Completion, Emit, Generation, Usage
+from src.generation import Completion, Emit, Generated, Generation, Usage
 
 _BASE = os.environ.get("VLLM_LLM_URL", "http://vllm-llm:8000/v1").rstrip("/")
 _URL = f"{_BASE}/chat/completions"
@@ -81,7 +81,7 @@ def _payload(request: Generation, *, stream: bool) -> dict[str, object]:
     return payload
 
 
-async def generate(client: httpx.AsyncClient, request: Generation) -> tuple[str, Usage]:
+async def generate(client: httpx.AsyncClient, request: Generation) -> Generated:
     response = await client.post(
         _URL, json=_payload(request, stream=False), timeout=_TIMEOUT
     )
@@ -93,7 +93,11 @@ async def generate(client: httpx.AsyncClient, request: Generation) -> tuple[str,
     message = choices[0].get("message") if isinstance(choices[0], dict) else None
     if not isinstance(message, dict):
         raise TypeError("vLLM choice missing message")
-    return str(message.get("content") or ""), _usage_from_openai_payload(data)
+    return (
+        str(message.get("content") or ""),
+        _usage_from_openai_payload(data),
+        data.get("model"),
+    )
 
 
 async def stream(

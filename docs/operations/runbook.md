@@ -261,7 +261,24 @@ sum by (component, phase, category) (increase(babilus_job_failures_total[15m]))
 | `delivery` | Check callback reachability and [delivery state](#callback-recovery). Inference may already have succeeded. |
 | `internal` | No known classification. Investigate the service without forwarding raw exceptions or job data. |
 
-These are per-process observations. A single job can have several attempts. Use PostgreSQL for durable counts, interrupted leases and reconciliation. For a specific `Job rejected` response, correlate the server-generated job ID and time with the consumer's private `job_failure` log. It includes the attempt, phase and category. The category stays out of polling and signed callback bodies. Keep job IDs out of metric labels.
+A refused job input also has a code. The same value appears as `error_code` in job status, the signed callback, the `job_failure` log and this counter. Other failures have no `error_code` label. Group final rejections by reason with this query.
+
+```promql
+sum by (error_code) (increase(babilus_job_failures_total{phase="failed",category="input"}[15m]))
+```
+
+| Code | First check |
+|---|---|
+| `SOURCE_URL_REJECTED` | The URL or a redirect breaks an address rule, or the host did not resolve at job start. The code does not say which. If the same source works at other times, check DNS on the consumer. |
+| `SOURCE_FORBIDDEN` | The source answered 401 or 403. Check expired signed URLs, hotlink rules and rate protection at the source. |
+| `SOURCE_NOT_FOUND` | The source answered 404 or 410. Check whether the job was submitted before the file was published. |
+| `SOURCE_HTTP_ERROR` | Another unusable status. 408, 429 and 5xx are retried instead and have no code. |
+| `MEDIA_TYPE_UNSUPPORTED` | A video, a web page or another unsupported format. A PDF is accepted only when every task is `text`. |
+| `MEDIA_TOO_LARGE` | Over 32 MiB. Size is checked first, so a large video reports this code. |
+| `MEDIA_PIXEL_LIMIT_EXCEEDED` | Over 50 million pixels across all frames. |
+| `MEDIA_INVALID` | Damaged, incomplete or undecodable content, or a compressed HTTP response. |
+
+These are per-process observations. A single job can have several attempts. Use PostgreSQL for durable counts, interrupted leases and reconciliation. For a specific `Job rejected` response, correlate the server-generated job ID and time with the consumer's private `job_failure` log. It includes the attempt, phase, category and any input code. The category stays out of polling and signed callback bodies. No output contains the source address, host, file name or response body. Keep job IDs out of metric labels.
 
 ### Chat workload
 

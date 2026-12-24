@@ -50,10 +50,11 @@ tools/.venv/bin/python -m tests.performance.device --worker-port "$PILOT_PORT" -
 | Denetim | Kapsam |
 |---|---|
 | [İstek kabulü](contract/check_admission.py) | İki veritabanında da tenant uyuşmazlığı, bakım modu, bozuk sayaçlar, devre dışı özellikler, kota, seçenekler ve iş türleri için 186 ret senaryosu. İşçi çağrıları, kullanım, iş, teslimat, denetim ve kuyruk kayıtları denetlenir. |
-| [API kaydı](contract/check_contract.py) | 88 yöntem ve yol için HTTP isteği, işlem kimlikleri, Bearer, yönetici kimliği, tenant hız sınırı ve `Retry-After` |
+| [API kaydı](contract/check_contract.py) | 90 yöntem ve yol için HTTP isteği, işlem kimlikleri, Bearer, yönetici kimliği, tenant hız sınırı ve `Retry-After` |
 | [Çevrimdışı demo](e2e/check_demo.py) | Geçersiz uygulama ayarları altında Rust geçidiyle ret, düzeltilmiş kaynağın kaldırılması, etiketli sabit yanıt, gerçek kuyruk ve imzalı sonuç. İzin verilmeyen bağlantılar ağ isteği göndermeden sınanır. |
 | [Yerel motorlar](parity/check_local_text.py) | Gerçek `llm-service` kodu ve doğrudan bağlantı, sentetik Ollama ve vLLM. Motor seçimi, gönderilen alanlar, JSON ve SSE yanıtları, bozuk veya eksik yanıt, süre sınırı, istemcinin ayrılması, yedek rota ve kuyruktaki zenginleştirme. Yalnız yeni kurulumda çalışır. |
 | [Yetenek API’si](parity/check_capabilities.py) | Taslak ve kayıtlı politika kararı, veri sınıfı, katalog görünürlüğü, sürüm izni ve iptali, eşleşen kaynaklar, kota ve kullanım. Reddedilen istekte iş, sağlayıcı çağrısı veya kullanım kaydı oluşmaması |
+| [Model karşılaştırması](parity/check_evaluate.py) | Model çağırmayan önizleme, onaysız modele hiçbir şey gönderilmemesi, aynı girdinin sabitlenen modele gitmesi, başka modelin yanıtının reddi, süre sınırı, canlı yönlendirme durumunun ve kurum kayıtlarının değişmemesi. Yanıtlar sentetiktir. |
 | [Yerel özet](parity/check_summary.py) | İzin iptali ve yeniden verilmesi, kaynak sürümü, bozuk önbellek, görev süresi, şema, kullanım ve CPU profilinde dış çağrı yapılmadan ret. Yerel işçi sentetiktir. |
 | [Editoryal özet](parity/check_evidence.py) | Dört sentetik vaka, iki dilde istem ve kaynaklar, eksik veya yanlış sürümle ret, kısmi sonuç döndürmeme, önbelleksiz kullanım ve yetki iptali. [Puanlama testi](../tools/ci/test_capabilities.py) geçerli atıfla yanlış tarihi ayrıca sınar. |
 | [Sohbet](parity/compare.py) ve [rota seçimi](parity/check_chat_routing.py) | JSON, SSE, varsayılan ve atanan model, süre sınırı, yetki engeli, iptal ve katalog değişimi |
@@ -72,6 +73,7 @@ tools/.venv/bin/python -m tests.performance.device --worker-port "$PILOT_PORT" -
 | [Tüketici](e2e/check_consumer.py) ve [hatalar](e2e/check_failures.py) | İki Rust geçidinden Rust tüketicisine altı etkin tür, iki kapalı tür, izin kaybı, eksik kuyruk indeksi, süreç ölümü, kurtarma |
 | [B02 iş tanılama](e2e/check_job_diagnostics.py) | Üç geçiş aşamasında hazır olma, örnek işin HTTP sonucu, 503 sonrası imzalı teslimat, aynı genel ret için iki ayrı iç neden ve [özel sayaçlar](../docs/operations/runbook.md#diagnose-job-failures) |
 | [Uygulama erişimi](e2e/check_app_access.py) | Aynı kurumdaki ikinci uygulama ve başka kurum için iş sınırı, idempotency tekrarı, görev izninin yalnız daralması, anahtar yenilemede kuyruktaki iş, iptal edilen anahtar, denetim kaydı ve kayıtlarda anahtar ya da metin bulunmaması |
+| [Girdi ret nedenleri](e2e/check_rejections.py) | Video, 403, 404, bozuk ve büyük dosya, piksel sınırı, izinsiz yönlendirme. Kodun iş yanıtında, imzalı teslimatta ve günlükte aynı olması, adresin hiçbirine yazılmaması, 503 için yeniden deneme |
 | [Teslimat](integration/check_delivery.py) ve [yeniden başlatma](e2e/check_rollback.py) | İmzalı gövde, 503 sonrası tekrar, iki tüketici, süresi dolan teslimat hakkı, tüketici yeniden başladığında bekleyen imzalı teslimatı tamamlama |
 | [GPU sahipliği](integration/check_gpu.py) | Tek ve çok cihaz eşlemesi, kilit yenileme, önceki sahip, bağlantı kopması, PostgreSQL kaybı ve Valkey kaydının değişimi |
 | [Servis kipi](e2e/check_service.py) | Ayrı işçi adresleri, şema ve anahtar hataları, sekiz gün bekleyen iş, imzalı teslimat, ölçümler, bakım ve kapanış |

@@ -53,6 +53,8 @@ jobs:
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
           python3 -I tests/distribution.py
           "$RUNNER_TEMP/cargo-deny" --locked check advisories licenses sources
+      - name: Test the pre-push hook with the real scanner
+        run: BABILUS_TEST_GITLEAKS="$RUNNER_TEMP/gitleaks" python3 -m unittest tools.ci.test_prepush
 
   scope:
     runs-on: ubuntu-24.04

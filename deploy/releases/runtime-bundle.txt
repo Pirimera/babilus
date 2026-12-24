@@ -20,6 +20,7 @@ tools/models/build-tr-face-index.py
 tools/README.md
 # The image checks and their tests only run from the checkout.
 tools/database/copy-queue-volume.sh
+tools/database/rename-database.sh
 tools/database/upgrade-postgres.sh
 tools/lib/common.sh
 tools/lib/release.py

@@ -39,6 +39,35 @@ impl Engine {
             Self::Vllm => "vllm-llm",
         }
     }
+
+    /// The engine field in a llm-service reply.
+    pub(crate) fn from_worker(name: &Value) -> Option<Self> {
+        match name.as_str()? {
+            "ollama" => Some(Self::Ollama),
+            "vllm" => Some(Self::Vllm),
+            _ => None,
+        }
+    }
+
+    fn name<'a>(self, model: &'a str, ollama_model: Option<&'a str>) -> &'a str {
+        match self {
+            Self::Ollama => ollama_model.unwrap_or(model).trim(),
+            Self::Vllm => model.strip_prefix(PINNED).unwrap_or(model),
+        }
+    }
+
+    /// Whether the engine itself names the requested model. A missing name proves nothing.
+    pub(crate) fn answered_as(
+        self,
+        model: &str,
+        ollama_model: Option<&str>,
+        reported: &Value,
+    ) -> bool {
+        let name = self.name(model, ollama_model);
+        reported.as_str().is_some_and(|found| {
+            found == name || (self == Self::Ollama && found.strip_suffix(":latest") == Some(name))
+        })
+    }
 }
 
 /// LLM_ENGINE. Only `Auto` may choose Ollama when vLLM does not serve a model.
@@ -95,10 +124,7 @@ pub(crate) struct Input<'a> {
 
 impl Input<'_> {
     fn name(&self, engine: Engine) -> &str {
-        match engine {
-            Engine::Ollama => self.ollama_model.unwrap_or(self.model).trim(),
-            Engine::Vllm => self.model.strip_prefix(PINNED).unwrap_or(self.model),
-        }
+        engine.name(self.model, self.ollama_model)
     }
 
     fn json_mode(&self) -> bool {
@@ -256,6 +282,8 @@ pub(crate) struct Reply {
     pub engine: Engine,
     pub output: String,
     pub usage: Value,
+    /// The engine named the requested model in its own reply.
+    pub confirmed: bool,
 }
 
 pub(crate) async fn complete(
@@ -278,6 +306,7 @@ pub(crate) async fn complete(
         engine,
         output: settled(text.as_str().ok_or(())?.to_owned()).ok_or(())?,
         usage: usage.unwrap_or_default(),
+        confirmed: engine.answered_as(input.model, input.ollama_model, &body["model"]),
     })
 }
 
@@ -440,6 +469,18 @@ mod tests {
             json!([{"role":"user","content":"prompt"}])
         );
         assert!(body.get("response_format").is_none());
+    }
+
+    #[test]
+    fn only_the_name_from_the_engine_confirms_a_model() {
+        let ollama = |found: Value| Engine::Ollama.answered_as("a", Some("a:7b"), &found);
+        assert!(ollama(json!("a:7b")));
+        for other in [json!("a"), json!("a:7b-q4"), json!("b"), Value::Null] {
+            assert!(!ollama(other));
+        }
+        assert!(Engine::Ollama.answered_as("a", None, &json!("a:latest")));
+        assert!(Engine::Vllm.answered_as("vllm:x/a", Some("a:7b"), &json!("x/a")));
+        assert!(!Engine::Vllm.answered_as("x/a", None, &json!("x/a:latest")));
     }
 
     #[test]

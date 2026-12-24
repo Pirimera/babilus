@@ -51,6 +51,7 @@ Use [verify-release](.agents/skills/verify-release/SKILL.md) for CI, images, Com
 - Inspect the current diff and nearby tests. Preserve unrelated changes. Keep a change focused on the requested outcome and update affected examples and runbooks.
 - Use Linux or WSL for POSIX scripts. Python services use 3.11, a shared `uv.lock` and separate environments. Run `python3 tools/dev/sync-python.py tools --dev` or replace `tools` with a service path. Use the pinned resolver for intentional dependency changes.
 - Run checks proportional to the change. For example, run `bash tests/verify.sh` for gateway work. For config changes run `bash tools/ci/validate-config.sh`. See the [script catalog](tools/README.md), [CI](.github/workflows/ci.yml) and [Rust image checks](.github/workflows/rust-images.yml) for prerequisites and full checks.
+- This repository is public. Before the first push from a clone, enable the [pre-push hook](CONTRIBUTING.md#before-every-push) with `python3 tools/ci/prepush.py --enable`. Never bypass it with `--no-verify`. Fix the cause, and report skipped checks.
 - Use disposable stores for integration tests. Report skipped checks and distinguish mocks, emulation, native startup and real inference. Include relevant risks and rollback steps for stateful changes.
 
 ## Operational boundaries

@@ -16,7 +16,7 @@ from tests.contract.client import ContractClient
 from tests.e2e.check_consumer import Pipeline
 from tests.parity.check_text import patch_policy
 from tests.parity.consumer import consume
-from tests.parity.environment import ROLES, gateways
+from tests.parity.environment import MODEL, ROLES, gateways
 
 SUBMIT = "/v1/jobs/submit"
 QUOTE = "capability.evidence.quote@1.0.0"
@@ -236,6 +236,24 @@ async def permissions(app, access, key):
         ),
     ):
         await app.call(method, url, 403, "FEATURE_DISABLED", key=key, **extra)
+
+    # Model comparison is an administrator tool, whatever the record lists.
+    evaluate = "/v1/admin/playground/capabilities/publishing.proofread"
+    draft = {
+        "model": MODEL,
+        "run": {
+            "version": "0.1.0",
+            "locale": "tr",
+            "input": {"title": TEXT, "body": TEXT},
+        },
+    }
+    await app.call(
+        "PATCH",
+        path("normal", access),
+        json={"permissions": ["capability.publishing.proofread@0.1.0"]},
+    )
+    await app.call("GET", evaluate + "/versions/0.1.0", 401, "UNAUTHORIZED", key=key)
+    await app.call("POST", evaluate + "/run", 401, "UNAUTHORIZED", key=key, json=draft)
 
     # Speech itself is allowed, but a stored voice belongs to the whole tenant.
     await app.call("PATCH", path("normal", access), json={"permissions": ["audio_tts"]})

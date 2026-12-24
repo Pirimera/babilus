@@ -20,7 +20,7 @@ PUBLIC_CONSOLE = (
 
 def operations():
     validate(SPEC)
-    assert len(OPERATIONS) == sum(len(item) for item in SPEC["paths"].values()) == 88
+    assert len(OPERATIONS) == sum(len(item) for item in SPEC["paths"].values()) == 90
     return {
         name: (method.upper(), path) for name, (method, path, _) in OPERATIONS.items()
     }
@@ -171,7 +171,7 @@ async def main():
                             await probe_console(keys["console"][name], url, keys, ops)
                             await probe(client, keys, ops, name)
                             for method, path in ops.values():
-                                if (
+                                if method == "POST" and (
                                     path.startswith(
                                         ("/v1/text/", "/v1/admin/playground/")
                                     )
@@ -213,7 +213,7 @@ async def main():
                                 ), table
                             assert not await redis.keys("queue:jobs:*")
         assert not worker.calls
-    print("88 HTTP operations, route labels, identity and per-tenant rate limits OK")
+    print("90 HTTP operations, route labels, identity and per-tenant rate limits OK")
 
 
 if __name__ == "__main__":
