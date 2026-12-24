@@ -6,6 +6,7 @@
 !bunfig.toml
 !apps/console/**
 !packages/publikit/**
+!capabilities/publishing/proofread/eval/cases.jsonl
 **/node_modules
 **/dist
 **/.env*

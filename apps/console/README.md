@@ -1,6 +1,6 @@
 # Console
 
-React successor to the [ops console](../ops-console/). It signs people in with their own [console account](../../docs/operations/runbook.md#console-accounts), sets up new accounts and shows gateway readiness. Keep using the ops console for administration.
+React successor to the [ops console](../ops-console/). It signs people in with their own [console account](../../docs/operations/runbook.md#console-accounts), sets up new accounts, shows gateway readiness and compares local models on one text. Keep using the ops console for administration.
 
 The [image](Dockerfile) serves the built files with Nginx and forwards `/v1/admin`, `/v1/console` and `/ready` to the gateway's console listener. It holds no credentials. Follow [Console accounts](../../docs/operations/runbook.md#console-accounts) to run it.
 
@@ -15,5 +15,15 @@ bun run typecheck && bun run test && bun run build
 The development server listens on `http://127.0.0.1:5173` and sends `/v1` and `/ready` to the gateway's console listener at `http://127.0.0.1:3082`. Set `CONSOLE_API` to use another address. The gateway needs `CONSOLE_ORIGIN=http://127.0.0.1:5173`, and `http://localhost:5173` counts as a different origin. The session cookie is `Secure`, so use a browser that accepts such cookies on loopback.
 
 A setup link has the form `/#setup=TOKEN`. The page removes the token from the address bar and draws the QR code locally. The CSRF token stays in memory. A 401 from the session check returns the browser to the sign-in form within a minute.
+
+## Evaluate
+
+An `operator` or `admin` can run `publishing.proofread` on one Turkish text with one or two local models and mark each finding as correct or false. The page lists the device's own model and the models the operator [approved for capabilities](../../config/README.md#optional-second-local-capability-model). A second model needs `text_generate` in its `tasks`.
+
+A preview calls no model. A run sends the text to each allowed model once, one after the other, without fallback or result cache. A failed model does not hide the result of the other one. The gateway drops an answer when the engine names another model. This check needs an `llm-service` image from the same release as the gateway.
+
+Texts, answers and marks stay in the open page and are never saved. The gateway counts successful requests and writes an audit record with the capability and model, without the text. A run changes neither tenant policy nor live routing. The examples come from the [capability package](../../capabilities/publishing/proofread/README.md) and are synthetic.
+
+## Interface parts
 
 Import UI parts from `@publikit/ui` and its public entry points. See [Publikit packages](../../packages/publikit/README.md) for updates and the later move to npm.

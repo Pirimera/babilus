@@ -8,7 +8,7 @@ from typing import Protocol
 import httpx
 
 from src import ollama_client, vllm_client
-from src.generation import Completion, Emit, Generation, Usage
+from src.generation import Completion, Emit, Generated, Generation
 
 
 class Engine(Protocol):
@@ -16,7 +16,7 @@ class Engine(Protocol):
 
     async def generate(
         self, client: httpx.AsyncClient, request: Generation
-    ) -> tuple[str, Usage]: ...
+    ) -> Generated: ...
 
     async def stream(
         self, client: httpx.AsyncClient, request: Generation, emit: Emit

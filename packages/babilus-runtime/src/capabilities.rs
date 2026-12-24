@@ -1,4 +1,6 @@
 //! Tenant-scoped local capabilities. Pinned packs select a reviewed behaviour as data.
+mod evaluate;
+
 use crate::{
     Error, Gateway,
     findings::{self, Document, Rules},
@@ -204,6 +206,7 @@ pub fn routes() -> Router<Gateway> {
             get(detail),
         )
         .route("/v1/capabilities/{capability_id}/run", post(run))
+        .merge(evaluate::routes())
 }
 
 #[derive(Deserialize, Serialize)]

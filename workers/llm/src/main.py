@@ -73,12 +73,14 @@ async def infer(payload: dict[str, object]) -> dict[str, object]:
     client = app.state.client
     async with asyncio.timeout(_timeout_seconds(payload)):
         engine = await resolve_engine(client, request.model)
-        output, usage = await engine.generate(client, request)
+        output, usage, answered = await engine.generate(client, request)
     response = responses.completed(
         SERVICE,
         model=payload.get("model"),
         output=strip_model_thinking(output),
         engine=engine.NAME,
+        # "model" repeats the request. Only this field can show another model.
+        engine_model=answered,
     )
     if usage is not None:
         response["usage"] = usage

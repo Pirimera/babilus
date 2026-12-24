@@ -12,6 +12,9 @@ pub(super) struct Plan {
     pub payload: Value,
     pub targets: Vec<Target>,
     pub deadline: Instant,
+    /// An administrator's capability run on one model. Only the admin playground uses
+    /// the reserved tenant, so no tenant request can produce this.
+    pub pinned: bool,
 }
 
 pub(crate) struct Target {
@@ -548,8 +551,40 @@ impl Plan {
             payload,
             targets: route.targets,
             deadline: route.deadline,
+            pinned: capability.is_some() && tenant == super::PLAYGROUND,
         })
     }
+}
+
+/// Why the operator's device profile does not let this model run a capability task.
+pub(crate) fn refusal(
+    devices: &Value,
+    registry: &Value,
+    device: &str,
+    model: &str,
+    task: &str,
+) -> Option<&'static str> {
+    let profile = &devices["profiles"][device];
+    let default = profile["models"]["llm"].as_str().unwrap_or_default();
+    let approval = &profile["capability_models"][model];
+    if default.is_empty() || (model != default && !approval.is_object()) {
+        return Some("NOT_APPROVED");
+    }
+    if model != default {
+        if approval["structured_output"] != true {
+            return Some("STRUCTURED_OUTPUT_REQUIRED");
+        }
+        if approval["tools"] != json!([]) {
+            return Some("TOOLS_NOT_ALLOWED");
+        }
+        if !approval["tasks"]
+            .as_array()
+            .is_some_and(|tasks| tasks.iter().any(|t| t == task))
+        {
+            return Some("TASK_NOT_APPROVED");
+        }
+    }
+    (registry["registry"][model]["family"] != "llm").then_some("NOT_REGISTERED")
 }
 
 impl LocalCapability<'_> {
@@ -569,22 +604,12 @@ impl LocalCapability<'_> {
             .as_str()
             .ok_or_else(Error::task_unavailable)?;
         let model = policy["models"][self.grant].as_str().unwrap_or(default);
-        if model != default {
-            let approval = &devices["profiles"][device]["capability_models"][model];
-            if default.is_empty()
-                || approval["structured_output"] != true
-                || approval["tools"] != json!([])
-                || !approval["tasks"]
-                    .as_array()
-                    .is_some_and(|tasks| tasks.iter().any(|t| t == self.task))
-            {
-                return Err(Error::task_unavailable());
-            }
+        if refusal(&devices, &registry, device, model, self.task).is_some() {
+            return Err(Error::task_unavailable());
         }
         let provider = &route.providers["providers"]["local_llm"];
         route.targets.retain(|t| t.local() && t.model == model);
         if route.targets.is_empty()
-            || registry["registry"][model]["family"] != "llm"
             || provider["tier"] != "local"
             || provider["worker_service"] != "llm-service"
         {
