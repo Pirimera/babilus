@@ -80,7 +80,9 @@ def isolate() -> None:
     for name in [key for key in os.environ if key.startswith("GITLEAKS_")]:
         del os.environ[name]
     # A root commit is a normal commit for the scan. Git has no option for this.
+    # Replace refs change history only in this clone. A push sends the original.
     os.environ |= {
+        "GIT_NO_REPLACE_OBJECTS": "1",
         "GIT_CONFIG_COUNT": "1",
         "GIT_CONFIG_KEY_0": "log.showRoot",
         "GIT_CONFIG_VALUE_0": "true",

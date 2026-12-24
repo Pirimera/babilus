@@ -287,6 +287,11 @@ class PushTests(unittest.TestCase):
             "did not complete", self.blocks("origin", "feature", STUB_COUNT="0")
         )
 
+    def test_replace_refs_do_not_hide_a_commit(self) -> None:
+        self.leak()
+        self.git("replace", "main", "feature")
+        self.blocks("origin", "feature")
+
     def test_root_commit_is_scanned(self) -> None:
         self.git("config", "log.showRoot", "false")
         self.git("switch", "-q", "--orphan", "root")
