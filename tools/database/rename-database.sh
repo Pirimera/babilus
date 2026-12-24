@@ -31,8 +31,10 @@ taken="$(sql "$old" <<< "SELECT rolname FROM pg_roles WHERE rolname <> :'admin'
 [[ -z "$taken" ]] || fail "These roles already use the name $new. Nothing changed:
 $taken"
 # Print no query text or address. Either could hold private data.
+# Autovacuum workers are no clients. RENAME ends them itself and lets no new one start.
 for ((i=0; i<5; i++)); do
-    clients="$(sql "$old" <<< "SELECT pid, usename, application_name FROM pg_stat_activity WHERE datname = :'old'")"
+    clients="$(sql "$old" <<< "SELECT pid, usename, application_name FROM pg_stat_activity
+        WHERE datname = :'old' AND backend_type <> 'autovacuum worker'")"
     [[ -n "$clients" ]] || break
     # The container health check connects for a moment. A service stays connected.
     sleep 1
