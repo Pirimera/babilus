@@ -37,7 +37,8 @@ found = re.findall("ghp_[0-9A-Za-z]{{36}}", log)
 item = dict(RuleID="github-pat", File="notes.txt", StartLine=1, Commit="0" * 40)
 with open(options["report-path"], "w") as report:
     json.dump([item] * len(found), report)
-print("INF 1 commits scanned.")
+commits = subprocess.check_output(["git", "rev-list", "--count", *options["log-opts"].split("--pretty=medium ")[1].split()], text=True)
+print("INF " + os.environ.get("STUB_COUNT", commits.strip()) + " commits scanned.")
 raise SystemExit(int(options["exit-code"]) if found else 0)
 """
 CHECKS = """import os, sys
@@ -222,11 +223,22 @@ class PushTests(unittest.TestCase):
         self.git("push", "-q", "--no-verify", "origin", "feature")
         self.commit("a.txt", "a")
         self.assertIn("Secret scan of 1 outgoing", self.passes("origin", "feature"))
-        # Tracking refs of the fetch URL say nothing about another destination.
-        self.git("init", "-q", "--bare", str(self.top / "second.git"), cwd=self.top)
-        self.git("remote", "set-url", "--push", "origin", str(self.top / "second.git"))
+        # Tracking refs of the previous URL say nothing about another destination.
+        second = str(self.top / "second.git")
+        self.git("init", "-q", "--bare", second, cwd=self.top)
+        self.blocks(second, "feature")
+        self.git("remote", "set-url", "--push", "origin", second)
         self.blocks("origin", "feature")
-        self.blocks(str(self.top / "second.git"), "feature")
+        self.git("remote", "set-url", "origin", second)
+        self.blocks("origin", "feature")
+
+    def test_commit_that_left_the_remote_is_scanned_again(self) -> None:
+        self.leak()
+        self.git("push", "-q", "--no-verify", "origin", "feature")
+        remote = self.top / "remote.git"
+        self.git("update-ref", "-d", "refs/heads/feature", cwd=remote)
+        self.assertTrue(self.git("rev-parse", "origin/feature"))
+        self.blocks("origin", "feature")
 
     def test_missing_scanner_blocks_with_instructions(self) -> None:
         self.commit("a.txt", "a")
@@ -251,7 +263,36 @@ class PushTests(unittest.TestCase):
             redirect_stderr(error),
             self.assertRaisesRegex(prepush.Blocked, "did not complete"),
         ):
-            prepush.scan(["1" * 40], 1)
+            prepush.scan(["1" * 40], ["1" * 40])
+
+    def test_personal_git_settings_do_not_hide_a_secret(self) -> None:
+        token = self.leak()
+        for setting in (
+            "color.ui=always",
+            "format.pretty=oneline",
+            "log.date=relative",
+            "log.showRoot=false",
+            "diff.noprefix=true",
+        ):
+            with self.subTest(setting=setting):
+                name, value = setting.split("=")
+                self.git("config", name, value)
+                self.assertNotIn(token, self.blocks("origin", "feature"))
+                self.git("config", "--unset", name)
+
+    @unittest.skipIf(REAL, "Needs a scanner that reads no commit")
+    def test_scan_that_misses_commits_blocks(self) -> None:
+        self.commit("a.txt", "a")
+        self.assertIn(
+            "did not complete", self.blocks("origin", "feature", STUB_COUNT="0")
+        )
+
+    def test_root_commit_is_scanned(self) -> None:
+        self.git("config", "log.showRoot", "false")
+        self.git("switch", "-q", "--orphan", "root")
+        self.leak()
+        self.git("switch", "-q", "feature")
+        self.blocks("origin", "root")
 
     def test_fast_checks_block_or_are_reported_as_skipped(self) -> None:
         self.commit("a.txt", "a")

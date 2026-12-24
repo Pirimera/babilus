@@ -30,6 +30,17 @@ ARCHIVES = {
     "windows_arm64.zip": "b95f5e4f5c425cedca7ee203d9afd29597e692c4924a12ed42f970537c72cc0f",
 }
 LEAKS = 3
+# Personal settings such as color.ui=always make gitleaks read no commit and still exit 0.
+LOG_OPTIONS = (
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-color",
+    "--no-decorate",
+    "--no-show-signature",
+    "--date=default",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+)
 
 
 class Blocked(Exception):
@@ -40,9 +51,15 @@ def say(message: str) -> None:
     print(message, file=sys.stderr, flush=True)
 
 
-def git(*args: str) -> str:
+def git(*args: str, data: str = "") -> str:
     result = subprocess.run(
-        ["git", *args], cwd=ROOT, capture_output=True, encoding="utf-8", check=False
+        ["git", *args],
+        cwd=ROOT,
+        input=data,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
     )
     if result.returncode:
         raise Blocked(f"git {args[0]} failed: {result.stderr.strip()}")
@@ -62,6 +79,12 @@ def isolate() -> None:
     # CI scans with the default rules, so a personal configuration must not apply.
     for name in [key for key in os.environ if key.startswith("GITLEAKS_")]:
         del os.environ[name]
+    # A root commit is a normal commit for the scan. Git has no option for this.
+    os.environ |= {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "log.showRoot",
+        "GIT_CONFIG_VALUE_0": "true",
+    }
 
 
 def private_copy() -> Path:
@@ -148,19 +171,51 @@ def enable() -> None:
     say("Undo with: git config --local --unset core.hooksPath")
 
 
-def outgoing(tips: list[str], known: list[str], remote: str, url: str) -> list[str]:
-    """Select commits that the destination does not have yet."""
-    published = [oid for oid in known if git_ok("cat-file", "-e", oid + "^{commit}")]
-    # Tracking refs describe the fetch URL. Trust them only when the push goes there.
-    if remote in git("remote").splitlines() and url in (
-        "",
-        git("remote", "get-url", remote),
-    ):
-        published.append(f"--remotes={remote}")
-    return [*tips, "--not", *published] if published else tips
+def outgoing(tips: list[str], destination: str) -> list[str]:
+    """List commits that the destination does not have yet, then boundaries with a dash.
+
+    Ask the destination. Local tracking refs can be stale or belong to a previous URL.
+    """
+    published = []
+    try:
+        refs = git("ls-remote", destination).splitlines()
+    except Blocked:
+        say("Cannot list the remote. The scan covers the whole history instead.")
+    else:
+        oids = sorted({line.split("\t")[0] for line in refs})
+        # The remote can have objects that this clone never fetched.
+        objects = git(
+            "cat-file",
+            "--batch-check",
+            data="".join(f"{oid}^{{commit}}\n" for oid in oids),
+        )
+        rows = [line.split() for line in objects.splitlines()]
+        published = [row[0] for row in rows if row[1] == "commit"]
+    lines = [*tips, *(f"^{oid}" for oid in published)]
+    return git("rev-list", "--boundary", "--stdin", data="\n".join(lines)).split()
 
 
-def scan(revisions: list[str], count: int) -> None:
+def text_commits(revisions: list[str]) -> int:
+    """Count the commits with added text. gitleaks reports at least this many."""
+    log = git(
+        "log",
+        "--no-merges",
+        *LOG_OPTIONS,
+        "--format=tformat:@",
+        "--numstat",
+        *revisions,
+    )
+    return sum(
+        bool(re.search(r"^[1-9]\d*\t", commit, re.MULTILINE))
+        for commit in re.split(r"^@$", log, flags=re.MULTILINE)
+    )
+
+
+def scan(tips: list[str], listing: list[str]) -> None:
+    # The published boundaries describe the range in few arguments.
+    count = sum(not oid.startswith("-") for oid in listing)
+    published = [oid[1:] for oid in listing if oid.startswith("-")]
+    revisions = [*tips, "--not", *published] if published else tips
     scanner = find_scanner()
     if not scanner:
         raise Blocked(
@@ -170,8 +225,7 @@ def scan(revisions: list[str], count: int) -> None:
             f"https://github.com/gitleaks/gitleaks/releases/tag/v{GITLEAKS}"
         )
     say(f"Secret scan of {count} outgoing commit(s)")
-    # Personal diff settings can produce patches that gitleaks does not parse.
-    options = ["--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", *revisions]
+    options = [*LOG_OPTIONS, "--pretty=medium", *revisions]
     with tempfile.TemporaryDirectory() as temp:
         report = Path(temp) / "report.json"
         result = subprocess.run(
@@ -206,11 +260,13 @@ def scan(revisions: list[str], count: int) -> None:
                 "possible secrets found (values hidden). Remove them from every "
                 "outgoing commit. A later commit that deletes the line is not enough."
             )
-    # gitleaks 8.30 exits with 0 when git log fails. Its log is the only sign.
+    # gitleaks 8.30 exits with 0 when git log fails or its output is unreadable.
+    scanned = re.search(r"(\d+) commits scanned", result.stdout)
     if (
         result.returncode
         or re.search(r"\b(ERR|FTL)\b", result.stdout)
-        or "commits scanned" not in result.stdout
+        or not scanned
+        or int(scanned[1]) < text_commits(revisions)
     ):
         raise Blocked("the secret scan did not complete.\n" + result.stdout.strip())
 
@@ -248,13 +304,12 @@ def check_push(lines: list[str], remote: str, url: str) -> None:
         say("Nothing to scan: the push only deletes refs.")
         return
     commits = [git("rev-parse", "--verify", tip + "^{commit}") for tip in tips]
-    known = [old for _, _, _, old in updates if set(old) != {"0"}]
-    revisions = outgoing(commits, known, remote, url)
-    new = set(git("rev-list", *revisions).split())
+    listing = outgoing(commits, url)
+    new = {oid for oid in listing if not oid.startswith("-")}
     if not new:
         say("Nothing to scan: the remote already has these commits.")
         return
-    scan(revisions, len(new))
+    scan(commits, listing)
     head = git("rev-parse", "HEAD")
     if head in commits and head in new:
         fast_checks(remote)
@@ -282,10 +337,10 @@ def main() -> int:
         if args.hook:
             check_push(sys.stdin.read().splitlines(), *args.hook)
         else:
-            revisions = outgoing([git("rev-parse", "HEAD")], [], "origin", "")
-            count = len(git("rev-list", *revisions).split())
-            if count:
-                scan(revisions, count)
+            head = git("rev-parse", "HEAD")
+            listing = outgoing([head], "origin")
+            if listing:
+                scan([head], listing)
             else:
                 say("Nothing to scan: origin already has HEAD.")
             fast_checks("origin")
