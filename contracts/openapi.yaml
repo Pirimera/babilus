@@ -303,6 +303,14 @@ paths:
         an empty findings list means that the listed checks completed. A timeout or
         provider failure returns 502. The result never contains a rewritten document.
 
+        publishing.proofread 0.2.0 adds a terminology check with the active glossary of the
+        workspace. The gateway matches the terms itself and never sends the glossary to a
+        model. output.glossary names the version and checks lists what finished. If the
+        workspace requires a glossary and none is active for the language, the run stops
+        with GLOSSARY_REQUIRED before any model call. If the model fails or its reply is
+        unusable, a 200 with status partial and code PARTIAL_RESULT carries the finished
+        terminology check. Never show such a report as a document without findings.
+
         Discovery lists the versions this gateway can run and their modes.
 
         Each success including a cache hit or insufficient_evidence is a new run and counts as
@@ -352,6 +360,7 @@ paths:
                   error: {code: TENANT_MISMATCH, message: tenant_id does not match the authenticated tenant}
         "404":
           $ref: "#/components/responses/CapabilityNotFound"
+        "409": {$ref: "#/components/responses/GlossaryRequired"}
         "422":
           description: Invalid request, including duplicate references, wrong input or source count.
           content:
@@ -806,6 +815,9 @@ paths:
         INFERENCE_FAILED after bounded retries of a timeout or provider failure, or
         SCHEMA_VALIDATION_FAILED without a retry. A failed job has no capability
         result, so it cannot be read as an empty findings list.
+        publishing.proofread 0.2.0 keeps the glossary version that is active when the job
+        is accepted. If the model still fails on the last attempt, the job completes with
+        a partial report instead.
       operationId: submitJob
       security:
         - bearerAuth: []
@@ -946,6 +958,8 @@ paths:
             IDEMPOTENCY_CONFLICT. The caller already used this key for a different
             request, callback URL or signing key, or the original request cannot be
             verified. The existing job and its callback settings remain unchanged.
+            GLOSSARY_REQUIRED for a capability.run that needs the active glossary of the
+            workspace when there is none. No job was stored.
           content:
             application/json:
               schema:
@@ -1555,6 +1569,157 @@ paths:
         "403": {$ref: "#/components/responses/ConsoleForbidden"}
         "404": {$ref: "#/components/responses/AppAccessNotFound"}
         "503": {$ref: "#/components/responses/PolicyUnavailable"}
+
+  /v1/admin/tenants/{tenant_id}/glossary:
+    get:
+      tags: [admin]
+      operationId: listGlossaries
+      summary: List glossary versions and the active one
+      description: |
+        Never returns an entry. The tenant __platform_playground__ holds the glossary of
+        the evaluation page. No other operation of a workspace reads it.
+      x-required-role: viewer
+      security:
+        - adminAuth: []
+        - consoleSession: []
+      parameters:
+        - $ref: "#/components/parameters/TenantIdPath"
+      responses:
+        "200": {$ref: "#/components/responses/GlossaryOverview"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/ConsoleForbidden"}
+        "404": {$ref: "#/components/responses/GlossaryNotFound"}
+        "503": {$ref: "#/components/responses/GlossaryUnavailable"}
+
+  /v1/admin/tenants/{tenant_id}/glossary/versions:
+    post:
+      tags: [admin]
+      operationId: createGlossaryDraft
+      summary: Store a glossary draft with the next version number
+      description: |
+        A stored draft does not change. Send a corrected document again to get the next
+        number. The answer lists conflicts that prevent publication.
+      x-required-role: operator
+      security:
+        - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/TenantIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/GlossaryDraft"}
+      responses:
+        "201":
+          description: Stored draft
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/GlossaryVersion"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/ConsoleForbidden"}
+        "404": {$ref: "#/components/responses/GlossaryNotFound"}
+        "422": {$ref: "#/components/responses/InvalidRequest"}
+        "503": {$ref: "#/components/responses/GlossaryUnavailable"}
+
+  /v1/admin/tenants/{tenant_id}/glossary/versions/{glossary}:
+    get:
+      tags: [admin]
+      operationId: getGlossaryVersion
+      summary: Read one glossary version with its entries
+      x-required-role: operator
+      security:
+        - adminAuth: []
+        - consoleSession: []
+      parameters:
+        - $ref: "#/components/parameters/TenantIdPath"
+        - $ref: "#/components/parameters/GlossaryPath"
+      responses:
+        "200":
+          description: Glossary version
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/GlossaryVersion"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/ConsoleForbidden"}
+        "404": {$ref: "#/components/responses/GlossaryNotFound"}
+        "503": {$ref: "#/components/responses/GlossaryUnavailable"}
+
+  /v1/admin/tenants/{tenant_id}/glossary/versions/{glossary}/publish:
+    post:
+      tags: [admin]
+      operationId: publishGlossaryVersion
+      summary: Publish a draft without selecting it
+      description: A published version never changes. Repeating the request changes nothing.
+      x-required-role: admin
+      security:
+        - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/TenantIdPath"
+        - $ref: "#/components/parameters/GlossaryPath"
+      responses:
+        "200":
+          description: Published version
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/GlossaryVersion"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/ConsoleForbidden"}
+        "404": {$ref: "#/components/responses/GlossaryNotFound"}
+        "409":
+          description: GLOSSARY_CONFLICT. Entries contradict each other. Read the draft for their IDs.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+        "503": {$ref: "#/components/responses/GlossaryUnavailable"}
+
+  /v1/admin/tenants/{tenant_id}/glossary/active:
+    put:
+      tags: [admin]
+      operationId: setActiveGlossary
+      summary: Select the active glossary version, including an earlier one
+      description: |
+        New runs and newly accepted jobs use the selection at once. Accepted jobs keep
+        their version. With required set, a run without an active glossary in the
+        language of its document stops with GLOSSARY_REQUIRED before any model call.
+      x-required-role: admin
+      security:
+        - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/TenantIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [glossary, required]
+              properties:
+                glossary:
+                  description: A published version. Null removes the selection.
+                  oneOf:
+                    - $ref: "#/components/schemas/GlossaryReference"
+                    - type: "null"
+                required: {type: boolean}
+            example: {glossary: yayin-tr@4, required: true}
+      responses:
+        "200": {$ref: "#/components/responses/GlossaryOverview"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/ConsoleForbidden"}
+        "404": {$ref: "#/components/responses/GlossaryNotFound"}
+        "409":
+          description: GLOSSARY_NOT_PUBLISHED. A draft cannot be active. The selection is unchanged.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+        "422": {$ref: "#/components/responses/InvalidRequest"}
+        "503": {$ref: "#/components/responses/GlossaryUnavailable"}
 
   /v1/admin/usage:
     get:
@@ -3545,6 +3710,9 @@ paths:
         report that name. The input and the answer are not stored or logged. An
         audit record names the capability and the model. A run changes neither tenant
         policy nor live routing. The public capability API does not accept a model.
+        A version with a glossary check uses the active glossary of the tenant
+        __platform_playground__, never one of a workspace. A failed model is always an
+        error here and never a partial report.
       operationId: adminPlaygroundCapabilityRun
       x-required-role: operator
       security:
@@ -3579,6 +3747,7 @@ paths:
                   error: {code: TARGET_NOT_ALLOWED, message: This model is not approved for the capability}
         "404":
           $ref: "#/components/responses/CapabilityNotFound"
+        "409": {$ref: "#/components/responses/GlossaryRequired"}
         "422":
           $ref: "#/components/responses/InvalidRequest"
         "429":
@@ -4015,6 +4184,11 @@ components:
       in: path
       required: true
       schema: {type: string, format: uuid}
+    GlossaryPath:
+      name: glossary
+      in: path
+      required: true
+      schema: {type: string, pattern: '^[A-Za-z0-9_-]{1,48}@[1-9][0-9]*$'}
     JobId:
       name: job_id
       in: path
@@ -4057,6 +4231,48 @@ components:
       description: >-
         ACCESS_REVOKED for a permanently revoked record. ROTATION_IN_PROGRESS when two
         secrets are already valid. No write took place.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+    GlossaryOverview:
+      description: Versions of this tenant, newest first in each glossary
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [tenant_id, active, required, versions]
+            properties:
+              tenant_id: {type: string}
+              active: {type: [string, "null"], pattern: '^[A-Za-z0-9_-]{1,48}@[1-9][0-9]*$'}
+              required: {type: boolean}
+              versions:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [glossary, language, status, entry_count, created_at, published_at]
+                  properties:
+                    glossary: {$ref: "#/components/schemas/GlossaryReference"}
+                    language: {enum: [tr, en]}
+                    status: {enum: [draft, published]}
+                    entry_count: {type: integer, minimum: 1}
+                    created_at: {type: string, format: date-time}
+                    published_at: {type: [string, "null"], format: date-time}
+    GlossaryNotFound:
+      description: TENANT_NOT_SYNCED, or GLOSSARY_NOT_FOUND for a version this tenant does not have.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+    GlossaryRequired:
+      description: >-
+        GLOSSARY_REQUIRED. The workspace requires a glossary and none is active for the
+        language of the document. No model was called.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+    GlossaryUnavailable:
+      description: GLOSSARY_STORE_UNAVAILABLE. No write took place.
       content:
         application/json:
           schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
@@ -4225,6 +4441,78 @@ components:
             $ref: "#/components/schemas/HTTPErrorResponse"
 
   schemas:
+    GlossaryReference:
+      type: string
+      description: Glossary ID and version. Findings add the entry ID, as in yayin-tr@4/T01.
+      pattern: '^[A-Za-z0-9_-]{1,48}@[1-9][0-9]*$'
+    GlossaryTerm:
+      type: string
+      description: |
+        One line that starts and ends with a letter or digit, without double spaces.
+      minLength: 1
+      maxLength: 200
+      pattern: '\S'
+    GlossaryEntry:
+      type: object
+      additionalProperties: false
+      required: [id, variants, preferred, reason]
+      properties:
+        id: {type: string, pattern: '^[A-Za-z0-9_-]{1,32}$'}
+        variants:
+          type: array
+          description: |
+            Unwanted forms, matched as whole words regardless of case. In a Turkish glossary
+            i and İ are one letter and ı and I are another.
+          minItems: 1
+          maxItems: 20
+          items: {$ref: "#/components/schemas/GlossaryTerm"}
+        preferred: {$ref: "#/components/schemas/GlossaryTerm"}
+        reason: {type: string, minLength: 1, maxLength: 512, pattern: '\S'}
+        exceptions:
+          type: array
+          description: Names and phrases that stay unchanged, compared with their exact case.
+          maxItems: 20
+          uniqueItems: true
+          items: {$ref: "#/components/schemas/GlossaryTerm"}
+    GlossaryDraft:
+      type: object
+      additionalProperties: false
+      required: [glossary_id, language, entries]
+      properties:
+        glossary_id: {type: string, pattern: '^[A-Za-z0-9_-]{1,48}$'}
+        language: {enum: [tr, en]}
+        entries:
+          type: array
+          description: Entry IDs are unique.
+          minItems: 1
+          maxItems: 500
+          items: {$ref: "#/components/schemas/GlossaryEntry"}
+      example:
+        glossary_id: yayin-tr
+        language: tr
+        entries:
+          - {id: T01, variants: [link], preferred: bağlantı, reason: Sentetik örnek gerekçe., exceptions: [Link Teknoloji]}
+    GlossaryVersion:
+      type: object
+      additionalProperties: false
+      required: [tenant_id, glossary, language, status, created_at, published_at, conflicts, entries]
+      properties:
+        tenant_id: {type: string}
+        glossary: {$ref: "#/components/schemas/GlossaryReference"}
+        language: {enum: [tr, en]}
+        status: {enum: [draft, published]}
+        created_at: {type: string, format: date-time}
+        published_at: {type: [string, "null"], format: date-time}
+        conflicts:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [entry_ids, reason]
+            properties:
+              entry_ids: {type: array, minItems: 2, maxItems: 2, items: {type: string}}
+              reason: {enum: [SAME_VARIANT, PREFERRED_IS_VARIANT, EXCEPTION_IS_VARIANT]}
+        entries: {type: array, items: {$ref: "#/components/schemas/GlossaryEntry"}}
     AppAccessName:
       type: string
       minLength: 1
@@ -4516,6 +4804,91 @@ components:
           type: array
           maxItems: 50
           items: {$ref: "#/components/schemas/Finding"}
+    TerminologyFinding:
+      type: object
+      description: |
+        One unwanted form from the glossary. suggest carries text that can replace the span.
+        review carries none and review_reason names what an editor has to decide.
+      additionalProperties: false
+      required: [kind, severity, action, spans, replacement, preferred, reason, source, review_reason]
+      properties:
+        kind: {const: terminology}
+        severity: {const: minor}
+        action: {enum: [review, suggest]}
+        spans: {type: array, minItems: 1, maxItems: 1, items: {$ref: "#/components/schemas/Span"}}
+        replacement: {type: [string, "null"], maxLength: 512}
+        preferred: {type: string, minLength: 1, maxLength: 200}
+        reason: {type: string, minLength: 1, maxLength: 512, pattern: '\S'}
+        source:
+          type: string
+          description: Glossary version and entry.
+          pattern: '^[a-zA-Z0-9_-]+@[1-9][0-9]*/[a-zA-Z0-9_-]+$'
+        review_reason: {enum: [possible_quotation, overlapping_terms, inflected_form, possible_name, null]}
+      if: {properties: {action: {const: suggest}}}
+      then: {properties: {replacement: {type: string}, review_reason: {type: "null"}}}
+      else: {properties: {replacement: {type: "null"}, review_reason: {type: string}}}
+    GlossaryFindingReport:
+      type: object
+      description: |
+        The gateway checks terminology and the model compares the document with itself. A
+        partial report has an unfinished check. Its findings are only those of the finished
+        parts, and an empty list then says nothing about the rest. glossary names the
+        version that was used. It is null when the workspace has none for this language.
+      additionalProperties: false
+      required: [document_revision, status, glossary, checks, findings]
+      properties:
+        document_revision: {type: string, maxLength: 64, pattern: '^[a-zA-Z0-9_.-]+$'}
+        status: {enum: [complete, partial]}
+        glossary: {type: [string, "null"], pattern: '^[a-zA-Z0-9_.-]+@[1-9][0-9]*$'}
+        checks:
+          type: object
+          additionalProperties: false
+          required: [consistency, terminology]
+          properties:
+            consistency:
+              type: object
+              description: An unfinished comparison has no fields and no findings.
+              additionalProperties: false
+              required: [status, fields]
+              properties:
+                status: {enum: [complete, timeout, failed, invalid_reply]}
+                fields: {type: array, uniqueItems: true, items: {enum: [title, body]}}
+              if: {properties: {status: {const: complete}}}
+              then: {properties: {fields: {minItems: 1}}}
+              else: {properties: {fields: {maxItems: 0}}}
+            terminology:
+              type: object
+              description: |
+                limit_reached means that only the first 200 terminology findings are listed.
+                not_configured means that no glossary was used.
+              additionalProperties: false
+              required: [status, fields]
+              properties:
+                status: {enum: [complete, limit_reached, not_configured]}
+                fields: {type: array, uniqueItems: true, items: {enum: [title, body]}}
+              if: {properties: {status: {const: not_configured}}}
+              then: {properties: {fields: {maxItems: 0}}}
+              else: {properties: {fields: {minItems: 1}}}
+        findings:
+          type: array
+          maxItems: 250
+          items:
+            oneOf:
+              - $ref: "#/components/schemas/Finding"
+              - $ref: "#/components/schemas/TerminologyFinding"
+      if: {properties: {status: {const: complete}}}
+      then:
+        properties:
+          checks:
+            properties:
+              consistency: {properties: {status: {const: complete}}}
+              terminology: {properties: {status: {enum: [complete, not_configured]}}}
+      else:
+        properties:
+          checks:
+            anyOf:
+              - properties: {consistency: {properties: {status: {enum: [timeout, failed, invalid_reply]}}}}
+              - properties: {terminology: {properties: {status: {const: limit_reached}}}}
     CapabilityRunRequest:
       type: object
       additionalProperties: false
@@ -4607,6 +4980,14 @@ components:
             capability_id: {not: {enum: [evidence.quote, text.summarize]}}
             output: {$ref: "#/components/schemas/FindingReport"}
             decision: {properties: {code: {enum: [FINDINGS_REPORTED, NO_FINDINGS]}}}
+        - description: A pinned pack with a glossary check, such as publishing.proofread 0.2.0.
+          properties:
+            capability_id: {not: {enum: [evidence.quote, text.summarize]}}
+            output: {$ref: "#/components/schemas/GlossaryFindingReport"}
+            decision: {properties: {code: {enum: [FINDINGS_REPORTED, NO_FINDINGS, PARTIAL_RESULT]}}}
+          if: {properties: {output: {properties: {status: {const: partial}}}}}
+          then: {properties: {decision: {properties: {code: {const: PARTIAL_RESULT}}}}}
+          else: {properties: {decision: {properties: {code: {not: {const: PARTIAL_RESULT}}}}}}
       examples:
         - run_id: "710bf7f2-137d-4f8f-800c-403c99ab4d2c"
           capability_id: text.summarize
@@ -6766,6 +7147,11 @@ components:
                 - ACCESS_NOT_FOUND
                 - ACCESS_REVOKED
                 - ROTATION_IN_PROGRESS
+                - GLOSSARY_CONFLICT
+                - GLOSSARY_NOT_FOUND
+                - GLOSSARY_NOT_PUBLISHED
+                - GLOSSARY_REQUIRED
+                - GLOSSARY_STORE_UNAVAILABLE
                 - SERVICE_NOT_ALLOWED
                 - CONTAINER_NOT_FOUND
                 - DOCKER_API_ERROR

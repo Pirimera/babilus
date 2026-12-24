@@ -1,0 +1,62 @@
+{
+  "document_revision": "7",
+  "status": "complete",
+  "glossary": "yayin-tr@4",
+  "checks": {
+    "consistency": {
+      "status": "complete",
+      "fields": [
+        "title",
+        "body"
+      ]
+    },
+    "terminology": {
+      "status": "complete",
+      "fields": [
+        "title",
+        "body"
+      ]
+    }
+  },
+  "findings": [
+    {
+      "kind": "meaning_conflict",
+      "severity": "major",
+      "action": "review",
+      "spans": [
+        {
+          "field": "title",
+          "start": 6,
+          "end": 14,
+          "text": "12 Mayıs"
+        },
+        {
+          "field": "body",
+          "start": 6,
+          "end": 14,
+          "text": "13 Mayıs"
+        }
+      ],
+      "replacement": null,
+      "reason": "Aynı zirve için iki farklı başlangıç tarihi veriliyor. Kaynağı kontrol edin."
+    },
+    {
+      "kind": "terminology",
+      "severity": "minor",
+      "action": "suggest",
+      "spans": [
+        {
+          "field": "body",
+          "start": 43,
+          "end": 47,
+          "text": "link"
+        }
+      ],
+      "replacement": "bağlantı",
+      "preferred": "bağlantı",
+      "reason": "Sentetik örnek: okurla konuşurken Türkçe karşılığı kullanılır.",
+      "source": "yayin-tr@4/T01",
+      "review_reason": null
+    }
+  ]
+}

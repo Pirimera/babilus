@@ -1,5 +1,6 @@
 //! Positioned findings in one supplied document. The model quotes text and never
 //! supplies an offset. Every published span is computed and checked here.
+use crate::glossary::{self, Glossary};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashSet};
@@ -7,6 +8,8 @@ use std::collections::{BTreeMap, HashSet};
 const MAX_FINDINGS: usize = 50;
 const MAX_SPANS: usize = 8;
 const MAX_TEXT: usize = 512;
+/// A document with more terminology findings is reported as incompletely checked.
+const MAX_TERMS: usize = 200;
 
 fn text(value: &str, limit: usize) -> bool {
     !value.trim().is_empty() && value.chars().count() <= limit && !value.contains('\0')
@@ -41,6 +44,17 @@ impl Document {
     /// An identifier for run records. It contains no document text.
     pub(crate) fn reference(&self) -> String {
         format!("document@{}", self.document_revision)
+    }
+
+    pub(crate) fn language(&self) -> &str {
+        &self.language
+    }
+
+    fn fields(&self) -> Vec<&'static str> {
+        ["title", "body"]
+            .into_iter()
+            .filter(|name| self.field(name).is_some())
+            .collect()
     }
 
     fn field(&self, name: &str) -> Option<&str> {
@@ -256,10 +270,7 @@ pub(crate) fn report(raw: &str, document: &Document, rules: &Rules) -> Option<Va
                 .filter(|finding| finding.valid(document, rules))
         })
         .collect::<Option<Vec<_>>>()?;
-    let fields: Vec<_> = ["title", "body"]
-        .into_iter()
-        .filter(|name| document.field(name).is_some())
-        .collect();
+    let fields = document.fields();
     let checks: BTreeMap<_, _> = rules
         .checks
         .iter()
@@ -269,6 +280,87 @@ pub(crate) fn report(raw: &str, document: &Document, rules: &Rules) -> Option<Va
         "document_revision":document.document_revision, "status":"complete",
         "checks":checks, "findings":findings
     }))
+}
+
+/// The glossary check of one document. It is complete before any model is called.
+pub(crate) struct Terminology {
+    glossary: Option<String>,
+    check: Value,
+    findings: Vec<Value>,
+}
+
+impl Terminology {
+    pub(crate) fn new(document: &Document, glossary: Option<&Glossary>) -> Self {
+        let Some(glossary) = glossary else {
+            return Self {
+                glossary: None,
+                check: json!({"status":"not_configured","fields":[]}),
+                findings: Vec::new(),
+            };
+        };
+        let mut findings = Vec::new();
+        for field in document.fields() {
+            let source = document.field(field).unwrap_or_default();
+            for hit in glossary::find(source, &glossary.entries, glossary.language()) {
+                let entry = &glossary.entries[hit.entry];
+                let span = Span {
+                    field: field.to_owned(),
+                    start: hit.start,
+                    end: hit.end,
+                    text: source
+                        .chars()
+                        .skip(hit.start)
+                        .take(hit.end - hit.start)
+                        .collect(),
+                };
+                let (action, replacement, why) = match hit.action {
+                    Ok(new) => ("suggest", Some(new), None),
+                    Err(why) => ("review", None, Some(why)),
+                };
+                findings.push(json!({
+                    "kind":"terminology", "severity":"minor", "action":action, "spans":[span],
+                    "replacement":replacement, "preferred":entry.preferred, "reason":entry.reason,
+                    "source":format!("{}/{}", glossary.reference(), entry.id), "review_reason":why,
+                }));
+            }
+        }
+        let status = if findings.len() > MAX_TERMS {
+            findings.truncate(MAX_TERMS);
+            "limit_reached"
+        } else {
+            "complete"
+        };
+        Self {
+            glossary: Some(glossary.reference().to_owned()),
+            check: json!({"status":status,"fields":document.fields()}),
+            findings,
+        }
+    }
+
+    /// Join both checks. `model` is the validated model report, or the reason it is missing.
+    /// A missing part always makes the whole report partial.
+    pub(crate) fn report(self, document: &Document, model: Result<Value, &'static str>) -> Value {
+        let (mut findings, consistency) = match model {
+            Ok(mut report) => (
+                report["findings"]
+                    .as_array_mut()
+                    .map(std::mem::take)
+                    .unwrap_or_default(),
+                report["checks"]["consistency"].take(),
+            ),
+            Err(status) => (Vec::new(), json!({"status":status,"fields":[]})),
+        };
+        findings.extend(self.findings);
+        let partial =
+            consistency["status"] != "complete" || self.check["status"] == "limit_reached";
+        json!({
+            "document_revision":document.document_revision,
+            "status":if partial {"partial"} else {"complete"},
+            "glossary":self.glossary,
+            "checks":{"consistency":consistency,"terminology":self.check},
+            "findings":findings,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -469,6 +561,46 @@ mod tests {
             json!([{"field":"body","text":"link"},{"field":"body","text":"için"}]),
             json!("bağlantı")
         ));
+    }
+
+    #[test]
+    fn a_missing_model_answer_is_partial_and_never_empty_success() {
+        let entries =
+            json!([{"id":"T01","variants":["link"],"preferred":"bağlantı","reason":"Örnek."}]);
+        let glossary = Glossary::synthetic("yayin-tr@4", "tr", entries);
+        let doc = document(Some("Yeni link"), "Metin temiz.");
+        let value = Terminology::new(&doc, Some(&glossary)).report(&doc, Err("timeout"));
+        assert_eq!(value["status"], "partial");
+        assert_eq!(value["glossary"], "yayin-tr@4");
+        assert_eq!(
+            value["checks"],
+            json!({"consistency":{"status":"timeout","fields":[]},
+                   "terminology":{"status":"complete","fields":["title","body"]}})
+        );
+        assert_eq!(
+            value["findings"],
+            json!([{"kind":"terminology","severity":"minor","action":"suggest",
+                "spans":[{"field":"title","start":5,"end":9,"text":"link"}],
+                "replacement":"bağlantı","preferred":"bağlantı","reason":"Örnek.",
+                "source":"yayin-tr@4/T01","review_reason":null}])
+        );
+        let clean = document(None, "Metin temiz.");
+        let model = || Ok(run(&clean, json!([])).unwrap());
+        let value = Terminology::new(&clean, Some(&glossary)).report(&clean, model());
+        assert_eq!(
+            (&value["status"], &value["findings"]),
+            (&json!("complete"), &json!([]))
+        );
+        let value = Terminology::new(&clean, None).report(&clean, model());
+        assert_eq!(value["checks"]["terminology"]["status"], "not_configured");
+        assert_eq!(value["glossary"], Value::Null);
+        // More findings than one report carries is an incomplete check.
+        let long = document(None, &"link ".repeat(MAX_TERMS + 1));
+        let value = Terminology::new(&long, Some(&glossary))
+            .report(&long, Ok(run(&long, json!([])).unwrap()));
+        assert_eq!(value["findings"].as_array().unwrap().len(), MAX_TERMS);
+        assert_eq!(value["status"], "partial");
+        assert_eq!(value["checks"]["terminology"]["status"], "limit_reached");
     }
 
     #[test]

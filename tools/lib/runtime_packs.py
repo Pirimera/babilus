@@ -11,6 +11,7 @@ import yaml
 
 from tools.lib.capability_packs import (
     EVIDENCE,
+    GLOSSARY,
     ROOT,
     EvidencePack,
     PackError,
@@ -32,9 +33,15 @@ PINNED = {
         "publishing.proofread",
         "0.1.0",
     ): "afa96b36d51c738193f4655bdb823c5c90688b1ea0020202017901c2d82ca43d",
+    (
+        "publishing.proofread",
+        "0.2.0",
+    ): "3fb22bfaaf2df47d7509a50b7e877aa8d92bf8a35d5356e00463adc09806b404",
 }
 # Versions reviewed for the durable job path. Every other version stays synchronous.
-QUEUED = frozenset({("publishing.proofread", "0.1.0")})
+QUEUED = frozenset(
+    {("publishing.proofread", "0.1.0"), ("publishing.proofread", "0.2.0")}
+)
 
 
 def _inline(schema: Any, schemas: dict[str, Any]) -> Any:
@@ -73,16 +80,28 @@ def _findings(pack: EvidencePack, schemas: dict[str, Any]) -> dict[str, Any]:
     given.pop("$schema", None)
     if given != expected:
         raise PackError("pack input differs from the HTTP contract")
-    output = deepcopy(_inline(schemas["FindingReport"], schemas))
-    checks = output["properties"]["checks"]
-    result = checks.pop("additionalProperties")
-    del checks["minProperties"]
-    checks.update(
-        additionalProperties=False,
-        required=rules["checks"],
-        properties={name: result for name in rules["checks"]},
-    )
-    fields = output["properties"]["findings"]["items"]["properties"]
+    if rules["behavior"] == GLOSSARY:
+        output = deepcopy(_inline(schemas["GlossaryFindingReport"], schemas))
+        # The other branch is the terminology finding, which no pack can change.
+        fields = output["properties"]["findings"]["items"]["oneOf"][0]["properties"]
+        meaning = [
+            "The gateway checks terminology with the glossary version named in the report. Without a version this check did not run.",
+            "A partial report has an unfinished check. An empty list never proves that the text is free of errors.",
+        ]
+    else:
+        output = deepcopy(_inline(schemas["FindingReport"], schemas))
+        checks = output["properties"]["checks"]
+        result = checks.pop("additionalProperties")
+        del checks["minProperties"]
+        checks.update(
+            additionalProperties=False,
+            required=rules["checks"],
+            properties={name: result for name in rules["checks"]},
+        )
+        fields = output["properties"]["findings"]["items"]["properties"]
+        meaning = [
+            "An empty list means that the listed checks completed. It does not prove that the text is free of errors.",
+        ]
     fields["kind"] = {"enum": rules["kinds"]}
     fields["action"] = {"enum": rules["actions"]}
     fields["spans"]["minItems"] = rules["min_spans"]
@@ -95,7 +114,7 @@ def _findings(pack: EvidencePack, schemas: dict[str, Any]) -> dict[str, Any]:
         "limitations": [
             "Only the configured local model is eligible.",
             "Offsets count Unicode code points from zero in the submitted field. The end is exclusive.",
-            "An empty list means that the listed checks completed. It does not prove that the text is free of errors.",
+            *meaning,
         ],
         "request": {"input": pack.example},
     }
@@ -114,7 +133,9 @@ def compile_registry(root: Path = ROOT) -> dict[str, Any]:
     schemas = spec["components"]["schemas"]
     result = {}
     for (name, version), digest in sorted(PINNED.items()):
-        pack = load_pack(root / "capabilities" / name.replace(".", "/"))
+        folder = root / "capabilities" / name.replace(".", "/")
+        beside = folder.with_name(f"{folder.name}-{version}")
+        pack = load_pack(beside if beside.is_dir() else folder)
         execution = pack.manifest["execution"]
         evidence = pack.behavior == EVIDENCE
         modes = ["sync", "job"] if (name, version) in QUEUED else ["sync"]

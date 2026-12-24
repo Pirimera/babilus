@@ -1,6 +1,6 @@
 # Rust geçidi ve iş tüketicisi için izole doğrulama
 
-[Rust geçişi](../docs/deployment/README.md#rust-control-plane) iki Rust sürecini aynı sözleşmeyle sınar. `babilus-gateway` tüm [OpenAPI işlemlerini](../contracts/openapi.yaml) sunar. `babilus-consumer` PostgreSQL'de kayıtlı işleri sahiplenir, yürütür ve imzalı teslimatları yeniden dener. İki kopya aynı Rust ikililerini kullanır. Birinde sıfırdan şema 018 kurulur, diğerinde [010 örneğine](fixtures/schema_010.sql) numaralı geçişler uygulanır. Testler HTTP sözleşmesini, beklenen yan etkileri ve iki kurulumun eşdeğerliğini denetler. Aynı kodda iki kurulumu da etkileyen hatalar için bağımsız beklentiler gerekir.
+[Rust geçişi](../docs/deployment/README.md#rust-control-plane) iki Rust sürecini aynı sözleşmeyle sınar. `babilus-gateway` tüm [OpenAPI işlemlerini](../contracts/openapi.yaml) sunar. `babilus-consumer` PostgreSQL'de kayıtlı işleri sahiplenir, yürütür ve imzalı teslimatları yeniden dener. İki kopya aynı Rust ikililerini kullanır. Birinde sıfırdan şema 019 kurulur, diğerinde [010 örneğine](fixtures/schema_010.sql) numaralı geçişler uygulanır. Testler HTTP sözleşmesini, beklenen yan etkileri ve iki kurulumun eşdeğerliğini denetler. Aynı kodda iki kurulumu da etkileyen hatalar için bağımsız beklentiler gerekir.
 
 ## Dizinler
 
@@ -50,12 +50,13 @@ tools/.venv/bin/python -m tests.performance.device --worker-port "$PILOT_PORT" -
 | Denetim | Kapsam |
 |---|---|
 | [İstek kabulü](contract/check_admission.py) | İki veritabanında da tenant uyuşmazlığı, bakım modu, bozuk sayaçlar, devre dışı özellikler, kota, seçenekler ve iş türleri için 186 ret senaryosu. İşçi çağrıları, kullanım, iş, teslimat, denetim ve kuyruk kayıtları denetlenir. |
-| [API kaydı](contract/check_contract.py) | 98 yöntem ve yol için HTTP isteği, işlem kimlikleri, Bearer, yönetici kimliği, tenant hız sınırı ve `Retry-After` |
+| [API kaydı](contract/check_contract.py) | 103 yöntem ve yol için HTTP isteği, işlem kimlikleri, Bearer, yönetici kimliği, tenant hız sınırı ve `Retry-After` |
 | [Çevrimdışı demo](e2e/check_demo.py) | Geçersiz uygulama ayarları altında Rust geçidiyle ret, düzeltilmiş kaynağın kaldırılması, etiketli sabit yanıt, gerçek kuyruk ve imzalı sonuç. İzin verilmeyen bağlantılar ağ isteği göndermeden sınanır. |
 | [Yerel motorlar](parity/check_local_text.py) | Gerçek `llm-service` kodu ve doğrudan bağlantı, sentetik Ollama ve vLLM. Motor seçimi, gönderilen alanlar, JSON ve SSE yanıtları, bozuk veya eksik yanıt, süre sınırı, istemcinin ayrılması, yedek rota ve kuyruktaki zenginleştirme. Yalnız yeni kurulumda çalışır. |
 | [Yetenek API’si](parity/check_capabilities.py) | Taslak ve kayıtlı politika kararı, veri sınıfı, katalog görünürlüğü, sürüm izni ve iptali, eşleşen kaynaklar, kota ve kullanım. Reddedilen istekte iş, sağlayıcı çağrısı veya kullanım kaydı oluşmaması |
 | [Model karşılaştırması](parity/check_evaluate.py) | Model çağırmayan önizleme, onaysız modele hiçbir şey gönderilmemesi, aynı girdinin sabitlenen modele gitmesi, başka modelin yanıtının reddi, süre sınırı, canlı yönlendirme durumunun ve kurum kayıtlarının değişmemesi. Yanıtlar sentetiktir. |
 | [Saklanan karşılaştırma](parity/check_evaluation_runs.py) | Sentetik setin sabit planı, beklenen sonucun modele gitmemesi, puanlama, kişi işaretleri, aynı planın yeni raporu, iptal, kuyruktaki işe ve kurum isteğine öncelik, süreç ölümü ve planlı kapanıştan sonra devam, onayı kalkan model, yanıt vermeyen motor ve içeriksiz denetim kaydıyla silme. Yanıtlar sentetiktir. |
+| [Kurum sözlüğü](parity/check_glossary.py) ve [sözlüklü işler](e2e/check_glossary_jobs.py) | Taslak, çelişki, yayımlama, etkin sürüm ve geri dönüş, terim içermeyen denetim kaydı, kurum ayrımı, sözlüğün modele gitmemesi, zorunlu sözlük yokken model çağrılmaması, kısmi rapor ve işin kabul edildiği sürümü koruması. Terimler ve yanıtlar sentetiktir. |
 | [Yerel özet](parity/check_summary.py) | İzin iptali ve yeniden verilmesi, kaynak sürümü, bozuk önbellek, görev süresi, şema, kullanım ve CPU profilinde dış çağrı yapılmadan ret. Yerel işçi sentetiktir. |
 | [Editoryal özet](parity/check_evidence.py) | Dört sentetik vaka, iki dilde istem ve kaynaklar, eksik veya yanlış sürümle ret, kısmi sonuç döndürmeme, önbelleksiz kullanım ve yetki iptali. [Puanlama testi](../tools/ci/test_capabilities.py) geçerli atıfla yanlış tarihi ayrıca sınar. |
 | [Sohbet](parity/compare.py) ve [rota seçimi](parity/check_chat_routing.py) | JSON, SSE, varsayılan ve atanan model, süre sınırı, yetki engeli, iptal ve katalog değişimi |

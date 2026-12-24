@@ -80,7 +80,7 @@ Aşağıdaki kayıtlar [ortak test biçimini](PACK.md) kullanır. Metinler kurgu
 
 `publishing.proofread` 0.1.0 · [API kullanımı](../development/capability-api.md#metin-içi-tutarlılık-denetimi) · [Deneysel paket](../../capabilities/publishing/proofread/README.md)
 
-Editör bir belgenin başlığını ve gövdesini gönderir. Yetenek birbiriyle çelişen bilgileri konumlarıyla işaretler. Doğru değeri seçmez, düzeltme önermez ve metni yeniden yazmaz. İlk sürümdeki tek denetim `consistency` adını taşır. Kurum terimlerinin sözlükle denetimi sonraki adımdır ve bu sürümde yapılmaz.
+Editör bir belgenin başlığını ve gövdesini gönderir. Yetenek birbiriyle çelişen bilgileri konumlarıyla işaretler. Doğru değeri seçmez, düzeltme önermez ve metni yeniden yazmaz. İlk sürümdeki tek denetim `consistency` adını taşır. Kurum terimlerini [0.2.0](#terim-denetimi) denetler.
 
 ```json
 [
@@ -142,6 +142,173 @@ Editör bir belgenin başlığını ve gövdesini gönderir. Yetenek birbiriyle 
       "status": "complete",
       "checks": {
         "consistency": {
+          "status": "complete",
+          "fields": [
+            "title",
+            "body"
+          ]
+        }
+      },
+      "findings": []
+    }
+  }
+]
+```
+
+### Terim denetimi
+
+`publishing.proofread` 0.2.0 · [API kullanımı](../development/capability-api.md#terim-denetimi) · [Deneysel paket](../../capabilities/publishing/proofread-0.2.0/README.md)
+
+0.2.0, tutarlılık denetimine kurumun etkin sözlüğüyle `terminology` denetimini ekler. Terimleri model değil geçit bulur. Güvenle değiştirilebilen terim için öneri verir. Ek almış biçimi, olası adı ve sınırı belirsiz alıntıyı öneri vermeden editöre bırakır. Aşağıdaki vakalar kendi sentetik sözlüklerini taşır ve hiçbir kurumun yazım kurallarını yansıtmaz.
+
+```json
+[
+  {
+    "case_id": "PRF2-01",
+    "glossary": {
+      "glossary": "yayin-tr@4",
+      "language": "tr",
+      "entries": [
+        {
+          "id": "T01",
+          "variants": [
+            "link"
+          ],
+          "preferred": "bağlantı",
+          "reason": "Sentetik örnek: okurla konuşurken Türkçe karşılığı kullanılır.",
+          "exceptions": [
+            "Link Teknoloji"
+          ]
+        },
+        {
+          "id": "T02",
+          "variants": [
+            "ısıtma işi",
+            "ısıtma işleri"
+          ],
+          "preferred": "ısıtma çalışması",
+          "reason": "Sentetik örnek: tek bir ad kullanılır.",
+          "exceptions": []
+        }
+      ]
+    },
+    "input": {
+      "document_revision": "7",
+      "language": "tr",
+      "title": "Zirve 12 Mayıs’ta başlayacak",
+      "body": "Zirve 13 Mayıs’ta başlayacak. Katılım için link paylaşıldı."
+    },
+    "expected": {
+      "document_revision": "7",
+      "status": "complete",
+      "glossary": "yayin-tr@4",
+      "checks": {
+        "consistency": {
+          "status": "complete",
+          "fields": [
+            "title",
+            "body"
+          ]
+        },
+        "terminology": {
+          "status": "complete",
+          "fields": [
+            "title",
+            "body"
+          ]
+        }
+      },
+      "findings": [
+        {
+          "kind": "meaning_conflict",
+          "severity": "major",
+          "action": "review",
+          "spans": [
+            {
+              "field": "title",
+              "start": 6,
+              "end": 14,
+              "text": "12 Mayıs"
+            },
+            {
+              "field": "body",
+              "start": 6,
+              "end": 14,
+              "text": "13 Mayıs"
+            }
+          ],
+          "replacement": null,
+          "reason": "Aynı zirve için iki farklı başlangıç tarihi veriliyor. Kaynağı kontrol edin."
+        },
+        {
+          "kind": "terminology",
+          "severity": "minor",
+          "action": "suggest",
+          "spans": [
+            {
+              "field": "body",
+              "start": 43,
+              "end": 47,
+              "text": "link"
+            }
+          ],
+          "replacement": "bağlantı",
+          "preferred": "bağlantı",
+          "reason": "Sentetik örnek: okurla konuşurken Türkçe karşılığı kullanılır.",
+          "source": "yayin-tr@4/T01",
+          "review_reason": null
+        }
+      ]
+    }
+  },
+  {
+    "case_id": "PRF2-02",
+    "glossary": {
+      "glossary": "yayin-tr@4",
+      "language": "tr",
+      "entries": [
+        {
+          "id": "T01",
+          "variants": [
+            "link"
+          ],
+          "preferred": "bağlantı",
+          "reason": "Sentetik örnek: okurla konuşurken Türkçe karşılığı kullanılır.",
+          "exceptions": [
+            "Link Teknoloji"
+          ]
+        },
+        {
+          "id": "T02",
+          "variants": [
+            "ısıtma işi",
+            "ısıtma işleri"
+          ],
+          "preferred": "ısıtma çalışması",
+          "reason": "Sentetik örnek: tek bir ad kullanılır.",
+          "exceptions": []
+        }
+      ]
+    },
+    "input": {
+      "document_revision": "8",
+      "language": "tr",
+      "title": "Zirve 12 Mayıs’ta başlayacak",
+      "body": "Zirve 12 Mayıs’ta başlayacak. Katılım için bağlantı paylaşıldı."
+    },
+    "expected": {
+      "document_revision": "8",
+      "status": "complete",
+      "glossary": "yayin-tr@4",
+      "checks": {
+        "consistency": {
+          "status": "complete",
+          "fields": [
+            "title",
+            "body"
+          ]
+        },
+        "terminology": {
           "status": "complete",
           "fields": [
             "title",

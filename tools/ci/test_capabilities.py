@@ -22,6 +22,7 @@ from tools.release import public_inventory
 ROOT = Path(__file__).resolve().parents[2]
 BRIEF = ROOT / "capabilities/publishing/brief"
 PROOFREAD = ROOT / "capabilities/publishing/proofread"
+GLOSSARY = ROOT / "capabilities/publishing/proofread-0.2.0"
 NEW_PACKS = ROOT / "tests/fixtures/runtime_packs.json"
 
 
@@ -112,6 +113,7 @@ class CapabilityExamples(unittest.TestCase):
                 "capability.legal.clauses@0.1.0",
                 "capability.publishing.brief@0.1.0",
                 "capability.publishing.proofread@0.1.0",
+                "capability.publishing.proofread@0.2.0",
             ],
         )
         modes = {
@@ -120,7 +122,10 @@ class CapabilityExamples(unittest.TestCase):
         }
         self.assertEqual(
             [key for key, value in modes.items() if "job" in value],
-            ["capability.publishing.proofread@0.1.0"],
+            [
+                "capability.publishing.proofread@0.1.0",
+                "capability.publishing.proofread@0.2.0",
+            ],
         )
         with (
             patch.dict(runtime_packs.PINNED, {("publishing.brief", "0.1.0"): "0" * 64}),
@@ -147,7 +152,8 @@ class CapabilityExamples(unittest.TestCase):
         for folder in folders:
             with self.subTest(pack=folder.name):
                 pack = reader.load_pack(folder)
-                key = f"{folder.parent.name}.{folder.name}", pack.version
+                task = folder.name.removesuffix(f"-{pack.version}")
+                key = f"{folder.parent.name}.{task}", pack.version
                 self.assertEqual(pack, catalog[key])
                 reviewed = public_inventory.PACKS.get(
                     folder.relative_to(ROOT).as_posix()
@@ -290,6 +296,40 @@ class FindingPackTests(unittest.TestCase):
                 self.assertIn(old, spec)
                 path.write_text(spec.replace(old, new), encoding="utf-8")
                 reader.load_pack(self.folder)
+
+    def test_terminology_must_match_the_glossary_of_its_case(self) -> None:
+        folder = shutil.copytree(GLOSSARY, self.folder.with_name("glossary"))
+        reader.load_pack(folder)
+        path = folder / "eval/cases.jsonl"
+        lines = path.read_text(encoding="utf-8").splitlines()
+        first = json.loads(lines[0])
+        report = first["expected"]
+        term = report["findings"][-1]
+        self.assertEqual(term["source"], "yayin-tr@4/T01")
+        partial = {"consistency": {"status": "timeout", "fields": []}}
+        for changed in (
+            {**first, "glossary": None},
+            {**first, "glossary": {**first["glossary"], "glossary": "yayin-tr@5"}},
+            {k: v for k, v in first.items() if k != "glossary"},
+            {**first, "expected": {**report, "glossary": None}},
+            {**first, "expected": {**report, "status": "partial"}},
+            {**first, "expected": {**report, "checks": report["checks"] | partial}},
+            *(
+                {**first, "expected": {**report, "findings": [{**term, **edit}]}}
+                for edit in (
+                    {"source": "yayin-tr@4/T02"},
+                    {"preferred": "köprü"},
+                    {"replacement": None},
+                    {"action": "review"},
+                    {"review_reason": "inflected_form"},
+                )
+            ),
+        ):
+            path.write_text(
+                "\n".join([json.dumps(changed), *lines[1:]]), encoding="utf-8"
+            )
+            with self.assertRaises(reader.PackError):
+                reader.load_pack(folder)
 
     def test_source_review_tools_refuse_a_findings_pack(self) -> None:
         output = load_json(PROOFREAD / "examples/output.json")

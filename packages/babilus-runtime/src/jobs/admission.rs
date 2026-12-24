@@ -109,6 +109,9 @@ pub(super) async fn submit(
     let inserted = created.is_some();
     let row = if let Some(row) = created {
         save(&tx, keys, &ctx, &body.callback_secret).await?;
+        if kind == "capability.run" {
+            crate::capabilities::pin(&tx, &body.tenant_id, &id, &payload).await?;
+        }
         row
     } else {
         // New statement observes the concurrent winner after the unique-index wait.

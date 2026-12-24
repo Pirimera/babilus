@@ -11,6 +11,7 @@ mod dispatch;
 mod embedding;
 mod feedback;
 mod findings;
+mod glossary;
 mod gpu;
 mod hub;
 mod jobs;
@@ -337,6 +338,7 @@ fn routes() -> Router<Gateway> {
         .merge(vision::routes())
         .merge(prompt_catalog::routes())
         .merge(tenants::routes())
+        .merge(glossary::routes())
         .merge(jobs::routes())
         .merge(voice_catalog::routes())
         .merge(platform::routes())

@@ -166,7 +166,7 @@ fn record_failure(
     );
 }
 
-async fn execute(app: &Gateway, job: &Claim) -> dispatch::JobResult {
+async fn execute(app: &Gateway, job: &Claim, last: bool) -> dispatch::JobResult {
     let unavailable = || dispatch::Failure::retry("Provider unavailable", Category::Admission);
     let denied = || dispatch::Failure::rejected(Category::Authorization);
     let invalid = || dispatch::Failure::rejected(Category::Input);
@@ -230,13 +230,15 @@ async fn execute(app: &Gateway, job: &Claim) -> dispatch::JobResult {
         })?;
         // An unusable reply is final. Repeating it would spend a second inference.
         return run
-            .run(app, &policy, &job.run_id)
+            .run(app, &policy, &job.id, &job.run_id, last)
             .await
             .map_err(|e| match e.code {
                 "SCHEMA_VALIDATION_FAILED" => {
                     dispatch::Failure::permanent(e.code, Category::Schema)
                 }
-                "TASK_UNAVAILABLE" => dispatch::Failure::permanent(e.code, Category::Admission),
+                "TASK_UNAVAILABLE" | "GLOSSARY_REQUIRED" => {
+                    dispatch::Failure::permanent(e.code, Category::Admission)
+                }
                 "INFERENCE_FAILED" => dispatch::Failure::retry(e.code, Category::Model),
                 _ => unavailable(),
             });
@@ -269,7 +271,7 @@ async fn handle(app: Gateway, id: String, limits: Limits) -> Result<(), ()> {
     }
     // Each provider stage enforces its own deadline. A composite job can have
     // several sequential stages, all protected by the same renewable lease.
-    let computation = execute(&app, &job);
+    let computation = execute(&app, &job, job.attempts >= limits.attempts);
     tokio::pin!(computation);
     let interval = Duration::from_secs_f64((f64::from(limits.lease) / 3.0).clamp(0.1, 30.0));
     let result = loop {

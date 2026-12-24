@@ -1,0 +1,416 @@
+"""Manage a glossary and run publishing.proofread 0.2.0 with fixed synthetic model replies.
+
+The terms are synthetic. Fixed replies do not measure a model. check_console.py refuses each
+role on the admin operations."""
+
+import asyncio
+import json
+from uuid import UUID
+
+from jsonschema import Draft202012Validator
+
+from tests.contract.client import ContractClient
+from tests.fixtures.fixture import HIDDEN
+from tests.parity.check_evaluate import EvaluateWorker, completed
+from tests.parity.check_proofread import (
+    NAME,
+    PATH,
+    ROUTE,
+    ProofreadWorker,
+    policy_patch,
+)
+from tests.parity.check_proofread import reply as model_reply
+from tests.parity.check_text import cache_snapshot, patch_policy
+from tests.parity.environment import MODEL, ROLES, ROOT, gateways
+from tools.lib.capability_packs import load_pack
+
+VERSION = "0.2.0"
+GRANT = f"capability.{NAME}@{VERSION}"
+FOLDER = ROOT / "capabilities/publishing/proofread-0.2.0"
+PACK = load_pack(FOLDER)
+CASES = [
+    json.loads(line)
+    for line in (FOLDER / "eval/cases.jsonl").read_text(encoding="utf-8").splitlines()
+]
+ENTRIES = CASES[0]["glossary"]["entries"]
+DRAFT = {"glossary_id": "yayin-tr", "language": "tr", "entries": ENTRIES}
+PLAYGROUND = "__platform_playground__"
+
+
+def reply(report):
+    """Only the model's own findings. The gateway adds the terms."""
+    own = [f for f in report["findings"] if f["kind"] != "terminology"]
+    return model_reply({"findings": own})
+
+
+def access(grant=True, **changes):
+    patch = policy_patch(**changes)
+    patch["features"][GRANT] = grant
+    patch["capability_data_classes"] = {GRANT: "public"}
+    return patch
+
+
+class Glossaries:
+    """The admin operations with the platform key."""
+
+    def __init__(self, client, keys):
+        self.client = client
+        self.headers = {"Authorization": "Bearer " + keys["admin"]}
+
+    async def call(self, method, path, status, code=None, tenant="normal", body=None):
+        response = await self.client.request(
+            method,
+            f"/v1/admin/tenants/{tenant}/glossary{path}",
+            headers=self.headers,
+            json=body,
+        )
+        value = response.json()
+        found = value.get("detail", {}).get("error", {}).get("code")
+        assert (response.status_code, found) == (status, code), response.text[:300]
+        return value
+
+    async def draft(self, status=201, code=None, tenant="normal", **changes):
+        return await self.call(
+            "POST", "/versions", status, code, tenant, DRAFT | changes
+        )
+
+    async def publish(self, reference, status=200, code=None, tenant="normal"):
+        path = f"/versions/{reference}/publish"
+        return await self.call("POST", path, status, code, tenant)
+
+    async def select(
+        self, reference, required=False, status=200, code=None, tenant="normal"
+    ):
+        body = {"glossary": reference, "required": required}
+        return await self.call("PUT", "/active", status, code, tenant, body)
+
+    async def ready(self, count, tenant="normal", **changes):
+        """Publish `count` versions of the example glossary."""
+        for _ in range(count):
+            made = await self.draft(tenant=tenant, **changes)
+            await self.publish(made["glossary"], tenant=tenant)
+        return made["glossary"]
+
+
+async def administration(service, keys):
+    _, url, db, _ = service
+    async with ContractClient(base_url=url, timeout=8, trust_env=False) as client:
+        admin = Glossaries(client, keys)
+        empty = {"tenant_id": "normal", "active": None, "required": False}
+        assert await admin.call("GET", "", 200) == empty | {"versions": []}
+        for method, path, body in (
+            ("GET", "", None),
+            ("GET", "/versions/yayin-tr@1", None),
+            ("POST", "/versions", DRAFT),
+            ("POST", "/versions/yayin-tr@1/publish", None),
+            ("PUT", "/active", {"glossary": None, "required": True}),
+        ):
+            await admin.call(
+                method, path, 404, "TENANT_NOT_SYNCED", tenant="missing", body=body
+            )
+        for changes in (
+            {"entries": []},
+            {"language": "de"},
+            {"glossary_id": "a@1"},
+            {"entries": [ENTRIES[0], ENTRIES[0]]},
+            {"entries": [{**ENTRIES[0], "variants": ["bağlantı"]}]},
+            {"entries": [{**ENTRIES[0], "note": "x"}]},
+            {"tenant_id": "fallback"},
+        ):
+            await admin.draft(422, "INVALID_REQUEST", **changes)
+        for body in ({}, {"glossary": None}, {"required": True}, {"glossary": 1}):
+            await admin.call("PUT", "/active", 422, "INVALID_REQUEST", body=body)
+        assert not await db.fetchval("SELECT count(*) FROM audit_log")
+        assert not await db.fetchval("SELECT count(*) FROM glossary_selection")
+
+        first = await admin.draft()
+        assert (first["glossary"], first["status"]) == ("yayin-tr@1", "draft")
+        assert first["entries"] == ENTRIES and first["conflicts"] == []
+        await admin.select("yayin-tr@1", status=409, code="GLOSSARY_NOT_PUBLISHED")
+        published = await admin.publish("yayin-tr@1")
+        assert published["status"] == "published"
+        assert await admin.publish("yayin-tr@1") == published
+
+        # Conflicting entries can be stored for review, never published.
+        clash = {**ENTRIES[1], "variants": ["LİNK"]}
+        made = await admin.draft(entries=[ENTRIES[0], clash])
+        assert made["glossary"] == "yayin-tr@2"
+        conflict = {"entry_ids": ["T01", "T02"], "reason": "SAME_VARIANT"}
+        assert made["conflicts"] == [conflict]
+        await admin.publish("yayin-tr@2", 409, "GLOSSARY_CONFLICT")
+        assert (await admin.call("GET", "/versions/yayin-tr@2", 200)) == made
+
+        # Drafts sent together get separate numbers.
+        several = await asyncio.gather(*(admin.draft() for _ in range(4)))
+        numbers = {item["glossary"] for item in several}
+        assert numbers == {f"yayin-tr@{n}" for n in range(3, 7)}
+        await admin.publish("yayin-tr@3")
+        for reference in ("yayin-tr@1", "yayin-tr@3", "yayin-tr@1"):
+            value = await admin.select(reference, required=True)
+            assert (value["active"], value["required"]) == (reference, True)
+        assert [v["glossary"] for v in value["versions"]] == [
+            f"yayin-tr@{n}" for n in range(6, 0, -1)
+        ]
+        assert "variants" not in str(value)
+        assert await admin.call("GET", "/versions/yayin-tr@1", 200) == published
+
+        # Another workspace gets the same answer as for a version that never existed.
+        for reference in ("yayin-tr@1", "yayin-tr@99", "yayin-tr@01", "other@1", "x"):
+            missing = "GLOSSARY_NOT_FOUND"
+            path = f"/versions/{reference}"
+            await admin.call("GET", path, 404, missing, tenant="fallback")
+            await admin.publish(reference, 404, missing, tenant="fallback")
+            await admin.select(reference, status=404, code=missing, tenant="fallback")
+        other = await admin.call("GET", "", 200, tenant="fallback")
+        assert other["versions"] == [] and other["active"] is None
+
+        records = await db.fetch(
+            "SELECT action, tenant_id, details_json FROM audit_log ORDER BY created_at"
+        )
+        assert {row["tenant_id"] for row in records} == {"normal"}
+        events = [(r["action"], json.loads(r["details_json"])) for r in records]
+        assert [d for a, d in events if a == "glossary.publish"] == [
+            {"glossary": "yayin-tr@1"},
+            {"glossary": "yayin-tr@3"},
+        ]
+        assert [d for a, d in events if a == "glossary.activate"] == [
+            {"glossary": f"yayin-tr@{new}", "previous": old, "required": True}
+            for new, old in ((1, None), (3, "yayin-tr@1"), (1, "yayin-tr@3"))
+        ]
+        assert sum(a == "glossary.draft" for a, _ in events) == 6 == len(events) - 5
+        for entry in ENTRIES:
+            for text in (*entry["variants"], entry["preferred"], entry["reason"]):
+                assert text not in str(events)
+        value = await admin.select(None)
+        assert (value["active"], value["required"]) == (None, False)
+
+
+async def exercise(service, keys, worker):
+    _, url, db, redis = service
+    observations = []
+    first = CASES[0]["input"]
+    runs = 0
+
+    async def policy(tenant="normal", **changes):
+        await patch_policy(db, tenant, **access(**changes))
+
+    async with ContractClient(base_url=url, timeout=8, trust_env=False) as client:
+        admin = Glossaries(client, keys)
+
+        async def run(status, code, output=None, document=first, tenant="normal"):
+            """output None means that the request must not reach the model."""
+            nonlocal runs
+            before = len(worker.payloads)
+            worker.raw = json.dumps(output, ensure_ascii=False)
+            response = await client.post(
+                PATH + "/run",
+                headers={"Authorization": "Bearer " + keys[tenant]},
+                json={"version": VERSION, "locale": "tr", "input": document},
+            )
+            assert response.status_code == status, (status, response.text[:300])
+            assert HIDDEN not in response.text and not worker.errors
+            assert len(worker.payloads) == before + int(output is not None)
+            for payload in worker.payloads[before:]:
+                # The model gets the document and never the glossary.
+                sent = {k: v for k, v in document.items() if k != "document_revision"}
+                assert json.loads(payload["input"]) == {"document": sent}
+                raw = json.dumps(payload, ensure_ascii=False)
+                for text in ("yayin-tr", "T01", "ısıtma çalışması", "Sentetik örnek"):
+                    assert text not in raw, text
+            value = response.json()
+            if status == 200:
+                UUID(value.pop("run_id"))
+                runs += 1
+                assert value["decision"]["code"] == code, value
+            else:
+                assert value["detail"]["error"]["code"] == code, value
+            assert (
+                await db.fetchval(
+                    "SELECT coalesce(sum(request_count),0) FROM usage_daily"
+                )
+                == runs
+            )
+            assert not await cache_snapshot(redis)
+            observations.append((status, value))
+            return value.get("output")
+
+        good = reply(CASES[0]["expected"])
+        # The grant of 0.1.0 does not open the new version.
+        await policy(grant=False)
+        await run(404, "CAPABILITY_NOT_FOUND")
+        await policy()
+
+        await admin.select(None, required=True)
+        await run(409, "GLOSSARY_REQUIRED")
+        # A draft is not active, and a glossary in another language has no rules here.
+        await admin.draft()
+        await run(409, "GLOSSARY_REQUIRED")
+        english = await admin.ready(1, glossary_id="house-en", language="en")
+        await admin.select(english, required=True)
+        await run(409, "GLOSSARY_REQUIRED")
+        await admin.select(english)
+        output = await run(200, "FINDINGS_REPORTED", good)
+        assert output["glossary"] is None
+        assert output["checks"]["terminology"]["status"] == "not_configured"
+
+        assert await admin.ready(3) == "yayin-tr@4"
+        await admin.select("yayin-tr@4", required=True)
+        detail = await client.get(
+            f"{PATH}/versions/{VERSION}",
+            headers={"Authorization": "Bearer " + keys["normal"]},
+        )
+        assert detail.json()["capability"]["modes"] == ["sync", "job"]
+        assert detail.json()["example"]["input"] == first
+        outputs = Draft202012Validator(detail.json()["output_schema"])
+        for case in CASES:
+            expected = case["expected"]
+            await admin.select("yayin-tr@4" if case["glossary"] else None)
+            output = await run(
+                200,
+                "FINDINGS_REPORTED" if expected["findings"] else "NO_FINDINGS",
+                reply(expected),
+                case["input"],
+            )
+            assert output == expected, case["case_id"]
+            outputs.validate(output)
+            for finding in output["findings"]:
+                for span in finding["spans"]:
+                    source = case["input"][span["field"]]
+                    assert source[span["start"] : span["end"]] == span["text"]
+        await admin.select("yayin-tr@4", required=True)
+
+        # The model cannot add a term, even one that is in the glossary.
+        await run(
+            200, "PARTIAL_RESULT", {"findings": [CASES[0]["expected"]["findings"][1]]}
+        )
+
+        # A failed model leaves a partial report with and without terms in the text.
+        terms = [CASES[0]["expected"]["findings"][1]]
+        for mode, status, changes in (
+            ("ok", "invalid_reply", {}),
+            ("fail", "failed", {}),
+            ("stall", "timeout", {"route": {**ROUTE, "max_ms": 250}}),
+        ):
+            worker.mode = mode
+            await policy(**changes)
+            for document, findings in ((first, terms), (CASES[1]["input"], [])):
+                broken = {"document": "x"} if mode == "ok" else {"findings": []}
+                output = await run(200, "PARTIAL_RESULT", broken, document)
+                assert (output["status"], output["glossary"]) == (
+                    "partial",
+                    "yayin-tr@4",
+                )
+                assert output["findings"] == findings
+                assert output["checks"] == {
+                    "consistency": {"status": status, "fields": []},
+                    "terminology": {"status": "complete", "fields": ["title", "body"]},
+                }
+                outputs.validate(output)
+        worker.mode = "ok"
+        await policy()
+        row = await db.fetchrow(
+            """SELECT state, decision, source_refs FROM capability_runs
+               WHERE capability=$1 ORDER BY finished_at DESC LIMIT 1""",
+            GRANT,
+        )
+        assert tuple(row) == (
+            "success",
+            "PARTIAL_RESULT",
+            [f"document@{CASES[1]['input']['document_revision']}", "yayin-tr@4"],
+        )
+
+        # Another workspace has no part in this glossary. Its own one stays its own.
+        await policy(tenant="fallback")
+        output = await run(200, "FINDINGS_REPORTED", good, tenant="fallback")
+        assert output["glossary"] is None and len(output["findings"]) == 1
+        assert await admin.ready(1, tenant="fallback") == "yayin-tr@1"
+        await admin.select("yayin-tr@1", tenant="fallback")
+        output = await run(200, "FINDINGS_REPORTED", good, tenant="fallback")
+        assert output["findings"][1]["source"] == "yayin-tr@1/T01"
+        output = await run(200, "FINDINGS_REPORTED", good)
+        assert output["findings"][1]["source"] == "yayin-tr@4/T01"
+
+        # Version 0.1.0 has no terminology, whatever the workspace selected.
+        await patch_policy(db, "normal", **policy_patch())
+        worker.raw = json.dumps(good, ensure_ascii=False)
+        response = await client.post(
+            PATH + "/run",
+            headers={"Authorization": "Bearer " + keys["normal"]},
+            json={"version": "0.1.0", "locale": "tr", "input": first},
+        )
+        assert "glossary" not in response.json()["output"]
+    return observations
+
+
+async def evaluation(service, keys, worker):
+    """The administrator's evaluation uses its own glossary, never one of a workspace."""
+    _, url, _, _ = service
+    base = f"/v1/admin/playground/capabilities/{NAME}"
+    case = CASES[0]
+    async with ContractClient(
+        base_url=url,
+        timeout=8,
+        trust_env=False,
+        headers={"Authorization": "Bearer " + keys["admin"]},
+    ) as client:
+        admin = Glossaries(client, keys)
+        await admin.ready(1)
+        await admin.select("yayin-tr@1", required=True)
+        preview = (await client.get(f"{base}/versions/{VERSION}")).json()
+        assert [t["model"] for t in preview["targets"] if t["allowed"]] == [MODEL]
+
+        async def run(status, answer):
+            worker.replies = {MODEL: answer}
+            before = len(worker.payloads)
+            response = await client.post(
+                base + "/run",
+                json={
+                    "model": MODEL,
+                    "run": {"version": VERSION, "locale": "tr", "input": case["input"]},
+                },
+            )
+            assert response.status_code == status, response.text[:300]
+            return response.json(), len(worker.payloads) - before
+
+        answer = completed(MODEL)
+        answer["output"] = json.dumps(reply(case["expected"]), ensure_ascii=False)
+        value, calls = await run(200, answer)
+        assert value["result"]["output"]["glossary"] is None and calls == 1
+        await admin.select(None, required=True, tenant=PLAYGROUND)
+        value, calls = await run(409, answer)
+        assert value["detail"]["error"]["code"] == "GLOSSARY_REQUIRED" and not calls
+        assert await admin.ready(4, tenant=PLAYGROUND) == "yayin-tr@4"
+        await admin.select("yayin-tr@4", required=True, tenant=PLAYGROUND)
+        value, calls = await run(200, answer)
+        assert value["result"]["output"] == case["expected"] and calls == 1
+        # A comparison must show the failure of the model, not half a report.
+        for broken, code in (
+            ({"status": "failed", "error": HIDDEN}, "INFERENCE_FAILED"),
+            ({**answer, "output": HIDDEN}, "SCHEMA_VALIDATION_FAILED"),
+        ):
+            value, calls = await run(502, broken)
+            assert value["detail"]["error"]["code"] == code and calls == 1
+
+
+async def served(worker, check, **options):
+    server = await asyncio.start_server(worker.handle, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    async with server, gateways(port, cloud_port=port, **options) as (roles, keys, _):
+        return [await check(roles[role], keys) for role in ROLES]
+
+
+async def main():
+    worker = ProofreadWorker()
+    await served(worker, administration)
+    assert not worker.payloads
+    left, right = await served(worker, lambda role, keys: exercise(role, keys, worker))
+    assert left == right
+    judge = EvaluateWorker()
+    await served(judge, lambda role, keys: evaluation(role, keys, judge))
+    print(f"glossary: administration, evaluation and {len(left)} runs OK")
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("Run with assertions enabled")
+    asyncio.run(main())

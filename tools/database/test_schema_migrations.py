@@ -675,7 +675,7 @@ async def test_018_stores_synthetic_sets_only(
         after = await _snapshot(conn)
         await conn.execute("""
            DROP TABLE evaluation_marks, evaluation_trials, evaluation_runs, evaluation_sets;
-           DELETE FROM schema_migrations WHERE version=18;
+           DELETE FROM schema_migrations WHERE version>=18;
         """)
         before = await _snapshot(conn)
         shutil.copytree(DEPLOY_DIR / "migrations", tmp_path / "migrations")
@@ -684,7 +684,7 @@ async def test_018_stores_synthetic_sets_only(
         with pytest.raises(asyncpg.DivisionByZeroError):
             await migrate(conn, apply=True, deploy_dir=tmp_path)
         assert await _snapshot(conn) == before
-        assert await migrate(conn, apply=True) == [18]
+        assert await migrate(conn, apply=True) == VERSIONS[17:]
         assert await _snapshot(conn) == after
 
         await conn.execute(insert, "a", True)
@@ -707,6 +707,59 @@ async def test_018_stores_synthetic_sets_only(
             DELETE FROM evaluation_runs WHERE id='{run}1';
         """)
         assert not await conn.fetchval("SELECT count(*) FROM evaluation_marks")
+
+
+async def test_019_keeps_published_versions_and_rolls_back_as_one(
+    postgres_pool: asyncpg.Pool, tmp_path: Path
+) -> None:
+    async with _isolated(postgres_pool) as conn:
+        await migrate(conn, apply=True)
+        await conn.execute("""
+           DROP TABLE job_glossaries, glossary_selection, glossary_versions;
+           DROP FUNCTION keep_glossary_version;
+           DELETE FROM schema_migrations WHERE version=19;
+        """)
+        await _insert(conn, "first", DIGEST)
+        before = await _snapshot(conn)
+        shutil.copytree(DEPLOY_DIR / "migrations", tmp_path / "migrations")
+        with (tmp_path / "migrations/019_glossary.sql").open("a") as migration:
+            migration.write("SELECT 1/0;")
+        with pytest.raises(asyncpg.DivisionByZeroError):
+            await migrate(conn, apply=True, deploy_dir=tmp_path)
+        assert await _snapshot(conn) == before
+        assert await migrate(conn, apply=True) == [19]
+
+        await conn.execute("""
+           INSERT INTO glossary_versions(tenant_id,glossary_id,version,language,entries)
+           SELECT 'first','yayin-tr',n,'tr','[{"id":"T01"}]' FROM generate_series(1,2) n
+        """)
+        for column, value in (("entries", "[]"), ("language", "en"), ("version", "9")):
+            with pytest.raises(asyncpg.RaiseError):
+                await conn.execute(
+                    f"UPDATE glossary_versions SET {column}='{value}' WHERE version=1"
+                )
+        publish = "UPDATE glossary_versions SET published_at=now() WHERE version=1"
+        assert await conn.execute(publish) == "UPDATE 1"
+        for change in (publish, publish.replace("now()", "NULL")):
+            with pytest.raises(asyncpg.RaiseError):
+                await conn.execute(change)
+
+        select = """INSERT INTO glossary_selection(tenant_id,glossary_id,version,required)
+                    VALUES ($1,$2,$3,true)"""
+        for owner, name, number in (
+            ("second", "yayin-tr", 1),
+            ("first", "yayin-tr", 3),
+        ):
+            with pytest.raises(asyncpg.ForeignKeyViolationError):
+                await conn.execute(select, owner, name, number)
+        with pytest.raises(asyncpg.CheckViolationError):
+            await conn.execute(select, "first", "yayin-tr", None)
+        await conn.execute(select, "first", "yayin-tr", 1)
+        with pytest.raises(asyncpg.UniqueViolationError):
+            await conn.execute(select, "first", "yayin-tr", 2)
+        # A version that a workspace or a job uses stays.
+        with pytest.raises(asyncpg.ForeignKeyViolationError):
+            await conn.execute("DELETE FROM glossary_versions WHERE version=1")
 
 
 async def test_evaluation_tenant_and_retention(postgres_pool: asyncpg.Pool) -> None:

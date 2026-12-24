@@ -143,6 +143,7 @@ async def exercise(service, keys):
             ("legal.clauses", "0.1.0"),
             ("publishing.brief", "0.1.0"),
             ("publishing.proofread", "0.1.0"),
+            ("publishing.proofread", "0.2.0"),
         ]
         for name, version in packs:
             selector = {**CURRENT, "task": f"capability.{name}@{version}"}
