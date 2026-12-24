@@ -14,7 +14,7 @@ from babilus_shared.ollama_base import (
 )
 from babilus_shared.stream_frames import ndjson_lines
 
-from src.generation import Completion, Emit, Generated, Generation
+from src.generation import Completion, Emit, Generated, Generation, ThinkingFailure
 
 _URL = f"{OLLAMA_URL.rstrip('/')}/api/generate"
 NAME = "ollama"
@@ -29,7 +29,7 @@ def _payload(request: Generation, *, stream: bool) -> dict[str, object]:
         "model": resolve_model(request.ollama_model, request.model),
         "prompt": prompt,
         "stream": stream,
-        "think": False,
+        "think": request.thinking,
         "options": {"num_predict": request.max_tokens},
     }
     if request.json_mode:
@@ -39,12 +39,24 @@ def _payload(request: Generation, *, stream: bool) -> dict[str, object]:
 
 async def generate(client: httpx.AsyncClient, request: Generation) -> Generated:
     response = await client.post(
-        _URL, json=_payload(request, stream=False), timeout=OLLAMA_TIMEOUT
+        _URL,
+        json=_payload(request, stream=False),
+        timeout=None if request.thinking else OLLAMA_TIMEOUT,
     )
+    if (
+        request.thinking
+        and response.status_code == 400
+        and "does not support thinking" in response.text
+    ):
+        raise ThinkingFailure("THINKING_UNAVAILABLE")
     response.raise_for_status()
     data = response.json()
     return (
-        str(data.get("response", "")),
+        request.answer(
+            str(data.get("response", "")),
+            data.get("thinking"),
+            data.get("done_reason"),
+        ),
         usage_from_ollama_payload(data),
         data.get("model"),
     )

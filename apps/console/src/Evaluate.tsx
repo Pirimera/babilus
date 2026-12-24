@@ -28,7 +28,7 @@ import { explain, FormError } from "./auth-form";
 import { Comparisons } from "./Comparisons";
 import { examples } from "./examples";
 import { points, type Letter } from "./findings";
-import { FAILED, reason } from "./reasons";
+import { FAILED, named, reason, settings } from "./reasons";
 import { Results, type Outcome, type Run } from "./Results";
 
 const MAX_TITLE = 512;
@@ -130,8 +130,9 @@ function SingleText({ csrf }: { csrf: string }) {
     stop.current = controller;
     const outcomes = chosen.map((model): Outcome => {
       const target = current.targets.find((item) => item.model === model);
-      if (target?.allowed) return { model, state: "waiting" };
-      return { model, state: "refused", message: reason(target?.reason) };
+      const thinking = target?.thinking;
+      if (target?.allowed) return { model, thinking, state: "waiting" };
+      return { model, thinking, state: "refused", message: reason(target?.reason) };
     });
     // Marks belong to the answers of one run, so a repeated run starts without them.
     const next: Run = { id: (run?.id ?? 0) + 1, text, version: current.version, outcomes };
@@ -139,13 +140,13 @@ function SingleText({ csrf }: { csrf: string }) {
     setPlan(undefined);
     setRunning(true);
     // One after the other. Together they would wait for the same device and distort both durations.
-    for (const [index, { model, state }] of outcomes.entries()) {
+    for (const [index, { model, thinking, state }] of outcomes.entries()) {
       if (state !== "waiting") continue;
       const settle = (outcome: Outcome) => {
         outcomes[index] = outcome;
         if (!controller.signal.aborted) setRun({ ...next, outcomes: [...outcomes] });
       };
-      settle({ model, state: "running" });
+      settle({ model, thinking, state: "running" });
       try {
         const { result, duration_ms } = await runProofread(
           current.version,
@@ -156,10 +157,10 @@ function SingleText({ csrf }: { csrf: string }) {
         );
         const { findings, glossary = null, checks } = result.output;
         const terms = checks?.terminology && { glossary, status: checks.terminology.status };
-        settle({ model, state: "done", version: result.version, findings, terms, duration_ms });
+        settle({ model, thinking, state: "done", version: result.version, findings, terms, duration_ms });
       } catch (error) {
         const code = error instanceof ApiError ? error.code : undefined;
-        settle({ model, state: "failed", code, message: explain(error as Error, FAILED) });
+        settle({ model, thinking, state: "failed", code, message: explain(error as Error, FAILED) });
       }
       if (controller.signal.aborted) return;
     }
@@ -271,9 +272,10 @@ function SingleText({ csrf }: { csrf: string }) {
                   disabled={running || (!on && chosen.length === 2)}
                   onCheckedChange={(checked) => choose(target.model, checked === true)}
                 />
-                <FieldLabel className="wrap-anywhere">{target.model}</FieldLabel>
+                <FieldLabel className="wrap-anywhere">{named(target)}</FieldLabel>
                 <FieldDescription className="col-start-2">
                   {target.default && "The device's own model. "}
+                  {settings(target.thinking)}
                   {target.allowed ? "Allowed." : `Not allowed. ${reason(target.reason)}`}
                 </FieldDescription>
               </Field>
@@ -301,7 +303,7 @@ function SingleText({ csrf }: { csrf: string }) {
 }
 
 function Plan({ plan, chosen, onRun }: { plan: Preview; chosen: string[]; onRun: () => void }) {
-  const rows = chosen.map((model) => plan.targets.find((target) => target.model === model) ?? { model, allowed: false, reason: "" });
+  const rows = chosen.map((model) => plan.targets.find((target) => target.model === model) ?? { model, allowed: false, reason: "", thinking: null });
   const count = rows.filter((row) => row.allowed).length;
   return (
     <Alert role="status">
@@ -315,7 +317,7 @@ function Plan({ plan, chosen, onRun }: { plan: Preview; chosen: string[]; onRun:
               <Badge variant="outline" size="md">
                 {LETTERS[index]}
               </Badge>{" "}
-              {row.model}: {row.allowed ? "allowed, receives the text once" : `not allowed, receives nothing. ${reason(row.reason)}`}
+              {named(row)}: {row.allowed ? "allowed, receives the text once" : `not allowed, receives nothing. ${reason(row.reason)}`}
             </li>
           ))}
         </ul>

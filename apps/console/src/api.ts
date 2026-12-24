@@ -35,6 +35,9 @@ export type Finding = {
   review_reason?: string | null;
 };
 
+/** EvaluationThinking. Null means that thinking is off. */
+export type Thinking = { model: string; max_tokens: number; max_seconds: number } | null;
+
 /** PlaygroundCapabilityPreview. */
 export type Preview = {
   capability_id: string;
@@ -42,7 +45,7 @@ export type Preview = {
   execution: "local";
   external_allowed: false;
   limitations: string[];
-  targets: { model: string; default: boolean; allowed: boolean; reason: string }[];
+  targets: { model: string; default: boolean; allowed: boolean; reason: string; thinking: Thinking }[];
 };
 
 /** The terminology check of GlossaryFindingReport. */
@@ -91,7 +94,7 @@ export type EvaluationRun = {
   set: { id: string; version: string; title: string; sha256: string };
   capability_id: string;
   capability_version: string;
-  targets: { slot: "A" | "B"; model: string; engine_model: string; confirmed_models: string[] }[];
+  targets: { slot: "A" | "B"; model: string; engine_model: string; thinking: Thinking; confirmed_models: string[] }[];
   repeats: number;
   planned: number;
   finished: number;

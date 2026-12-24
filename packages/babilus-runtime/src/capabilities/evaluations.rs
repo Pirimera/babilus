@@ -43,12 +43,13 @@ pub(super) fn routes() -> Router<Gateway> {
         )
 }
 
-/// One run as JSON. The aliases `r` and `s` must name the run and its set.
+/// One run as JSON. The aliases `r` and `s` must name the run and its set. A run stored
+/// before the thinking setting existed gets null, because thinking was always off then.
 const RUN: &str = r#"jsonb_build_object('id',r.id,
     'set',jsonb_build_object('id',s.set_id,'version',s.version,'title',s.title,'sha256',s.sha256),
     'capability_id',s.capability_id,'capability_version',r.capability_version,
     'capability_sha256',r.capability_sha256,'repeats',r.repeats,
-    'targets',(SELECT jsonb_agg(t||jsonb_build_object('confirmed_models',
+    'targets',(SELECT jsonb_agg(t||jsonb_build_object('thinking',t->'thinking','confirmed_models',
         (SELECT coalesce(jsonb_agg(DISTINCT e.confirmed_model),'[]') FROM evaluation_trials e
          WHERE e.run_id=r.id AND e.slot=t->>'slot' AND e.confirmed_model IS NOT NULL))
         ORDER BY t->>'slot') FROM jsonb_array_elements(r.targets) t),
@@ -182,7 +183,10 @@ async fn start(
             let found = candidates
                 .iter()
                 .find(|c| c.model == *model && c.refusal.is_none())?;
-            Some(json!({"slot":slot,"model":model,"engine_model":found.engine_model}))
+            Some(
+                json!({"slot":slot,"model":model,"engine_model":found.engine_model,
+                "thinking":found.thinking}),
+            )
         })
         .collect::<Option<Vec<_>>>()
         .ok_or_else(evaluate::not_allowed)?;

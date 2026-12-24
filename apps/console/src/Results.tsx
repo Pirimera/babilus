@@ -2,11 +2,12 @@ import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitl
 import { Check, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import type { Field, Finding, Terms, Text } from "./api";
+import type { Field, Finding, Terms, Text, Thinking } from "./api";
 import { FormError } from "./auth-form";
 import { compare, segments, type Letter } from "./findings";
+import { named } from "./reasons";
 
-export type Outcome = { model: string } & (
+export type Outcome = { model: string; thinking?: Thinking } & (
   | { state: "waiting" | "running" }
   | { state: "refused"; message: string }
   | { state: "failed"; code?: string; message: string }
@@ -92,7 +93,7 @@ function Summary({ run, marks }: { run: Run; marks: Marks }) {
               </th>
               {run.outcomes.map((outcome, index) => (
                 <th key={outcome.model} scope="col" className="wrap-anywhere py-2 pe-4 text-start font-medium">
-                  {LETTERS[index]}: {outcome.model}
+                  {LETTERS[index]}: {named(outcome)}
                 </th>
               ))}
             </tr>
@@ -173,10 +174,10 @@ function Answer({
   onMark: (id: string, verdict: Verdict) => void;
 }) {
   return (
-    <Card role="region" aria-label={`Result ${letter}: ${outcome.model}`} className="min-w-0">
+    <Card role="region" aria-label={`Result ${letter}: ${named(outcome)}`} className="min-w-0">
       <CardHeader>
         <CardTitle className="wrap-anywhere">
-          {letter}: {outcome.model}
+          {letter}: {named(outcome)}
         </CardTitle>
         {outcome.state === "done" && (
           <CardDescription>

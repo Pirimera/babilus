@@ -16,7 +16,7 @@ import yaml
 
 from tests.contract.client import ContractClient
 from tests.fixtures.fixture import Worker, encode
-from tests.parity.check_evaluate import LISTED, SECOND, TAGS
+from tests.parity.check_evaluate import LISTED, SECOND, SETTINGS, TAGS, THINKING
 from tests.parity.check_text import cache_snapshot
 from tests.parity.environment import EXE, MODEL, ROLES, ROOT, gateways
 
@@ -88,6 +88,8 @@ def wrong(name):
 
 
 def completed(model, findings, **changes):
+    if model == THINKING:
+        model, changes = MODEL, {"thinking": True} | changes
     return {
         "status": "completed",
         "output": json.dumps({"findings": findings}, ensure_ascii=False),
@@ -112,7 +114,7 @@ class SetWorker(Worker):
 
     async def respond(self, reader, writer, first, payload, start):
         assert first == b"post /infer http/1.1"
-        model = payload["model"]
+        model = THINKING if payload.get("thinking") else payload["model"]
         try:
             document = json.loads(payload["input"])["document"]
         except ValueError:
@@ -270,11 +272,11 @@ async def full(client, db, redis, worker):
     assert (head["state"], head["planned"], head["finished"]) == ("completed", 104, 104)
     assert head["created_by"] == "platform-admin" and head["stop_reason"] is None
     assert [
-        (t["slot"], t["model"], t["engine_model"], t["confirmed_models"])
+        (t["slot"], t["model"], t["engine_model"], t["confirmed_models"], t["thinking"])
         for t in head["targets"]
     ] == [
-        ("A", MODEL, TAGS[MODEL], [TAGS[MODEL]]),
-        ("B", SECOND, TAGS[SECOND], [TAGS[SECOND]]),
+        ("A", MODEL, TAGS[MODEL], [TAGS[MODEL]], None),
+        ("B", SECOND, TAGS[SECOND], [TAGS[SECOND]], None),
     ]
     # One call at a time, one model after the other. Only an unreachable engine is asked again.
     order = list(INPUTS)
@@ -550,6 +552,81 @@ async def withdrawn(service, keys, worker):
     assert {model for model, _ in worker.sent} == {MODEL}
 
 
+async def with_thinking(service, keys, worker):
+    """One model with and without thinking. The long call gives way, and the report names it."""
+    _, url, db, _ = service
+    root = Path(keys["console_env"]["fresh"]["BABILUS_TEST_DIR"])
+    path = root / "config/devices/profiles.yaml"
+    original = path.read_text()
+    order = list(INPUTS)
+    worker.special = {
+        (THINKING, order[0]): lambda name: {
+            "status": "failed",
+            "error": "x",
+            "code": "OUTPUT_LIMIT_REACHED",
+        }
+    }
+    worker.sent.clear()
+    worker.hold(THINKING, order[2])
+    async with Client(url, keys["admin"]) as client:
+        run = await client.start(models=[MODEL, THINKING])
+        await asyncio.wait_for(worker.blocked.wait(), 40)
+        worker.block = None
+        await db.execute(
+            "INSERT INTO jobs(id,tenant_id,job_type,payload_json) VALUES ('t','normal','synthetic','{}')"
+        )
+        await asyncio.wait_for(worker.dropped.wait(), 5)
+        await db.execute("DELETE FROM jobs")
+        report = await client.finished(run)
+        assert report["run"]["state"] == "completed"
+        assert [
+            (t["model"], t["engine_model"], t["confirmed_models"], t["thinking"])
+            for t in report["run"]["targets"]
+        ] == [
+            (MODEL, TAGS[MODEL], [TAGS[MODEL]], None),
+            (THINKING, TAGS[MODEL], [TAGS[MODEL]], SETTINGS),
+        ]
+        states = {n: (t["state"], t["code"]) for n, t in outcomes(report, "B").items()}
+        assert states.pop(order[0]) == ("failed", "OUTPUT_LIMIT_REACHED")
+        assert set(states.values()) == {("answered", None)}
+        assert (
+            Counter(worker.sent)[(THINKING, order[2])] == 2 and len(worker.sent) == 105
+        )
+
+        # A report from before the setting existed reads as thinking off.
+        await db.execute(
+            """UPDATE evaluation_runs SET targets=(SELECT jsonb_agg(t-'thinking')
+               FROM jsonb_array_elements(targets) t) WHERE id=$1::text::uuid""",
+            run,
+        )
+        old = await client.call("GET", f"/runs/{run}", 200)
+        assert [t["thinking"] for t in old["run"]["targets"]] == [None, None]
+
+        # Other limits during a run would mix two settings in one report.
+        profiles = yaml.safe_load(original)
+        listed = profiles["profiles"]["dev-local"]["capability_models"]
+        listed[THINKING]["max_tokens"] += 1
+        worker.special = {}
+        worker.sent.clear()
+        worker.hold(MODEL, order[1])
+        run = await client.start(models=[MODEL, THINKING])
+        await asyncio.wait_for(worker.blocked.wait(), 20)
+        try:
+            replace(path, yaml.safe_dump(profiles))
+            worker.block = None
+            await db.execute(
+                "INSERT INTO jobs(id,tenant_id,job_type,payload_json) VALUES ('u','normal','synthetic','{}')"
+            )
+            await asyncio.wait_for(worker.dropped.wait(), 5)
+            await db.execute("DELETE FROM jobs")
+            report = await client.finished(run)
+        finally:
+            replace(path, original)
+        assert report["run"]["stop_reason"] == "calls_blocked"
+        b = outcomes(report, "B").values()
+        assert {(t["state"], t["code"]) for t in b} == {("blocked", "TARGET_CHANGED")}
+
+
 async def serve(work, **options):
     worker = SetWorker()
     server = await asyncio.start_server(worker.handle, "127.0.0.1", 0)
@@ -576,6 +653,7 @@ async def interrupted(worker, roles, keys, cpu):
         await cancelled(client, worker)
         await priority(client, url, keys, db, redis, worker)
     await withdrawn(roles["fresh"], keys, worker)
+    await with_thinking(roles["fresh"], keys, worker)
     await restart(roles["fresh"], keys, worker, cpu)
 
 

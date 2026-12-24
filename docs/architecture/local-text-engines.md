@@ -46,6 +46,7 @@ A failed attempt lets the gateway try the next authorized route. It never select
 - Send `ollama_model` from the registry to Ollama, or the model ID if there is none. Send the model ID to vLLM.
 - For Ollama, join the trimmed messages with a blank line. Without messages use the prompt. Send `think: false` and `num_predict`.
 - For vLLM, send the messages, `max_tokens`, `temperature` and `enable_thinking: false`. Request usage in streams.
+- A [thinking target](../../config/README.md#the-same-model-with-thinking) of an evaluation is the only exception. The gateway sets `thinking` outside the client options, and the engine receives `think: true` or `enable_thinking: true`. The reply must contain a reasoning field or a closing `</think>`. Only the text after it leaves the module. A reply that ends with `length` is a failure. vLLM receives no `response_format` here.
 - Default to 1024 tokens and temperature 0.7. Chat sends its own limit of 4096.
 - In JSON mode send `format: json` to Ollama and `response_format` to vLLM. A `document_findings` pack adds its reply schema outside the client options. Ollama then receives that schema as `format`. vLLM still receives `json_object`.
 - Accept `stop` and `length` as stream endings. Reject error frames, a different model, invalid UTF-8, lines over 1 MiB and streams without an end marker. Ollama may add `:latest` to the name.

@@ -193,49 +193,51 @@ impl Active {
         let Ok(candidates) = evaluate::candidates(&self.app).await else {
             return Step::Wait("store_unavailable");
         };
-        let refused = match candidates
-            .iter()
+        let found = candidates
+            .into_iter()
             .find(|c| c.model == model && c.refusal.is_none())
-        {
-            None => Some("TARGET_NOT_ALLOWED"),
-            Some(found) if target["engine_model"] != found.engine_model => Some("TARGET_CHANGED"),
-            Some(_) => None,
-        };
-        let outcome = if let Some(code) = refused {
-            Outcome {
+            .ok_or("TARGET_NOT_ALLOWED")
+            .and_then(|found| {
+                let same = target["engine_model"] == found.engine_model
+                    && target["thinking"] == json!(found.thinking);
+                same.then_some(found).ok_or("TARGET_CHANGED")
+            });
+        let outcome = match found {
+            Err(code) => Outcome {
                 state: "blocked",
                 code: Some(code),
                 ..Outcome::default()
-            }
-        } else if trial.attempts >= ATTEMPTS {
-            Outcome {
+            },
+            Ok(_) if trial.attempts >= ATTEMPTS => Outcome {
                 state: "failed",
                 code: Some("INTERRUPTED"),
                 ..Outcome::default()
-            }
-        } else {
-            match self.begin(&trial).await {
-                Err(()) => return STORE,
-                Ok(false) => return Step::End,
-                Ok(true) => (),
-            }
-            match self.call(&case, model).await {
-                Call::Lost => return Step::End,
-                Call::Wait(reason) => {
-                    // Not made, so it does not count as an attempt either.
-                    let _ = self.reset(&trial).await;
-                    return Step::Wait(reason);
+            },
+            Ok(found) => {
+                match self.begin(&trial).await {
+                    Err(()) => return STORE,
+                    Ok(false) => return Step::End,
+                    Ok(true) => (),
                 }
-                Call::Away(_) if trial.attempts + 1 < ATTEMPTS => {
-                    return Step::Wait("engine_unavailable");
-                }
-                Call::Away(outcome) => {
-                    self.away += 1;
-                    outcome
-                }
-                Call::Finished(outcome) => {
-                    self.away = 0;
-                    outcome
+
+                match self.call(&case, &found).await {
+                    Call::Lost => return Step::End,
+                    Call::Wait(reason) => {
+                        // Not made, so it does not count as an attempt either.
+                        let _ = self.reset(&trial).await;
+                        return Step::Wait(reason);
+                    }
+                    Call::Away(_) if trial.attempts + 1 < ATTEMPTS => {
+                        return Step::Wait("engine_unavailable");
+                    }
+                    Call::Away(outcome) => {
+                        self.away += 1;
+                        outcome
+                    }
+                    Call::Finished(outcome) => {
+                        self.away = 0;
+                        outcome
+                    }
                 }
             }
         };
@@ -248,7 +250,7 @@ impl Active {
     }
 
     /// Runs one call and gives it up as soon as normal work needs the device.
-    async fn call(&mut self, case: &Value, model: &str) -> Call {
+    async fn call(&mut self, case: &Value, target: &evaluate::Candidate) -> Call {
         let request = json!({"version":self.version,"locale":case["input"]["language"],
             "input":case["input"]});
         let Ok(request) = serde_json::from_value::<Run>(request) else {
@@ -263,7 +265,7 @@ impl Active {
         let work = Box::pin(crate::gpu::background(async {
             let mut trace = RunTrace::default();
             let answer =
-                evaluate::run_pinned(&app, defaults(&app), &id, &request, model, &mut trace);
+                evaluate::run_pinned(&app, defaults(&app), &id, &request, target, &mut trace);
             // A panic must not end the runner while the run still looks active.
             let result = AssertUnwindSafe(answer).catch_unwind().await;
             let counted = match &result {
@@ -360,13 +362,12 @@ impl Active {
         let seconds = LEASE.as_secs() as i32;
         let values: [&(dyn tokio_postgres::types::ToSql + Sync); 3] =
             [&self.id, &self.lease, &seconds];
-        let query = db.query_opt(
+        let sql = format!(
             "UPDATE evaluation_runs SET lease_until=now()+$3::int*interval '1 second'
-             WHERE id=$1 AND lease_id=$2 AND state='running'
-             RETURNING EXISTS(SELECT FROM jobs WHERE status='queued')
-                    OR EXISTS(SELECT FROM jobs WHERE status='processing')",
-            &values,
+             WHERE id=$1 AND lease_id=$2 AND state='running' RETURNING {}",
+            evaluate::JOBS
         );
+        let query = db.query_opt(&sql, &values);
         let row = timeout(LEASE / 3, query)
             .await
             .map_err(drop)?

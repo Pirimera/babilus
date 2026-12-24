@@ -3669,7 +3669,8 @@ paths:
         Lists the device default and every model in the operator's capability_models
         with the reason for a refusal. It reads configuration only, calls no model and
         counts as no request. A preview does not authorize a run. An empty list means that
-        this device has no local text model.
+        this device has no local text model. The operator can list one registered model a
+        second time under its own name to run it with thinking.
       operationId: adminPlaygroundCapabilityPreview
       x-required-role: operator
       security:
@@ -3713,6 +3714,9 @@ paths:
         A version with a glossary check uses the active glossary of the tenant
         __platform_playground__, never one of a workspace. A failed model is always an
         error here and never a partial report.
+        A target with thinking uses its own output and time limits. The thinking text is
+        neither returned nor stored nor logged. Such a run gives way to queued jobs and
+        waiting local text requests with GPU_BUSY, and nothing repeats it.
       operationId: adminPlaygroundCapabilityRun
       x-required-role: operator
       security:
@@ -3753,7 +3757,11 @@ paths:
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "502":
-          description: INFERENCE_FAILED, SCHEMA_VALIDATION_FAILED for a refused answer, or MODEL_MISMATCH.
+          description: |
+            INFERENCE_FAILED, SCHEMA_VALIDATION_FAILED for a refused answer, or MODEL_MISMATCH.
+            With thinking also OUTPUT_LIMIT_REACHED when the limit ended the reply, and
+            THINKING_UNAVAILABLE when the engine cannot think with this model or sent no
+            sign of it.
           content:
             application/json:
               schema:
@@ -5125,20 +5133,32 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [model, default, allowed, reason]
+            required: [model, default, allowed, reason, thinking]
             properties:
-              model: {type: string}
+              model: {type: string, description: Name of the target. Without thinking it is the registered model ID.}
               default: {type: boolean, description: The device's own model for this task.}
               allowed: {type: boolean}
               reason:
-                enum: [ALLOWED, NOT_APPROVED, STRUCTURED_OUTPUT_REQUIRED, TOOLS_NOT_ALLOWED, TASK_NOT_APPROVED, NOT_REGISTERED]
+                enum: [ALLOWED, NOT_APPROVED, STRUCTURED_OUTPUT_REQUIRED, TOOLS_NOT_ALLOWED, TASK_NOT_APPROVED, NOT_REGISTERED, INVALID_SETTINGS]
+                description: INVALID_SETTINGS means that the thinking settings of this target are incomplete or out of range.
+              thinking: {$ref: "#/components/schemas/EvaluationThinking"}
+
+    EvaluationThinking:
+      type: [object, "null"]
+      additionalProperties: false
+      required: [model, max_tokens, max_seconds]
+      description: Settings of a target that runs with thinking. Null means that thinking is off.
+      properties:
+        model: {type: string, description: Registered ID of the model behind this target.}
+        max_tokens: {type: integer, minimum: 1024, maximum: 32768, description: Output limit for thinking and answer together.}
+        max_seconds: {type: integer, minimum: 10, maximum: 600, description: Time limit of one call including the wait for the device.}
 
     PlaygroundCapabilityRequest:
       type: object
       additionalProperties: false
       required: [model, run]
       properties:
-        model: {type: string, minLength: 1, description: A registered model ID from the preview.}
+        model: {type: string, minLength: 1, description: Name of an allowed target from the preview.}
         run:
           description: The request of runCapability without tenant_id.
           allOf:
@@ -5150,7 +5170,7 @@ components:
       additionalProperties: false
       required: [model, duration_ms, result]
       properties:
-        model: {type: string, description: The pinned model that the engine confirmed.}
+        model: {type: string, description: Name of the pinned target. The engine confirmed its model.}
         duration_ms: {type: integer, minimum: 0, description: Time in the gateway including the wait for the device.}
         result:
           $ref: "#/components/schemas/CapabilityRunResult"
@@ -5193,7 +5213,7 @@ components:
           minItems: 1
           maxItems: 2
           uniqueItems: true
-          description: Allowed model IDs from adminPlaygroundCapabilityPreview. The first is A.
+          description: Names of allowed targets from adminPlaygroundCapabilityPreview. The first is A.
           items: {type: string, minLength: 1}
         repeats: {type: integer, minimum: 1, maximum: 3}
 
@@ -5220,10 +5240,11 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [slot, model, engine_model, confirmed_models]
+            required: [slot, model, engine_model, thinking, confirmed_models]
             properties:
               slot: {enum: [A, B]}
-              model: {type: string}
+              model: {type: string, description: Name of the target when the run started.}
+              thinking: {$ref: "#/components/schemas/EvaluationThinking"}
               engine_model: {type: string, description: Registry name of this model in the engine when the run started.}
               confirmed_models:
                 type: array
@@ -7181,7 +7202,9 @@ components:
                 - EVALUATION_SET_NOT_FOUND
                 - MODEL_MISMATCH
                 - MODEL_UNAVAILABLE
+                - OUTPUT_LIMIT_REACHED
                 - TARGET_NOT_ALLOWED
+                - THINKING_UNAVAILABLE
                 - TASK_UNAVAILABLE
                 - MODEL_NOT_FOUND
                 - MODEL_PROMOTION_UNAVAILABLE

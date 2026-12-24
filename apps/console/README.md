@@ -18,11 +18,11 @@ A setup link has the form `/#setup=TOKEN`. The page removes the token from the a
 
 ## Evaluate
 
-An `operator` or `admin` can run `publishing.proofread` on one Turkish text with one or two local models and mark each finding as correct or false. The page lists the device's own model and the models the operator [approved for capabilities](../../config/README.md#optional-second-local-capability-model). A second model needs `text_generate` in its `tasks`.
+An `operator` or `admin` can run `publishing.proofread` on one Turkish text with one or two local models and mark each finding as correct or false. The page lists the device's own model and the models the operator [approved for capabilities](../../config/README.md#optional-second-local-capability-model). A second model needs `text_generate` in its `tasks`. The operator can also approve the same model again [with thinking](../../config/README.md#the-same-model-with-thinking). The page then shows both targets and marks the second one with "thinking on".
 
 Version 0.1.0 is selected first. 0.2.0 adds the [terminology check](../../docs/development/capability-api.md#terim-denetimi) with the glossary of `__platform_playground__`. The result says when no glossary was active. Stored comparisons run 0.1.0 only.
 
-A preview calls no model. A run sends the text to each allowed model once, one after the other, without fallback or result cache. A failed model does not hide the result of the other one. The gateway drops an answer when the engine names another model. This check needs an `llm-service` image from the same release as the gateway.
+A preview calls no model. A run sends the text to each allowed model once, one after the other, without fallback or result cache. A failed model does not hide the result of the other one. The gateway drops an answer when the engine names another model. This check needs an `llm-service` image from the same release as the gateway. A target with thinking also fails when the engine shows no sign of thinking or when the output limit ends the reply. Such a call can take minutes, so it gives way to queued jobs and local text requests and has to be started again.
 
 Texts, answers and marks of this view stay in the open page and are never saved. The gateway counts successful requests and writes an audit record with the capability and model, without the text. A run changes neither tenant policy nor live routing. The examples come from the [capability package](../../capabilities/publishing/proofread/README.md) and are synthetic.
 
@@ -32,7 +32,7 @@ This view runs a fixed [synthetic set](../../contracts/evaluation-sets/README.md
 
 The report shows counts next to rates, and each number opens the texts behind it. People can mark findings, with their name and the time. These marks do not change the automatic result. The address `#evaluate/comparisons/RUN_ID` always opens the same report. An `operator` can start, cancel and mark. Only an `admin` can delete a run, and the audit record of the deletion has no content.
 
-Only the synthetic set, the answers and the marks are stored. Own texts cannot be added. The view cannot compare one model with and without thinking, because local requests always turn thinking off.
+Only the synthetic set, the answers and the marks are stored. Own texts cannot be added. The thinking text is never stored. The report names the target that had thinking on and its limits. Reports from before this setting show thinking as off, which was always the case.
 
 ## Interface parts
 

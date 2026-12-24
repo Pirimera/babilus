@@ -274,3 +274,90 @@ def test_health_remains_responsive_during_concurrent_inference(
             assert all(response.json()["output"] == "done" for response in responses)
 
     asyncio.run(asyncio.wait_for(run(), timeout=3))
+
+
+THOUGHT = "private thinking"
+
+
+@pytest.mark.parametrize("engine", ["ollama", "vllm"])
+@pytest.mark.parametrize(
+    ("text", "reasoning", "finish", "output", "code"),
+    [
+        ("{}", THOUGHT, "stop", "{}", None),
+        (f"<think>{THOUGHT}</think>{{}}", None, "stop", "{}", None),
+        # The opening marker can be part of the prompt.
+        (f"{THOUGHT}</think>{{}}", None, "stop", "{}", None),
+        ("{}", None, "stop", None, "THINKING_UNAVAILABLE"),
+        (THOUGHT, " ", "stop", None, "THINKING_UNAVAILABLE"),
+        ("", THOUGHT, "length", None, "OUTPUT_LIMIT_REACHED"),
+        (THOUGHT, None, "length", None, "OUTPUT_LIMIT_REACHED"),
+        (None, None, "", None, "THINKING_UNAVAILABLE"),
+    ],
+)
+def test_thinking_needs_proof_and_stays_in_the_worker(
+    engine: str,
+    text: str | None,
+    reasoning: str | None,
+    finish: str,
+    output: str | None,
+    code: str | None,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(main, "MOCK", False)
+    monkeypatch.setenv("LLM_ENGINE", engine)
+    sent: list[dict[str, Any]] = []
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        # The time limit of the request applies, not the shorter one of the client.
+        assert request.extensions["timeout"]["read"] is None
+        if text is None:
+            error = '"m" does not support thinking'
+            status = 400 if engine == "ollama" else 200
+            choices = [{"message": {"content": "{}"}, "finish_reason": "stop"}]
+            return httpx.Response(status, json={"error": error, "choices": choices})
+        message = {"content": text, "reasoning": reasoning}
+        return httpx.Response(
+            200,
+            json={
+                "model": "m",
+                "response": text,
+                "thinking": reasoning,
+                "done_reason": finish,
+                "choices": [{"message": message, "finish_reason": finish}],
+            },
+        )
+
+    async_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **kwargs: async_client(transport=httpx.MockTransport(serve), **kwargs),
+    )
+    body = {
+        "input": "test",
+        "model": "m",
+        "thinking": True,
+        "timeout_seconds": 300,
+        "options": {"max_tokens": 2048, "response_format": "json"},
+        "response_schema": {"type": "object"},
+    }
+    with TestClient(app) as worker:
+        response = worker.post("/infer", json=body)
+        # Neither a stream nor a request without a time limit is supported.
+        assert worker.post("/infer/stream", json=body).status_code == 422
+        del body["timeout_seconds"]
+        assert worker.post("/infer", json=body).json()["status"] == "failed"
+    (payload,) = sent
+    if engine == "ollama":
+        assert payload["think"] is True and payload["format"] == {"type": "object"}
+    else:
+        assert payload["chat_template_kwargs"] == {"enable_thinking": True}
+        assert "response_format" not in payload
+    data = response.json()
+    if code:
+        assert (data["status"], data["code"]) == ("failed", code)
+    else:
+        assert (data["output"], data["thinking"]) == (output, True)
+    assert THOUGHT not in response.text + caplog.text

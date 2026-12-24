@@ -40,8 +40,8 @@ const run: EvaluationRun = {
   capability_id: "publishing.proofread",
   capability_version: "0.1.0",
   targets: [
-    { slot: "A", model: "model-one", engine_model: "A:tag", confirmed_models: ["A:tag"] },
-    { slot: "B", model: "model-two", engine_model: "B:tag", confirmed_models: ["B:tag"] },
+    { slot: "A", model: "model-one", engine_model: "A:tag", thinking: null, confirmed_models: ["A:tag"] },
+    { slot: "B", model: "model-two", engine_model: "B:tag", thinking: null, confirmed_models: ["B:tag"] },
   ],
   repeats: 1,
   planned: 8,
@@ -231,6 +231,21 @@ it("shows the planned calls and sends the plan once", async () => {
     },
   ]);
   expect(await screen.findByText(/0 of 8 calls finished/)).toBeTruthy();
+});
+
+it("says which model of a report had thinking on, and reads reports without the setting", async () => {
+  const thinking = { model: "model-one", max_tokens: 8192, max_seconds: 300 };
+  const data = report();
+  // A gateway from before the setting sent no such field.
+  const { thinking: _, ...plain } = run.targets[0]!;
+  data.run = { ...run, targets: [plain as (typeof run.targets)[0], { ...run.targets[1]!, thinking }] };
+  open(`#evaluate/comparisons/${ID}`, { data });
+  expect(await screen.findByText("On. Runs model-one with thinking, up to 8192 output tokens and 300 seconds per call.")).toBeTruthy();
+  expect(screen.getByText("Off")).toBeTruthy();
+  expect(screen.getByRole("columnheader", { name: "A: model-one" })).toBeTruthy();
+  expect(screen.getByRole("columnheader", { name: "B: model-two (thinking on)" })).toBeTruthy();
+  const list = await screen.findByRole("table", { name: "Earlier runs" });
+  expect(list.textContent).toContain("B: model-two (thinking on)");
 });
 
 it("leads from a number to the text, the expected result and both answers", async () => {

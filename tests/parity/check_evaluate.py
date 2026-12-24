@@ -7,18 +7,22 @@ import asyncio
 import json
 
 from tests.contract.client import ContractClient
-from tests.fixtures.engines import answer, synthetic_engines
+from tests.fixtures.engines import Reply, answer, synthetic_engines
 from tests.fixtures.fixture import HIDDEN, Worker, encode
 from tests.parity.check_proofread import CASES, reply
 from tests.parity.check_text import cache_snapshot
 from tests.parity.environment import MODEL, ROLES, gateways
 
 SECOND = "qwen3-32b"
+THINKING = "ayni-model-dusunen"
 TAGS = {MODEL: "qwen3:30b-a3b", SECOND: "qwen3:32b"}
 BASE = "/v1/admin/playground/capabilities/publishing.proofread"
 APPROVED = {"structured_output": True, "tools": [], "tasks": ["text_generate"]}
+SETTINGS = {"model": MODEL, "max_tokens": 2048, "max_seconds": 300}
 LISTED = {
     SECOND: APPROVED,
+    THINKING: {**APPROVED, **SETTINGS, "thinking": True},
+    "no-limit": {**APPROVED, "model": MODEL, "thinking": True},
     "turkish-gemma-9b-t1": {**APPROVED, "tasks": ["text_summarize"]},
     "qwen3-vl-8b": APPROVED,
     "unknown-model": {**APPROVED, "structured_output": False},
@@ -27,6 +31,8 @@ LISTED = {
 REASONS = {
     MODEL: "ALLOWED",
     SECOND: "ALLOWED",
+    THINKING: "ALLOWED",
+    "no-limit": "INVALID_SETTINGS",
     "turkish-gemma-9b-t1": "TASK_NOT_APPROVED",
     "qwen3-vl-8b": "NOT_REGISTERED",
     "unknown-model": "STRUCTURED_OUTPUT_REQUIRED",
@@ -47,7 +53,8 @@ class EvaluateWorker(Worker):
     async def respond(self, reader, writer, first, payload, start):
         assert first == b"post /infer http/1.1"
         self.payloads.append(payload)
-        data = self.replies[payload["model"]]
+        name = THINKING if payload.get("thinking") else payload["model"]
+        data = self.replies[name]
         if data is None:
             await asyncio.wait_for(reader.read(1), 50)
             return False
@@ -120,6 +127,8 @@ async def exercise(service, keys, worker):
         for target in preview["targets"]:
             assert target["allowed"] == (target["reason"] == "ALLOWED")
             assert target["default"] == (target["model"] == MODEL)
+            on = target["model"] == THINKING
+            assert target["thinking"] == (SETTINGS if on else None)
         assert preview["targets"][0]["model"] == MODEL
         assert (preview["execution"], preview["external_allowed"]) == ("local", False)
         assert preview["limitations"]
@@ -278,6 +287,209 @@ async def direct():
         assert error["code"] == "MODEL_MISMATCH"
 
 
+async def refused(client, model, status, code):
+    response = await client.post(BASE + "/run", json=body(model))
+    assert HIDDEN not in response.text
+    found = response.json().get("detail", {}).get("error", {}).get("code")
+    assert (response.status_code, found) == (status, code), response.text[:300]
+
+
+async def thinking():
+    """One approved target thinks, with its own limits, and gives way to normal work."""
+    worker = EvaluateWorker()
+    server = await asyncio.start_server(worker.handle, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    quick = {**LISTED[THINKING], "max_seconds": 10}
+    async with (
+        server,
+        gateways(
+            port,
+            include_upgraded=False,
+            capability_models=LISTED | {"quick": quick},
+        ) as (roles, keys, _),
+        ContractClient(
+            base_url=roles["fresh"][1],
+            timeout=60,
+            trust_env=False,
+            headers={"Authorization": "Bearer " + keys["admin"]},
+        ) as client,
+    ):
+        _, _, db, redis = roles["fresh"]
+        good = completed(MODEL, thinking=True)
+        worker.replies = {MODEL: completed(MODEL), THINKING: good}
+        for model in (MODEL, THINKING):
+            response = await client.post(BASE + "/run", json=body(model))
+            assert response.status_code == 200, response.text
+            assert response.json()["model"] == model
+        plain, sent = worker.payloads
+        # Only the setting and the two limits differ between the targets.
+        assert "thinking" not in plain and "max_tokens" not in plain["options"]
+        assert plain["timeout_seconds"] <= 45 < sent["timeout_seconds"] <= 300
+        assert sent.pop("thinking") is True
+        assert sent["options"].pop("max_tokens") == SETTINGS["max_tokens"]
+        del plain["timeout_seconds"], sent["timeout_seconds"]
+        assert plain == sent
+
+        for reply_, status, code in (
+            # An older llm-service answers without a word about thinking.
+            (completed(MODEL), 502, "THINKING_UNAVAILABLE"),
+            (completed(MODEL, thinking="true"), 502, "THINKING_UNAVAILABLE"),
+            (good | {"engine_model": TAGS[SECOND]}, 502, "MODEL_MISMATCH"),
+            (good | {"output": HIDDEN}, 502, "SCHEMA_VALIDATION_FAILED"),
+            *(
+                ({"status": "failed", "error": HIDDEN, "code": sent_}, 502, shown)
+                for sent_, shown in (
+                    ("OUTPUT_LIMIT_REACHED", "OUTPUT_LIMIT_REACHED"),
+                    ("THINKING_UNAVAILABLE", "THINKING_UNAVAILABLE"),
+                    (HIDDEN, "INFERENCE_FAILED"),
+                )
+            ),
+        ):
+            worker.replies[THINKING] = reply_
+            await refused(client, THINKING, status, code)
+
+        # A tenant cannot reach the target, not even with a pin to its name.
+        key = "capability.publishing.proofread@0.1.0"
+        await db.execute(
+            "UPDATE tenant_policies SET policy_json=policy_json||$1::jsonb WHERE tenant_id='normal'",
+            json.dumps(
+                {
+                    "features": {"text": True, key: True},
+                    "models": {"llm": MODEL, key: THINKING},
+                }
+            ),
+        )
+        tenant = {"Authorization": "Bearer " + keys["normal"]}
+        start = len(worker.payloads)
+        response = await client.post(
+            "/v1/capabilities/publishing.proofread/run",
+            headers=tenant,
+            json=body(MODEL)["run"],
+        )
+        assert response.status_code == 503, response.text
+        assert len(worker.payloads) == start
+
+        async def held():
+            count = len(worker.payloads)
+            call = asyncio.create_task(client.post(BASE + "/run", json=body(THINKING)))
+            while len(worker.payloads) == count:
+                assert not call.done(), call.result().text
+                await asyncio.sleep(0.02)
+            return call
+
+        async def gave_way(call):
+            response = await asyncio.wait_for(call, 5)
+            assert response.status_code == 503, response.text
+            assert response.json()["detail"]["error"]["code"] == "GPU_BUSY"
+
+        # A job that arrives during the call, or that already waits, goes first.
+        worker.replies[THINKING] = None
+        call = await held()
+        await db.execute(
+            "INSERT INTO jobs(id,tenant_id,job_type,payload_json) VALUES ('j','normal','synthetic','{}')"
+        )
+        await gave_way(call)
+        start = len(worker.payloads)
+        await refused(client, THINKING, 503, "GPU_BUSY")
+        assert len(worker.payloads) == start
+        await db.execute("DELETE FROM jobs")
+        # So does a local text request, which gets the device at once.
+        call = await held()
+        response = await asyncio.wait_for(
+            client.post(
+                "/v1/text/generate",
+                headers=tenant,
+                json={"tenant_id": "normal", "input": "Selam"},
+            ),
+            5,
+        )
+        assert response.status_code == 200, response.text
+        assert "thinking" not in worker.payloads[-1]
+        await gave_way(call)
+        # The own time limit applies.
+        await refused(client, "quick", 504, "TIMEOUT")
+        assert not await redis.keys("provider_circuit:*")
+        records = await db.fetch(
+            "SELECT details_json FROM audit_log WHERE action='playground.invoke'"
+        )
+        marked = [json.loads(r["details_json"]) for r in records]
+        assert all(d["thinking"] == (d["model"] != MODEL) for d in marked)
+    assert not worker.errors
+
+
+def thought(engine, text, *, reasoning=None, reason="stop"):
+    """A reply in which the engine separates the thinking text, or leaves it in."""
+
+    def build(_, sent):
+        if engine == "ollama":
+            data = {"model": sent["model"], "response": text, "done": True}
+            data |= {"done_reason": reason, "thinking": reasoning}
+        else:
+            message = {"role": "assistant", "content": text, "reasoning": reasoning}
+            choice = {"index": 0, "message": message, "finish_reason": reason}
+            data = {"model": sent["model"], "choices": [choice]}
+        return Reply((encode(data),))
+
+    return build
+
+
+async def direct_thinking(engine):
+    """The gateway itself separates the thinking text of each engine."""
+    good = json.dumps(reply(CASE["expected"]), ensure_ascii=False)
+    settings = {"LOCAL_TEXT_TRANSPORT": "direct", "LLM_ENGINE": engine}
+    unsupported = Reply((encode({"error": '"m" does not support thinking'}),), 400)
+    async with (
+        synthetic_engines() as engines,
+        gateways(
+            engines.port,
+            include_upgraded=False,
+            settings=settings,
+            capability_models=LISTED,
+        ) as (roles, keys, _),
+        ContractClient(
+            base_url=roles["fresh"][1],
+            timeout=20,
+            trust_env=False,
+            headers={"Authorization": "Bearer " + keys["admin"]},
+        ) as client,
+    ):
+        for script, code in (
+            (thought(engine, good, reasoning=HIDDEN), None),
+            (thought(engine, f"<think>{HIDDEN}</think>{good}"), None),
+            (thought(engine, f"{HIDDEN}</think>\n{good}"), None),
+            (thought(engine, good), "THINKING_UNAVAILABLE"),
+            (thought(engine, HIDDEN), "THINKING_UNAVAILABLE"),
+            (
+                thought(engine, "", reasoning=HIDDEN, reason="length"),
+                "OUTPUT_LIMIT_REACHED",
+            ),
+            (thought(engine, HIDDEN, reason="length"), "OUTPUT_LIMIT_REACHED"),
+            (thought(engine, "", reasoning=HIDDEN), "INFERENCE_FAILED"),
+            (
+                unsupported,
+                "THINKING_UNAVAILABLE" if engine == "ollama" else "INFERENCE_FAILED",
+            ),
+        ):
+            scenario = engines.prepare(**{engine: (script,)})
+            response = await client.post(BASE + "/run", json=body(THINKING))
+            assert HIDDEN not in response.text and not scenario.errors
+            ((_, _, sent),) = scenario.requests
+            if engine == "ollama":
+                assert sent["think"] is True and isinstance(sent["format"], dict)
+                assert sent["options"] == {"num_predict": SETTINGS["max_tokens"]}
+            else:
+                assert sent["chat_template_kwargs"] == {"enable_thinking": True}
+                assert sent["max_tokens"] == SETTINGS["max_tokens"]
+                assert "response_format" not in sent
+            if code:
+                assert response.status_code == 502, response.text
+                found = response.json()["detail"]["error"]["code"]
+                assert found == code, (engine, found, code)
+            else:
+                assert response.status_code == 200, response.text
+                assert len(response.json()["result"]["output"]["findings"]) == 1
+
+
 async def without_engine():
     worker = EvaluateWorker()
     server = await asyncio.start_server(worker.handle, "127.0.0.1", 0)
@@ -318,7 +530,14 @@ async def pinned():
 
 async def main():
     # The timeout check waits 45 seconds, so the separate installations run beside it.
-    calls, _, _ = await asyncio.gather(pinned(), direct(), without_engine())
+    calls, *_ = await asyncio.gather(
+        pinned(),
+        direct(),
+        without_engine(),
+        thinking(),
+        direct_thinking("ollama"),
+        direct_thinking("vllm"),
+    )
     print(f"evaluate: preview, pinned runs and refusals OK, {calls} synthetic calls")
 
 

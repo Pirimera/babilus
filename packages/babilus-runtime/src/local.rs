@@ -118,6 +118,40 @@ impl Mode {
     }
 }
 
+/// Why a call gave no answer. Only a call with thinking reports more than `Unavailable`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Failure {
+    Unavailable,
+    /// The output limit ended the reply, so the answer is missing or cut.
+    OutputLimit,
+    /// The engine refused to think or sent no sign of it.
+    NotThinking,
+}
+
+impl From<()> for Failure {
+    fn from((): ()) -> Self {
+        Self::Unavailable
+    }
+}
+
+impl Failure {
+    pub(crate) fn code(self) -> &'static str {
+        match self {
+            Self::Unavailable => "INFERENCE_FAILED",
+            Self::OutputLimit => "OUTPUT_LIMIT_REACHED",
+            Self::NotThinking => "THINKING_UNAVAILABLE",
+        }
+    }
+
+    /// The code field in a failed llm-service reply.
+    pub(crate) fn from_worker(code: &Value) -> Self {
+        [Self::OutputLimit, Self::NotThinking]
+            .into_iter()
+            .find(|failure| code == failure.code())
+            .unwrap_or(Self::Unavailable)
+    }
+}
+
 pub(crate) struct Input<'a> {
     pub model: &'a str,
     pub ollama_model: Option<&'a str>,
@@ -126,6 +160,8 @@ pub(crate) struct Input<'a> {
     pub options: &'a Value,
     /// Set by the gateway for a reviewed capability, never from client options.
     pub schema: Option<&'a Value>,
+    /// Set by the gateway for an approved evaluation target, never from client options.
+    pub thinking: bool,
 }
 
 impl Input<'_> {
@@ -167,7 +203,7 @@ impl Input<'_> {
                         .into(),
                     None => self.prompt.into(),
                 };
-                body["think"] = json!(false);
+                body["think"] = json!(self.thinking);
                 // The client's temperature is not applied by this engine path.
                 body["options"] = json!({"num_predict":limit});
                 if self.json_mode() {
@@ -181,8 +217,10 @@ impl Input<'_> {
                 );
                 body["max_tokens"] = limit;
                 body["temperature"] = json!(self.options["temperature"].as_f64().unwrap_or(0.7));
-                body["chat_template_kwargs"] = json!({"enable_thinking":false});
-                if self.json_mode() {
+                body["chat_template_kwargs"] = json!({"enable_thinking":self.thinking});
+                // Without a reasoning parser the format would apply from the first token
+                // and leave no room to think. The gateway checks the answer in any case.
+                if self.json_mode() && !self.thinking {
                     body["response_format"] = json!({"type":"json_object"});
                 }
                 if stream {
@@ -240,7 +278,7 @@ async fn open(
     input: &Input<'_>,
     stream: bool,
     deadline: Instant,
-) -> Result<(Engine, Response), ()> {
+) -> Result<(Engine, Response), Failure> {
     let engine = select(app, mode, input.model, deadline).await;
     let base = app.workers.url(engine.service()).ok_or(())?;
     let path = match engine {
@@ -256,9 +294,41 @@ async fn open(
         .await
         .map_err(|_| ())?;
     if !response.status().is_success() {
-        return Err(());
+        // Only Ollama says so. vLLM ignores the setting for a model that does not know it.
+        let refused = input.thinking
+            && engine == Engine::Ollama
+            && response.status() == reqwest::StatusCode::BAD_REQUEST;
+        if refused
+            && let Ok(raw) = worker::bounded(response, MAX_LINE).await
+            && String::from_utf8_lossy(&raw).contains("does not support thinking")
+        {
+            return Err(Failure::NotThinking);
+        }
+        return Err(Failure::Unavailable);
     }
     Ok((engine, response))
+}
+
+/// The answer without the thinking text, which must not leave this function.
+fn answer_after_thinking<'a>(
+    text: &'a str,
+    reasoning: [&Value; 2],
+    finish: &Value,
+) -> Result<&'a str, Failure> {
+    if finish == "length" {
+        return Err(Failure::OutputLimit);
+    }
+    if reasoning
+        .iter()
+        .any(|v| v.as_str().is_some_and(|s| !s.trim().is_empty()))
+    {
+        return Ok(text);
+    }
+    // A server without a reasoning parser leaves the text in front of this marker.
+    // The opening one can be part of the prompt.
+    text.rsplit_once("</think>")
+        .map(|(_, answer)| answer)
+        .ok_or(Failure::NotThinking)
 }
 
 fn ollama_usage(body: &Value) -> Option<Value> {
@@ -297,7 +367,7 @@ pub(crate) async fn complete(
     mode: Mode,
     input: &Input<'_>,
     deadline: Instant,
-) -> Result<Reply, ()> {
+) -> Result<Reply, Failure> {
     let (engine, response) = open(app, mode, input, false, deadline).await?;
     let raw = worker::bounded(response, MAX_REPLY).await.map_err(|_| ())?;
     let body = wire::document(&raw).ok_or(())?;
@@ -308,9 +378,21 @@ pub(crate) async fn complete(
             wire::usage("openai", &body),
         ),
     };
+    let mut text = text.as_str().ok_or(())?;
+    if input.thinking {
+        let choice = &body["choices"][0];
+        let (reasoning, finish) = match engine {
+            Engine::Ollama => ([&body["thinking"], &Value::Null], &body["done_reason"]),
+            Engine::Vllm => (
+                ["reasoning", "reasoning_content"].map(|key| &choice["message"][key]),
+                &choice["finish_reason"],
+            ),
+        };
+        text = answer_after_thinking(text, reasoning, finish)?;
+    }
     Ok(Reply {
         engine,
-        output: settled(text.as_str().ok_or(())?.to_owned()).ok_or(())?,
+        output: settled(text.to_owned()).ok_or(())?,
         usage: usage.unwrap_or_default(),
         confirmed: engine.confirm(input.model, input.ollama_model, &body["model"]),
     })
@@ -324,7 +406,7 @@ pub(crate) async fn events(
     input: &Input<'_>,
     deadline: Instant,
 ) -> Result<Events, ()> {
-    let (engine, response) = open(app, mode, input, true, deadline).await?;
+    let (engine, response) = open(app, mode, input, true, deadline).await.map_err(drop)?;
     let model = input.name(engine).to_owned();
     let bytes = response.bytes_stream();
     Ok(match engine {
@@ -425,6 +507,7 @@ mod tests {
             messages,
             options,
             schema: None,
+            thinking: false,
         }
     }
 
@@ -466,6 +549,18 @@ mod tests {
             constrained.body(Engine::Vllm, false)["response_format"],
             json!({"type":"json_object"})
         );
+        let thinking = Input {
+            thinking: true,
+            ..constrained
+        };
+        let body = thinking.body(Engine::Ollama, false);
+        assert_eq!((&body["think"], &body["format"]), (&json!(true), &schema));
+        let body = thinking.body(Engine::Vllm, false);
+        assert_eq!(
+            body["chat_template_kwargs"],
+            json!({"enable_thinking":true})
+        );
+        assert!(body.get("response_format").is_none());
         let defaults = json!({"max_tokens":1.5,"temperature":"hot","response_format":{"a":1}});
         let body = input(&defaults, None).body(Engine::Vllm, false);
         assert_eq!(body["max_tokens"], 1024);
@@ -487,6 +582,33 @@ mod tests {
         assert!(Engine::Ollama.answered_as("a", None, &json!("a:latest")));
         assert!(Engine::Vllm.answered_as("vllm:x/a", Some("a:7b"), &json!("x/a")));
         assert!(!Engine::Vllm.answered_as("x/a", None, &json!("x/a:latest")));
+    }
+
+    #[test]
+    fn thinking_needs_proof_and_stays_out_of_the_answer() {
+        let (none, some, stop) = (Value::Null, json!("private"), json!("stop"));
+        for (text, reasoning, finish, expected) in [
+            ("{}", [&some, &none], &stop, Ok("{}")),
+            ("{}", [&none, &some], &stop, Ok("{}")),
+            ("<think>private</think>{}", [&none, &none], &stop, Ok("{}")),
+            ("private</think>{}", [&none, &none], &stop, Ok("{}")),
+            ("private", [&none, &none], &stop, Err(Failure::NotThinking)),
+            ("{}", [&json!(" "), &none], &stop, Err(Failure::NotThinking)),
+            (
+                "",
+                [&some, &none],
+                &json!("length"),
+                Err(Failure::OutputLimit),
+            ),
+        ] {
+            assert_eq!(answer_after_thinking(text, reasoning, finish), expected);
+        }
+        for failure in [Failure::OutputLimit, Failure::NotThinking] {
+            assert_eq!(Failure::from_worker(&json!(failure.code())), failure);
+        }
+        for other in [Value::Null, json!("INFERENCE_FAILED"), json!("private")] {
+            assert_eq!(Failure::from_worker(&other), Failure::Unavailable);
+        }
     }
 
     #[test]
