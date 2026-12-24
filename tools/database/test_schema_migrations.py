@@ -617,7 +617,10 @@ async def test_017_keeps_old_jobs_and_writes_outside_application_records(
     record = "00000000-0000-4000-8000-000000000001"
     async with _isolated(postgres_pool) as conn:
         await migrate(conn, apply=True)
+        after = await _snapshot(conn)
         await conn.execute("""
+           DROP TABLE job_glossaries, glossary_selection, glossary_versions;
+           DROP FUNCTION keep_glossary_version;
            DROP FUNCTION app_access_allows;
            ALTER TABLE jobs DROP COLUMN access_idempotency_key,
                DROP COLUMN access_secret_id, DROP COLUMN access_id;
@@ -636,6 +639,9 @@ async def test_017_keeps_old_jobs_and_writes_outside_application_records(
         assert await _snapshot(conn) == before
 
         assert await migrate(conn, apply=True) == VERSIONS[16:]
+        upgraded = await _snapshot(conn)
+        for label in ("columns", "indexes", "constraints", "triggers", "history"):
+            assert upgraded[label] == after[label], label
         assert await conn.fetchval("SELECT access_id IS NULL FROM jobs WHERE id='old'")
         assert await conn.fetchval(accept, "repeat") is None
         await conn.execute(
@@ -674,6 +680,8 @@ async def test_018_stores_synthetic_sets_only(
         await migrate(conn, apply=True)
         after = await _snapshot(conn)
         await conn.execute("""
+           DROP TABLE job_glossaries, glossary_selection, glossary_versions;
+           DROP FUNCTION keep_glossary_version;
            DROP TABLE evaluation_marks, evaluation_trials, evaluation_runs, evaluation_sets;
            DELETE FROM schema_migrations WHERE version>=18;
         """)
