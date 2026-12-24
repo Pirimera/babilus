@@ -1,11 +1,13 @@
 import { Badge, Button } from "@publikit/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LogOut } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 
 import { getSession, signOut, type Session } from "./api";
+import { Ask } from "./Ask";
 import { AuthPage, explain, FormError } from "./auth-form";
 import { Evaluate } from "./Evaluate";
+import { Glossary, type Unsaved } from "./Glossary";
 import { Overview } from "./Overview";
 import { Setup } from "./Setup";
 import { SignIn } from "./SignIn";
@@ -25,6 +27,8 @@ export function App() {
   const client = useQueryClient();
   const [setup, setSetup] = useState(setupToken);
   const [ready, setReady] = useState<string>();
+  // Glossary changes outlive an expired session, so the same person can sign in again and save them.
+  const unsaved = useRef<Unsaved>(undefined);
   const session = useQuery({
     queryKey: SESSION,
     queryFn: ({ signal }) => getSession(signal),
@@ -47,6 +51,14 @@ export function App() {
     return () => window.removeEventListener("hashchange", follow);
   }, []);
 
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (unsaved.current?.changed) event.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
+
   async function change(next: Session | null) {
     // An older answer must not replace the new state.
     await client.cancelQueries({ queryKey: SESSION });
@@ -67,7 +79,17 @@ export function App() {
     );
   }
   if (session.data) {
-    return <Console key={session.data.user.id} session={session.data} onSignedOut={() => change(null)} />;
+    return (
+      <Console
+        key={session.data.user.id}
+        session={session.data}
+        unsaved={unsaved}
+        onSignedOut={() => {
+          unsaved.current = undefined;
+          return change(null);
+        }}
+      />
+    );
   }
   if (session.data === null) return <SignIn key={ready} ready={ready} onSignedIn={change} />;
   if (session.isError) {
@@ -88,15 +110,26 @@ export function App() {
 }
 
 /** The page name in the fragment. It never holds what someone typed. */
-const currentPage = () => (/^#evaluate(\/|$)/.test(window.location.hash) ? "evaluate" : "overview");
+const currentPage = () => window.location.hash.match(/^#(evaluate|resources)(?:\/|$)/)?.[1] ?? "overview";
 
-function Console({ session, onSignedOut }: { session: Session; onSignedOut: () => Promise<void> }) {
+const WIDTH: Record<string, string> = { evaluate: "max-w-7xl", resources: "max-w-5xl" };
+
+function Console({
+  session,
+  unsaved,
+  onSignedOut,
+}: {
+  session: Session;
+  unsaved: RefObject<Unsaved | undefined>;
+  onSignedOut: () => Promise<void>;
+}) {
   const client = useQueryClient();
   const [hash, setHash] = useState(currentPage);
-  const [opened, setOpened] = useState(false);
+  const [opened, setOpened] = useState<string[]>([]);
+  const [asking, setAsking] = useState(false);
   // The gateway refuses a viewer too. This only keeps a dead end out of the navigation.
   const evaluates = session.user.role !== "viewer";
-  const page = evaluates ? hash : "overview";
+  const page = hash === "evaluate" && !evaluates ? "overview" : hash;
   const leave = useMutation({
     mutationFn: () => signOut(session.csrf_token),
     onSuccess: onSignedOut,
@@ -108,6 +141,11 @@ function Console({ session, onSignedOut }: { session: Session; onSignedOut: () =
     [client],
   );
 
+  // Nobody else may see the draft that an expired session left behind.
+  useEffect(() => {
+    if (unsaved.current?.user !== session.user.id) unsaved.current = undefined;
+  }, [session.user.id, unsaved]);
+
   useEffect(() => {
     const follow = () => setHash(currentPage());
     window.addEventListener("hashchange", follow);
@@ -115,25 +153,43 @@ function Console({ session, onSignedOut }: { session: Session; onSignedOut: () =
   }, []);
 
   useEffect(() => {
-    if (page === "evaluate") setOpened(true);
+    setOpened((all) => (all.includes(page) ? all : [...all, page]));
   }, [page]);
 
   const pages = [
     { name: "overview", label: "Overview" },
     ...(evaluates ? [{ name: "evaluate", label: "Evaluate" }] : []),
+    { name: "resources", label: "Resources" },
   ];
+  const visited = (name: string) => page === name || opened.includes(name);
   return (
-    <div className={`mx-auto flex flex-col gap-6 p-4 sm:p-6 ${page === "evaluate" ? "max-w-7xl" : "max-w-3xl"}`}>
+    <div className={`mx-auto flex flex-col gap-6 p-4 sm:p-6 ${WIDTH[page] ?? "max-w-3xl"}`}>
       <header className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-2xl font-semibold">Babilus console</h1>
         <div className="flex items-center gap-3">
           <span className="text-sm">{session.user.username}</span>
           <Badge variant="outline">{session.user.role}</Badge>
-          <Button variant="outline" disabled={leave.isPending} onClick={() => leave.mutate()}>
+          <Button
+            variant="outline"
+            disabled={leave.isPending}
+            onClick={() => (unsaved.current?.changed ? setAsking(true) : leave.mutate())}
+          >
             <LogOut aria-hidden /> Sign out
           </Button>
         </div>
       </header>
+      {asking && (
+        <Ask
+          title="Sign out without saving the glossary draft?"
+          action="Sign out and lose the changes"
+          destructive
+          pending={leave.isPending}
+          onAction={() => leave.mutate()}
+          onCancel={() => setAsking(false)}
+        >
+          Your changes to the glossary are not saved. Signing out removes them.
+        </Ask>
+      )}
       <nav aria-label="Console" className="flex gap-1 border-b">
         {pages.map(({ name, label }) => (
           <a
@@ -154,9 +210,15 @@ function Console({ session, onSignedOut }: { session: Session; onSignedOut: () =
           </div>
         )}
         {/* Stays mounted, because a look at the overview must not discard a text or its marks. */}
-        {evaluates && (opened || page === "evaluate") && (
+        {evaluates && visited("evaluate") && (
           <div className={page === "evaluate" ? "flex flex-col gap-6" : "hidden"}>
             <Evaluate session={session} />
+          </div>
+        )}
+        {/* Stays mounted too, so an unsaved draft survives a look at another page. */}
+        {visited("resources") && (
+          <div className={page === "resources" ? "flex flex-col gap-6" : "hidden"}>
+            <Glossary session={session} unsaved={unsaved} />
           </div>
         )}
       </main>

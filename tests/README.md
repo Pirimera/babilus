@@ -50,7 +50,7 @@ tools/.venv/bin/python -m tests.performance.device --worker-port "$PILOT_PORT" -
 | Denetim | Kapsam |
 |---|---|
 | [İstek kabulü](contract/check_admission.py) | İki veritabanında da tenant uyuşmazlığı, bakım modu, bozuk sayaçlar, devre dışı özellikler, kota, seçenekler ve iş türleri için 186 ret senaryosu. İşçi çağrıları, kullanım, iş, teslimat, denetim ve kuyruk kayıtları denetlenir. |
-| [API kaydı](contract/check_contract.py) | 103 yöntem ve yol için HTTP isteği, işlem kimlikleri, Bearer, yönetici kimliği, tenant hız sınırı ve `Retry-After` |
+| [API kaydı](contract/check_contract.py) | 104 yöntem ve yol için HTTP isteği, işlem kimlikleri, Bearer, yönetici kimliği, tenant hız sınırı ve `Retry-After` |
 | [Çevrimdışı demo](e2e/check_demo.py) | Geçersiz uygulama ayarları altında Rust geçidiyle ret, düzeltilmiş kaynağın kaldırılması, etiketli sabit yanıt, gerçek kuyruk ve imzalı sonuç. İzin verilmeyen bağlantılar ağ isteği göndermeden sınanır. |
 | [Yerel motorlar](parity/check_local_text.py) | Gerçek `llm-service` kodu ve doğrudan bağlantı, sentetik Ollama ve vLLM. Motor seçimi, gönderilen alanlar, JSON ve SSE yanıtları, bozuk veya eksik yanıt, süre sınırı, istemcinin ayrılması, yedek rota ve kuyruktaki zenginleştirme. Yalnız yeni kurulumda çalışır. |
 | [Yetenek API’si](parity/check_capabilities.py) | Taslak ve kayıtlı politika kararı, veri sınıfı, katalog görünürlüğü, sürüm izni ve iptali, eşleşen kaynaklar, kota ve kullanım. Reddedilen istekte iş, sağlayıcı çağrısı veya kullanım kaydı oluşmaması |

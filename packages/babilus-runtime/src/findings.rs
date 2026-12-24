@@ -11,7 +11,7 @@ const MAX_TEXT: usize = 512;
 /// A document with more terminology findings is reported as incompletely checked.
 const MAX_TERMS: usize = 200;
 
-fn text(value: &str, limit: usize) -> bool {
+pub(crate) fn text(value: &str, limit: usize) -> bool {
     !value.trim().is_empty() && value.chars().count() <= limit && !value.contains('\0')
 }
 
@@ -361,6 +361,20 @@ impl Terminology {
             "findings":findings,
         })
     }
+}
+
+/// Only the terms of `body`, for someone who tries a glossary version. No model is involved.
+pub(crate) fn sample(body: String, glossary: &Glossary) -> Value {
+    let document = Document {
+        document_revision: "sample".into(),
+        language: glossary.language().into(),
+        title: None,
+        body,
+    };
+    let Terminology {
+        check, findings, ..
+    } = Terminology::new(&document, Some(glossary));
+    json!({"glossary":glossary.reference(),"status":check["status"],"findings":findings})
 }
 
 #[cfg(test)]

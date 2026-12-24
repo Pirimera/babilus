@@ -146,6 +146,51 @@ export type CaseReport = {
   trials: Trial[];
 };
 
+export type Language = "tr" | "en";
+
+/** GlossaryEntry. */
+export type GlossaryEntry = { id: string; variants: string[]; preferred: string; reason: string; exceptions?: string[] };
+
+/** GlossaryDraft, which is also the format of an exported file. */
+export type GlossaryFile = { glossary_id: string; language: Language; entries: GlossaryEntry[] };
+
+export type GlossaryConflict = {
+  entry_ids: [string, string];
+  reason: "SAME_VARIANT" | "PREFERRED_IS_VARIANT" | "EXCEPTION_IS_VARIANT";
+};
+
+/** One item of GlossaryOverview. */
+export type GlossarySummary = {
+  glossary: string;
+  language: Language;
+  status: "draft" | "published";
+  entry_count: number;
+  created_at: string;
+  published_at: string | null;
+  published_by: string | null;
+};
+
+/** GlossaryOverview. */
+export type GlossaryOverview = {
+  tenant_id: string;
+  active: string | null;
+  required: boolean;
+  versions: GlossarySummary[];
+};
+
+/** GlossaryVersion. */
+export type GlossaryVersion = {
+  glossary: string;
+  language: Language;
+  status: "draft" | "published";
+  created_at: string;
+  published_at: string | null;
+  conflicts: GlossaryConflict[];
+  entries: GlossaryEntry[];
+};
+
+export type GlossarySample = { glossary: string; status: "complete" | "limit_reached"; findings: Finding[] };
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -282,6 +327,43 @@ export async function markFinding(
   csrf: string,
 ): Promise<void> {
   await request("PUT", `${runPath(id)}/trials/${position}/findings/${finding}/mark`, { body: { verdict }, csrf });
+}
+
+export async function getTenants(signal?: AbortSignal): Promise<string[]> {
+  const { tenants } = await (await request("GET", "/v1/admin/tenants", { signal })).json();
+  return tenants.map((tenant: { tenant_id: string }) => tenant.tenant_id);
+}
+
+const glossaryPath = (tenant: string) => `/v1/admin/tenants/${encodeURIComponent(tenant)}/glossary`;
+
+export async function getGlossaries(tenant: string, signal?: AbortSignal): Promise<GlossaryOverview> {
+  return (await request("GET", glossaryPath(tenant), { signal })).json();
+}
+
+export async function getGlossaryVersion(tenant: string, glossary: string, signal?: AbortSignal): Promise<GlossaryVersion> {
+  return (await request("GET", `${glossaryPath(tenant)}/versions/${glossary}`, { signal })).json();
+}
+
+/** Stores a draft with the next version number. */
+export async function createGlossaryDraft(tenant: string, body: GlossaryFile, csrf: string): Promise<GlossaryVersion> {
+  return (await request("POST", `${glossaryPath(tenant)}/versions`, { body, csrf })).json();
+}
+
+export async function publishGlossary(tenant: string, glossary: string, csrf: string): Promise<GlossaryVersion> {
+  return (await request("POST", `${glossaryPath(tenant)}/versions/${glossary}/publish`, { csrf })).json();
+}
+
+export async function activateGlossary(
+  tenant: string,
+  body: { glossary: string; required: boolean },
+  csrf: string,
+): Promise<GlossaryOverview> {
+  return (await request("PUT", `${glossaryPath(tenant)}/active`, { body, csrf })).json();
+}
+
+/** Calls no model and stores nothing. */
+export async function checkGlossary(tenant: string, glossary: string, text: string, csrf: string): Promise<GlossarySample> {
+  return (await request("POST", `${glossaryPath(tenant)}/versions/${glossary}/check`, { body: { text }, csrf })).json();
 }
 
 export async function getReady(signal?: AbortSignal): Promise<Ready> {

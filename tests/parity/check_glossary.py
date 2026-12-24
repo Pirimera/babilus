@@ -92,6 +92,37 @@ class Glossaries:
         return made["glossary"]
 
 
+async def trial(admin, db):
+    """A draft finds the same terms in a short text as a run would, and keeps nothing."""
+
+    async def rows():
+        tables = await db.fetch(
+            "SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY 1"
+        )
+        return [await db.fetch(f"SELECT * FROM {t['tablename']}") for t in tables]
+
+    path = "/versions/yayin-tr@1/check"
+    before = await rows()
+    for body in (
+        {},
+        {"text": " "},
+        {"text": "a" * 4097},
+        {"text": "a\0"},
+        {"text": "a", "glossary": "yayin-tr@1"},
+    ):
+        await admin.call("POST", path, 422, "INVALID_REQUEST", body=body)
+    term = CASES[0]["expected"]["findings"][1] | {"source": "yayin-tr@1/T01"}
+    body = CASES[0]["input"]["body"]
+    value = await admin.call("POST", path, 200, body={"text": body})
+    expected = {"glossary": "yayin-tr@1", "status": "complete", "findings": [term]}
+    assert value == expected
+    value = await admin.call("POST", path, 200, body={"text": "Linki " * 201})
+    assert (value["status"], len(value["findings"])) == ("limit_reached", 200)
+    value = await admin.call("POST", path, 200, body={"text": "Temiz metin."})
+    assert (value["status"], value["findings"]) == ("complete", [])
+    assert await rows() == before
+
+
 async def administration(service, keys):
     _, url, db, _ = service
     async with ContractClient(base_url=url, timeout=8, trust_env=False) as client:
@@ -103,6 +134,7 @@ async def administration(service, keys):
             ("GET", "/versions/yayin-tr@1", None),
             ("POST", "/versions", DRAFT),
             ("POST", "/versions/yayin-tr@1/publish", None),
+            ("POST", "/versions/yayin-tr@1/check", {"text": "x"}),
             ("PUT", "/active", {"glossary": None, "required": True}),
         ):
             await admin.call(
@@ -127,6 +159,7 @@ async def administration(service, keys):
         assert (first["glossary"], first["status"]) == ("yayin-tr@1", "draft")
         assert first["entries"] == ENTRIES and first["conflicts"] == []
         await admin.select("yayin-tr@1", status=409, code="GLOSSARY_NOT_PUBLISHED")
+        await trial(admin, db)
         published = await admin.publish("yayin-tr@1")
         assert published["status"] == "published"
         assert await admin.publish("yayin-tr@1") == published
@@ -152,6 +185,14 @@ async def administration(service, keys):
             f"yayin-tr@{n}" for n in range(6, 0, -1)
         ]
         assert "variants" not in str(value)
+        named = {v["glossary"] for v in value["versions"] if v["published_by"]}
+        assert named == {"yayin-tr@1", "yayin-tr@3"}
+        # The list is open to every role, so an address in the audit record stays out of it.
+        await db.execute(
+            "UPDATE audit_log SET actor='client:192.0.2.1' WHERE action='glossary.publish'"
+        )
+        value = await admin.call("GET", "", 200)
+        assert not any(v["published_by"] for v in value["versions"])
         assert await admin.call("GET", "/versions/yayin-tr@1", 200) == published
 
         # Another workspace gets the same answer as for a version that never existed.
@@ -160,6 +201,10 @@ async def administration(service, keys):
             path = f"/versions/{reference}"
             await admin.call("GET", path, 404, missing, tenant="fallback")
             await admin.publish(reference, 404, missing, tenant="fallback")
+            sample = {"text": "link"}
+            await admin.call(
+                "POST", f"{path}/check", 404, missing, tenant="fallback", body=sample
+            )
             await admin.select(reference, status=404, code=missing, tenant="fallback")
         other = await admin.call("GET", "", 200, tenant="fallback")
         assert other["versions"] == [] and other["active"] is None

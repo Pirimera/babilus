@@ -1676,6 +1676,57 @@ paths:
               schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
         "503": {$ref: "#/components/responses/GlossaryUnavailable"}
 
+  /v1/admin/tenants/{tenant_id}/glossary/versions/{glossary}/check:
+    post:
+      tags: [admin]
+      operationId: checkGlossaryVersion
+      summary: Find the terms of one version in a short text
+      description: |
+        Works for a draft too, so its effect is visible before it is published or active.
+        Calls no model. The text is neither stored nor logged and does not count as usage.
+      x-required-role: operator
+      security:
+        - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/TenantIdPath"
+        - $ref: "#/components/parameters/GlossaryPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [text]
+              properties:
+                text: {type: string, minLength: 1, maxLength: 4096, pattern: '\S'}
+            example: {text: Katılım için link paylaşıldı.}
+      responses:
+        "200":
+          description: Terms in text order. Every span has the field body, which is the submitted text.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [glossary, status, findings]
+                properties:
+                  glossary: {$ref: "#/components/schemas/GlossaryReference"}
+                  status:
+                    description: limit_reached means that only the first 200 findings are listed.
+                    enum: [complete, limit_reached]
+                  findings:
+                    type: array
+                    maxItems: 200
+                    items: {$ref: "#/components/schemas/TerminologyFinding"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/ConsoleForbidden"}
+        "404": {$ref: "#/components/responses/GlossaryNotFound"}
+        "422": {$ref: "#/components/responses/InvalidRequest"}
+        "503": {$ref: "#/components/responses/GlossaryUnavailable"}
+
   /v1/admin/tenants/{tenant_id}/glossary/active:
     put:
       tags: [admin]
@@ -4259,7 +4310,7 @@ components:
                 items:
                   type: object
                   additionalProperties: false
-                  required: [glossary, language, status, entry_count, created_at, published_at]
+                  required: [glossary, language, status, entry_count, created_at, published_at, published_by]
                   properties:
                     glossary: {$ref: "#/components/schemas/GlossaryReference"}
                     language: {enum: [tr, en]}
@@ -4267,6 +4318,11 @@ components:
                     entry_count: {type: integer, minimum: 1}
                     created_at: {type: string, format: date-time}
                     published_at: {type: [string, "null"], format: date-time}
+                    published_by:
+                      type: [string, "null"]
+                      description: >-
+                        Name in the audit record. user: marks a console account. Null for a
+                        draft and when the record has only a network address.
     GlossaryNotFound:
       description: TENANT_NOT_SYNCED, or GLOSSARY_NOT_FOUND for a version this tenant does not have.
       content:

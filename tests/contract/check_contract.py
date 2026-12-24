@@ -20,7 +20,7 @@ PUBLIC_CONSOLE = (
 
 def operations():
     validate(SPEC)
-    assert len(OPERATIONS) == sum(len(item) for item in SPEC["paths"].values()) == 103
+    assert len(OPERATIONS) == sum(len(item) for item in SPEC["paths"].values()) == 104
     return {
         name: (method.upper(), path) for name, (method, path, _) in OPERATIONS.items()
     }
@@ -216,7 +216,7 @@ async def main():
                                 ), table
                             assert not await redis.keys("queue:jobs:*")
         assert not worker.calls
-    print("103 HTTP operations, route labels, identity and per-tenant rate limits OK")
+    print("104 HTTP operations, route labels, identity and per-tenant rate limits OK")
 
 
 if __name__ == "__main__":

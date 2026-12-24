@@ -296,7 +296,15 @@ curl "${admin[@]}" "$base"
 
 İlk yanıt sürüm numarasını ve `conflicts` listesini verir. Listede çelişki varsa yayımlama 409 `GLOSSARY_CONFLICT` döner. Dosyayı düzeltip yeniden yükleyin. Önceki sürüme dönmek için onu `active` ile seçin. `"glossary": null` seçimi kaldırır. `required` her istekte açıkça verilir.
 
-Konsol oturumunda listeyi görüntüleyici, taslağı ve maddeleri operatör, yayımlama ile seçimi yönetici açar. Denetim kaydı yalnızca sözlük kimliği ve sürümünü tutar. Sözlük başına en çok 500 madde, madde başına 20 biçim ve 20 istisna vardır.
+Bir sürümü etkinleştirmeden önce kısa bir metinde deneyebilirsiniz. Taslaklarda da çalışır, model çağırmaz ve metni saklamaz.
+
+```bash
+curl "${admin[@]}" "$base/versions/yayin-tr@1/check" -d '{"text":"Katılım için link paylaşıldı."}'
+```
+
+Aynı işler konsoldaki [Resources sayfasından](../../apps/console/README.md#resources) da yapılır. Sayfa bu JSON biçimini içe ve dışa aktarır. Listedeki `published_by`, yayımlayanın denetim kaydındaki adıdır.
+
+Konsol oturumunda listeyi görüntüleyici, taslağı, maddeleri ve denemeyi operatör, yayımlama ile seçimi yönetici açar. Denetim kaydı yalnızca sözlük kimliği ve sürümünü tutar. Sözlük başına en çok 500 madde, madde başına 20 biçim ve 20 istisna vardır.
 
 Evaluate çalıştırmaları kurum sözlüklerini kullanmaz. Aynı komutlarda kurum yerine `__platform_playground__` yazarak değerlendirme için ayrı bir sözlük yükleyin. Orada model hatası kısmi rapor değil hata olarak döner.
 
