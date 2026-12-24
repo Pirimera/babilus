@@ -2,7 +2,7 @@
 //! lease, so another or a restarted gateway continues where this one stopped. Queued
 //! jobs and local requests go first. A call given up for them counts as not made.
 use super::{
-    super::{PACKS, Run, evaluate},
+    super::{PACKS, REFUSED, Run, evaluate},
     set,
 };
 use crate::{
@@ -303,9 +303,10 @@ impl Active {
             Ok(Err(error)) => error.code,
             Err(_) => "INTERNAL_ERROR",
         };
-        outcome.code = Some(code);
+        // The public code names no rule. The stored trial does, without the answer.
+        outcome.code = trace.refusal.filter(|_| code == REFUSED).or(Some(code));
         outcome.state = match code {
-            "SCHEMA_VALIDATION_FAILED" | "MODEL_MISMATCH" => "refused",
+            REFUSED | "MODEL_MISMATCH" => "refused",
             "TASK_UNAVAILABLE" | "CAPABILITY_NOT_FOUND" | "INVALID_REQUEST" => "blocked",
             "MODEL_UNAVAILABLE" => return Call::Wait("model_paused"),
             "MAINTENANCE_MODE" => return Call::Wait("maintenance"),

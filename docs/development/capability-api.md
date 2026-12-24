@@ -215,7 +215,7 @@ JSON
 }
 ```
 
-**Konum.** `start` ve `end`, gönderilen alanda sıfırdan sayılan Unicode kod noktalarıdır. Başlangıç dahil, bitiş hariçtir. JavaScript dizgeleri UTF-16 birimleri kullandığı için `Array.from(text).slice(start, end)` ile kesin. Model konum vermez. Metni alıntılar, geçit konumu hesaplar. Belgede bulunmayan veya birden çok kez geçip sırası belirtilmeyen alıntı yanıtın tamamını geçersiz kılar. Belge değiştiyse eski konumları kullanmayın.
+**Konum.** `start` ve `end`, gönderilen alanda sıfırdan sayılan Unicode kod noktalarıdır. Başlangıç dahil, bitiş hariçtir. JavaScript dizgeleri UTF-16 birimleri kullandığı için `Array.from(text).slice(start, end)` ile kesin. Model konum vermez. Metni alıntılar, geçit konumu hesaplar. Belgede bulunmayan veya yeri kesin olmayan alıntı yanıtın tamamını geçersiz kılar. Alanda bir kez geçen alıntıda modelin verdiği sıra numarası önemsizdir. Birden çok kez geçen alıntı için geçerli bir sıra numarası gerekir. Yanıttaki numaralardan biri bile olanaksızsa hiçbiri yer seçmek için kullanılmaz. Kıvrık kesme ve tırnak işaretinin düz yazılması, yer tekse kabul edilir. Rapordaki metin her zaman belgeden gelir. Belge değiştiyse eski konumları kullanmayın.
 
 **Model isteği.** Kurumun `text_generate` istem düzenlemesi bu denetime eklenmez. Model yalnızca paketin istemini, yanıt kurallarını ve belgeyi alır. Ollama yanıtı paketin yanıt şemasına göre kısıtlar. Geçit her yanıtı yine de denetler.
 
@@ -227,6 +227,8 @@ JSON
 | Bulgu yok | 200, `NO_FINDINGS` | `completed`, boş `findings` |
 | Süre aşımı veya model hatası | 502, `INFERENCE_FAILED` | Sınırlı deneme sonrası `failed`, aynı hata |
 | Geçersiz çıktı veya konum | 502, `SCHEMA_VALIDATION_FAILED` | Yeniden denenmeden `failed`, aynı hata |
+
+Saklanan karşılaştırmada reddedilen yanıtın kodu ilk bozulan kuralı gösterir, örneğin `QUOTE_NOT_FOUND`. Yanıt metni saklanmaz.
 
 Bu sürümde kısmi sonuç yoktur. Tek bir bulgu bile geçersizse rapor ve kullanım kaydı oluşmaz. Testler sabit model yanıtları kullanır. Gerçek modelin çelişki bulma başarısı henüz ölçülmedi.
 

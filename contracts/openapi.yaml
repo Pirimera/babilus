@@ -299,7 +299,8 @@ paths:
         and no sources. It uses the same pinned local path without result caching.
         The gateway computes every span from text the model quotes and verifies it
         against the submitted field. A quote that is absent, ambiguous or outside the
-        document rejects the whole output with SCHEMA_VALIDATION_FAILED. A 200 with
+        document rejects the whole output with SCHEMA_VALIDATION_FAILED. A quote with only
+        one place needs no occurrence number, so a wrong number does not reject it. A 200 with
         an empty findings list means that the listed checks completed. A timeout or
         provider failure returns 502. The result never contains a rewritten document.
 
@@ -5358,7 +5359,15 @@ components:
           description: |
             The gateway refused an answer that broke the capability rules or came from an
             unconfirmed model. A blocked call was never sent.
-        code: {type: [string, "null"], description: Error code of a call without an accepted answer.}
+        code:
+          type: [string, "null"]
+          description: |
+            Error code of a call without an accepted answer. An answer that broke a capability
+            rule has the first broken rule here. ANSWER_NOT_JSON and ANSWER_FORMAT describe
+            the reply itself. QUOTE_NOT_FOUND, QUOTE_AMBIGUOUS and PLACE_REPEATED describe a
+            place that the text does not confirm. REPLACEMENT_REFUSED means a correction that
+            the version does not allow. Runs from before these codes and other rules show
+            SCHEMA_VALIDATION_FAILED. New values may be added.
         confirmed_model: {type: [string, "null"]}
         duration_ms: {type: [integer, "null"], description: Time in the gateway including the wait for the device.}
         marks:

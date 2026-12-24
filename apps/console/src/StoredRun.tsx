@@ -42,6 +42,12 @@ const STOPPED: Record<string, string> = {
 
 const CODES: Record<string, string> = {
   ...FAILED,
+  ANSWER_NOT_JSON: "The answer was refused, because it is not complete JSON.",
+  ANSWER_FORMAT: "The answer was refused, because it does not have the required fields or values.",
+  QUOTE_NOT_FOUND: "The answer was refused, because it quotes something that is not in the text.",
+  QUOTE_AMBIGUOUS: "The answer was refused, because a quoted expression occurs several times and the place is not certain.",
+  PLACE_REPEATED: "The answer was refused, because one finding names the same place twice.",
+  REPLACEMENT_REFUSED: "The answer was refused, because it proposes a correction where only a review is allowed.",
   INTERRUPTED: "The gateway stopped three times during this call.",
   TARGET_CHANGED: "The engine model or the thinking settings differ from the start of the run. Nothing was sent.",
 };

@@ -297,7 +297,7 @@ async def full(client, db, redis, worker):
     }
     assert found == {
         failing: ("failed", "INFERENCE_FAILED"),
-        refused: ("refused", "SCHEMA_VALIDATION_FAILED"),
+        refused: ("refused", "ANSWER_FORMAT"),
         unconfirmed: ("refused", "MODEL_MISMATCH"),
     }
     # A refused answer is not a missed error.

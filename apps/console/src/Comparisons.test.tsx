@@ -66,7 +66,7 @@ const report = (): Report => ({
     trial(5, "B", "TR-01"),
     trial(6, "B", "TR-02"),
     // A refused answer must not count as two missed errors.
-    trial(7, "B", "TR-03", { state: "refused", code: "SCHEMA_VALIDATION_FAILED", confirmed_model: null }),
+    trial(7, "B", "TR-03", { state: "refused", code: "QUOTE_NOT_FOUND", confirmed_model: null }),
     trial(8, "B", "TR-04", { state: "failed", code: "TIMEOUT", confirmed_model: null }),
   ],
 });
@@ -264,7 +264,7 @@ it("leads from a number to the text, the expected result and both answers", asyn
   expect([...a.querySelectorAll("mark")].map((mark) => mark.textContent)).toEqual(["40 stantA1", "45 stantA1"]);
   expect(a.textContent).toContain("Matches an expected error");
   expect(a.textContent).toContain("Missed: expected error 2");
-  expect(screen.getByRole("region", { name: "Result B: model-two" }).textContent).toContain("was refused");
+  expect(screen.getByRole("region", { name: "Result B: model-two" }).textContent).toContain("quotes something that is not in the text. (QUOTE_NOT_FOUND)");
 
   // A mark is stored with its author. Pressing it again removes it.
   const pressed = (state: string) =>

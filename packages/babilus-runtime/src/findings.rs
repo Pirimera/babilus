@@ -11,6 +11,14 @@ const MAX_TEXT: usize = 512;
 /// A document with more terminology findings is reported as incompletely checked.
 const MAX_TERMS: usize = 200;
 
+/// The rule that refused a reply. Stored comparisons keep the first one instead of the reply.
+const ANSWER_NOT_JSON: &str = "ANSWER_NOT_JSON";
+const ANSWER_FORMAT: &str = "ANSWER_FORMAT";
+const QUOTE_NOT_FOUND: &str = "QUOTE_NOT_FOUND";
+const QUOTE_AMBIGUOUS: &str = "QUOTE_AMBIGUOUS";
+const PLACE_REPEATED: &str = "PLACE_REPEATED";
+const REPLACEMENT_REFUSED: &str = "REPLACEMENT_REFUSED";
+
 pub(crate) fn text(value: &str, limit: usize) -> bool {
     !value.trim().is_empty() && value.chars().count() <= limit && !value.contains('\0')
 }
@@ -105,49 +113,84 @@ struct Quote {
 }
 
 impl Quote {
-    /// Refuse an absent or ambiguous quote. Guessing a position could mark the wrong text.
-    fn locate(self, source: &str) -> Option<Span> {
-        if self.text.is_empty() {
-            return None;
+    /// Every place of the quote, and whether it was copied exactly.
+    fn places(&self, source: &[char]) -> (Vec<usize>, bool) {
+        let text: Vec<char> = self.text.chars().collect();
+        let find = |same: fn(char) -> char| -> Vec<usize> {
+            source
+                .windows(text.len().max(1))
+                .enumerate()
+                .filter(|(at, part)| {
+                    part.iter()
+                        .map(|c| same(*c))
+                        .eq(text.iter().map(|c| same(*c)))
+                        && !splits_number(source, *at, text.len())
+                })
+                .map(|(at, _)| at)
+                .collect()
+        };
+        let exact = find(|c| c);
+        if exact.is_empty() {
+            (find(straight), false)
+        } else {
+            (exact, true)
         }
-        let mut hits = source
-            .char_indices()
-            .enumerate()
-            .filter(|(_, (at, _))| {
-                source[*at..].starts_with(&self.text) && !splits_number(source, *at, &self.text)
+    }
+
+    /// True if the number cannot count occurrences. Models often number the places of a
+    /// finding instead.
+    fn miscounted(&self, document: &Document) -> bool {
+        self.occurrence.is_some_and(|number| {
+            document.field(&self.field).is_some_and(|source| {
+                let source: Vec<char> = source.chars().collect();
+                number > self.places(&source).0.len()
             })
-            .map(|(position, _)| position);
-        let start = match self.occurrence {
-            Some(number) => hits.nth(number.checked_sub(1)?)?,
-            None => {
-                let only = hits.next()?;
-                if hits.next().is_some() {
-                    return None;
-                }
-                only
+        })
+    }
+
+    /// Refuse an absent or ambiguous quote. Guessing a position could mark the wrong text.
+    /// A quote with one place needs no number, so a wrong one does no harm.
+    fn locate(self, source: &str, counted: bool) -> Result<Span, &'static str> {
+        if self.text.is_empty() || self.occurrence == Some(0) {
+            return Err(ANSWER_FORMAT);
+        }
+        let source: Vec<char> = source.chars().collect();
+        let (places, exact) = self.places(&source);
+        let start = match (places.as_slice(), self.occurrence) {
+            ([], _) => return Err(QUOTE_NOT_FOUND),
+            ([only], _) => *only,
+            (several, Some(number)) if exact && counted => {
+                *several.get(number - 1).ok_or(QUOTE_AMBIGUOUS)?
             }
+            _ => return Err(QUOTE_AMBIGUOUS),
         };
         let end = start + self.text.chars().count();
-        Some(Span {
+        Ok(Span {
             field: self.field,
             start,
             end,
-            text: self.text,
+            text: source[start..end].iter().collect(),
         })
     }
 }
 
+/// Models write straight quotation marks and apostrophes for typographic ones.
+fn straight(c: char) -> char {
+    match c {
+        '‘' | '’' => '\'',
+        '“' | '”' => '"',
+        _ => c,
+    }
+}
+
 /// "3 Mayıs" is not a quote of "13 Mayıs".
-fn splits_number(source: &str, at: usize, quote: &str) -> bool {
-    let digits = |left: Option<char>, right: Option<char>| {
-        left.zip(right)
-            .is_some_and(|(a, b)| a.is_numeric() && b.is_numeric())
+fn splits_number(source: &[char], at: usize, len: usize) -> bool {
+    let digits = |right: usize| {
+        right > 0
+            && source.get(right - 1).is_some_and(|c| c.is_numeric())
+            && source.get(right).is_some_and(|c| c.is_numeric())
     };
-    digits(source[..at].chars().next_back(), quote.chars().next())
-        || digits(
-            quote.chars().next_back(),
-            source[at + quote.len()..].chars().next(),
-        )
+    digits(at) || digits(at + len)
 }
 
 /// `S` is a model quote before positions are known and a [`Span`] afterwards.
@@ -163,16 +206,16 @@ pub(crate) struct Finding<S> {
 }
 
 impl Finding<Quote> {
-    fn locate(self, document: &Document) -> Option<Finding<Span>> {
+    fn locate(self, document: &Document, counted: bool) -> Result<Finding<Span>, &'static str> {
         let spans = self
             .spans
             .into_iter()
             .map(|quote| {
-                let source = document.field(&quote.field)?;
-                quote.locate(source)
+                let source = document.field(&quote.field).ok_or(QUOTE_NOT_FOUND)?;
+                quote.locate(source, counted)
             })
-            .collect::<Option<_>>()?;
-        Some(Finding {
+            .collect::<Result<_, _>>()?;
+        Ok(Finding {
             kind: self.kind,
             severity: self.severity,
             action: self.action,
@@ -185,9 +228,8 @@ impl Finding<Quote> {
 
 impl Finding<Span> {
     /// Reusable by any check, whether a model or a rule produced the finding.
-    pub(crate) fn valid(&self, document: &Document, rules: &Rules) -> bool {
-        let mut seen = HashSet::new();
-        rules.kinds.contains(&self.kind)
+    pub(crate) fn check(&self, document: &Document, rules: &Rules) -> Result<(), &'static str> {
+        let format = rules.kinds.contains(&self.kind)
             && rules.actions.contains(&self.action)
             && matches!(self.severity.as_str(), "major" | "minor")
             && (rules.min_spans.max(1)..=MAX_SPANS).contains(&self.spans.len())
@@ -196,18 +238,29 @@ impl Finding<Span> {
                     && document
                         .field(&span.field)
                         .is_some_and(|source| span.matches(source))
-                    && seen.insert((&span.field, span.start, span.end))
             })
-            && match (self.action.as_str(), &self.replacement) {
-                ("review", None) => true,
-                ("suggest", Some(new)) => {
-                    self.spans.len() == 1
-                        && *new != self.spans[0].text
-                        && new.chars().count() <= MAX_TEXT
-                }
-                _ => false,
+            && text(&self.reason, MAX_TEXT);
+        if !format {
+            return Err(ANSWER_FORMAT);
+        }
+        let mut seen = HashSet::new();
+        if !self
+            .spans
+            .iter()
+            .all(|span| seen.insert((&span.field, span.start, span.end)))
+        {
+            return Err(PLACE_REPEATED);
+        }
+        let replacement = match (self.action.as_str(), &self.replacement) {
+            ("review", None) => true,
+            ("suggest", Some(new)) => {
+                self.spans.len() == 1
+                    && *new != self.spans[0].text
+                    && new.chars().count() <= MAX_TEXT
             }
-            && text(&self.reason, MAX_TEXT)
+            _ => false,
+        };
+        replacement.then_some(()).ok_or(REPLACEMENT_REFUSED)
     }
 }
 
@@ -253,30 +306,39 @@ pub(crate) fn instruction(rules: &Rules) -> String {
 }
 
 /// One bad finding rejects the reply. The run then fails instead of reporting a complete check.
-pub(crate) fn report(raw: &str, document: &Document, rules: &Rules) -> Option<Value> {
+/// The error names the first broken rule.
+pub(crate) fn report(raw: &str, document: &Document, rules: &Rules) -> Result<Value, &'static str> {
     if raw.len() > 65536 {
-        return None;
+        return Err(ANSWER_FORMAT);
     }
-    let reply: Reply = serde_json::from_value(crate::worker_json::decode(raw.as_bytes())?).ok()?;
+    let reply = crate::worker_json::decode(raw.as_bytes()).ok_or(ANSWER_NOT_JSON)?;
+    let reply: Reply = serde_json::from_value(reply).map_err(|_| ANSWER_FORMAT)?;
     if reply.findings.len() > MAX_FINDINGS {
-        return None;
+        return Err(ANSWER_FORMAT);
     }
+    // One impossible number shows that this reply does not count occurrences, so none of
+    // its numbers may choose between several places.
+    let counted = !reply
+        .findings
+        .iter()
+        .flat_map(|finding| &finding.spans)
+        .any(|quote| quote.miscounted(document));
     let findings = reply
         .findings
         .into_iter()
         .map(|finding| {
-            finding
-                .locate(document)
-                .filter(|finding| finding.valid(document, rules))
+            let finding = finding.locate(document, counted)?;
+            finding.check(document, rules)?;
+            Ok(finding)
         })
-        .collect::<Option<Vec<_>>>()?;
+        .collect::<Result<Vec<_>, &'static str>>()?;
     let fields = document.fields();
     let checks: BTreeMap<_, _> = rules
         .checks
         .iter()
         .map(|name| (name, json!({"status":"complete","fields":fields})))
         .collect();
-    Some(json!({
+    Ok(json!({
         "document_revision":document.document_revision, "status":"complete",
         "checks":checks, "findings":findings
     }))
@@ -404,12 +466,16 @@ mod tests {
                "replacement":null,"reason":"Kaynağı kontrol edin."})
     }
 
-    fn run(document: &Document, findings: Value) -> Option<Value> {
+    fn refusal(document: &Document, findings: Value) -> Result<Value, &'static str> {
         report(
             &json!({ "findings": findings }).to_string(),
             document,
             &rules(&["review"], 1),
         )
+    }
+
+    fn run(document: &Document, findings: Value) -> Option<Value> {
+        refusal(document, findings).ok()
     }
 
     #[test]
@@ -509,6 +575,86 @@ mod tests {
     }
 
     #[test]
+    fn a_wrong_number_never_chooses_a_place() {
+        let doc = document(
+            None,
+            "3 gün sürer. Ayşe’nin izni 5 gün. Yine 3 gün. O’nun O’nun",
+        );
+        let run = |quotes: &[(&str, usize)]| {
+            let spans: Vec<_> = quotes
+                .iter()
+                .map(|(text, n)| json!({"field":"body","text":text,"occurrence":n}))
+                .collect();
+            refusal(&doc, json!([finding(json!(spans))])).map(|v| {
+                let spans = v["findings"][0]["spans"].as_array().unwrap().clone();
+                spans
+                    .iter()
+                    .map(|s| {
+                        (
+                            s["start"].as_u64().unwrap(),
+                            s["text"].as_str().unwrap().to_owned(),
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            })
+        };
+        let place = |start, text: &str| (start, text.to_owned());
+        // The model numbered the places of its finding. "5 gün" exists only once.
+        assert_eq!(
+            run(&[("izni", 1), ("5 gün", 2)]),
+            Ok(vec![place(22, "izni"), place(27, "5 gün")])
+        );
+        // The same numbers cannot decide which "3 gün" was meant.
+        assert_eq!(run(&[("3 gün", 1), ("5 gün", 2)]), Err(QUOTE_AMBIGUOUS));
+        assert_eq!(run(&[("3 gün", 3)]), Err(QUOTE_AMBIGUOUS));
+        // Possible numbers still count occurrences.
+        assert_eq!(
+            run(&[("5 gün", 1), ("3 gün", 2)]),
+            Ok(vec![place(27, "5 gün"), place(39, "3 gün")])
+        );
+        // Two numbers for one place are no contradiction between two places.
+        assert_eq!(run(&[("5 gün", 1), ("5 gün", 2)]), Err(PLACE_REPEATED));
+        // Straight marks match typographic ones at one place only. The report shows the source.
+        assert_eq!(run(&[("Ayşe'nin", 1)]), Ok(vec![place(13, "Ayşe’nin")]));
+        assert_eq!(run(&[("O'nun", 1)]), Err(QUOTE_AMBIGUOUS));
+        assert_eq!(run(&[("Ayse’nin", 1)]), Err(QUOTE_NOT_FOUND));
+    }
+
+    #[test]
+    fn a_refusal_names_the_first_broken_rule() {
+        let doc = document(None, "Zirve 13 Mayıs");
+        let good = finding(json!([{"field":"body","text":"13 Mayıs"}]));
+        for (field, bad, rule) in [
+            ("reason", json!(" "), ANSWER_FORMAT),
+            ("spans", json!([]), ANSWER_FORMAT),
+            (
+                "spans",
+                json!([{"field":"body","text":"3 Mayıs"}]),
+                QUOTE_NOT_FOUND,
+            ),
+            (
+                "spans",
+                json!([{"field":"title","text":"Zirve"}]),
+                QUOTE_NOT_FOUND,
+            ),
+            ("replacement", json!("12 Mayıs"), REPLACEMENT_REFUSED),
+        ] {
+            let mut changed = good.clone();
+            changed[field] = bad;
+            assert_eq!(refusal(&doc, json!([good, changed])), Err(rule), "{field}");
+        }
+        let cut = r#"{"findings":[{"kind":"mean"#;
+        assert_eq!(
+            report(cut, &doc, &rules(&["review"], 1)),
+            Err(ANSWER_NOT_JSON)
+        );
+        assert_eq!(
+            report("[]", &doc, &rules(&["review"], 1)),
+            Err(ANSWER_FORMAT)
+        );
+    }
+
+    #[test]
     fn invalid_replies_never_become_a_report() {
         let doc = document(Some("Zirve 12 Mayıs"), "Zirve 13 Mayıs");
         let spans = json!([{"field":"title","text":"12 Mayıs"},{"field":"body","text":"13 Mayıs"}]);
@@ -547,7 +693,7 @@ mod tests {
             r#"{"findings":[],"findings":[]}"#,
             r#"{"findings":[],"document":"Zirve 12 Mayıs"}"#,
         ] {
-            assert!(report(raw, &doc, &rules(&["review"], 1)).is_none(), "{raw}");
+            assert!(report(raw, &doc, &rules(&["review"], 1)).is_err(), "{raw}");
         }
         let absent = document(None, "Zirve 13 Mayıs");
         assert!(run(&absent, json!([good])).is_none());
@@ -565,7 +711,7 @@ mod tests {
             let mut value = finding(spans);
             value["action"] = json!("suggest");
             value["replacement"] = replacement;
-            report(&json!({"findings":[value]}).to_string(), &doc, &rules).is_some()
+            report(&json!({"findings":[value]}).to_string(), &doc, &rules).is_ok()
         };
         let one = json!([{"field":"body","text":"link"}]);
         assert!(check(one.clone(), json!("bağlantı")));

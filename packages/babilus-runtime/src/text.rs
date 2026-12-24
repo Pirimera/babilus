@@ -468,7 +468,7 @@ async fn run_plan(
 ) -> Result<(Completion, Option<CacheWrite>), TextFailure> {
     if let Some(key) = plan.cache_key.as_deref()
         && let Ok(Some(hit)) = timeout_at(plan.deadline, cache_hit(app, &plan, key)).await
-        && capability.is_none_or(|run| (run.decode)(&hit.output).is_some())
+        && capability.is_none_or(|run| (run.decode)(&hit.output).is_ok())
     {
         crate::tenants::require_current(app, policy).await?;
         *attempts = hit.attempts.clone();
@@ -534,7 +534,8 @@ pub(crate) struct LocalCapability<'a> {
     /// With a schema the instruction is the whole system message. Without one it
     /// follows the general prompt of the task.
     pub reply_schema: Option<Value>,
-    pub decode: &'a (dyn Fn(&str) -> Option<Value> + Sync),
+    /// The error is the rule that refused the answer. Only stored comparisons keep it.
+    pub decode: &'a (dyn Fn(&str) -> Result<Value, &'static str> + Sync),
     pub references: &'a [String],
     pub grant: &'a str,
     pub detail: &'a Value,
@@ -545,6 +546,7 @@ pub(crate) struct LocalCapability<'a> {
 pub(crate) struct RunTrace {
     pub attempts: Vec<Value>,
     pub timeout: bool,
+    pub refusal: Option<&'static str>,
 }
 
 pub(crate) async fn run_capability(
@@ -576,7 +578,8 @@ pub(crate) async fn run_capability(
         TextFailure::Gateway(e) if e.code != "INFERENCE_FAILED" => e,
         _ => failed(),
     })?;
-    let output = (scope.decode)(&answer.output).ok_or_else(|| {
+    let output = (scope.decode)(&answer.output).map_err(|rule| {
+        trace.refusal = Some(rule);
         Error::new(
             StatusCode::BAD_GATEWAY,
             "SCHEMA_VALIDATION_FAILED",

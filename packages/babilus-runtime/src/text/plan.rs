@@ -716,7 +716,7 @@ mod tests {
                 task: "text_generate",
                 instruction,
                 reply_schema,
-                decode: &|_| None,
+                decode: &|_| Err(""),
                 references: &[],
                 grant: "",
                 detail: &Value::Null,
