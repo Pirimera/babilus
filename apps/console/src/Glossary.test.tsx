@@ -26,7 +26,7 @@ const refuse = (status: number, code: string) =>
 function open(role: Role, versions: GlossaryEntry[][] = [], published = versions.length, active: string | null = null) {
   window.history.replaceState(null, "", "/#resources");
   const calls: Call[] = [];
-  const state = { signedIn: true, active, refused: {} as Record<string, Response> };
+  const state = { signedIn: true, id: "0190", active, refused: {} as Record<string, Response> };
   const stored: GlossaryVersion[] = versions.map((entries, index) => ({
     glossary: `yayin-tr@${index + 1}`,
     language: "tr",
@@ -57,7 +57,7 @@ function open(role: Role, versions: GlossaryEntry[][] = [], published = versions
     if (path === "/v1/console/session") {
       if (method === "DELETE") return new Response(null, { status: 204 });
       if (!state.signedIn) return refuse(401, "UNAUTHORIZED");
-      const user = { id: "0190", username: "deniz", role };
+      const user = { id: state.id, username: "deniz", role };
       return Response.json({ user, csrf_token: "synthetic-csrf", idle_expires_at: "", expires_at: "" });
     }
     if (path === "/ready") {
@@ -336,6 +336,40 @@ it("never drops unsaved changes without asking", async () => {
   press("Sign out and lose the changes");
   await screen.findByRole("button", { name: "Sign in" });
   expect(leaving()).toBe(false);
+});
+
+it("drops the draft of an expired session when another person signs in", async () => {
+  const { client, state } = open("operator", [[LINK]]);
+  const leaving = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+  const session = () => act(() => client.refetchQueries({ queryKey: ["session"] }));
+  const expire = async () => {
+    state.signedIn = false;
+    await session();
+    await screen.findByRole("button", { name: "Sign in" });
+    state.signedIn = true;
+  };
+  await openVersion("yayin-tr@1");
+  press("Edit in a new draft");
+  press("Edit T01");
+  type("Reason", "Yeni gerekçe.");
+  await expire();
+  expect(leaving()).toBe(true);
+
+  // The other person starts on a page that does not touch the glossary.
+  act(() => void (window.location.hash = "#overview"));
+  state.id = "0191";
+  await session();
+  await screen.findByText("Gateway is ready");
+  expect(leaving()).toBe(false);
+
+  // The draft is gone for good, also for the person who wrote it.
+  await expire();
+  act(() => void (window.location.hash = "#resources"));
+  state.id = "0190";
+  await session();
+  await screen.findByRole("list", { name: "Versions" });
+  expect(screen.queryByText(/unsaved changes from before/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Save draft" })).toBeNull();
 });
 
 it("searches a few hundred entries without hiding the one being edited", async () => {
