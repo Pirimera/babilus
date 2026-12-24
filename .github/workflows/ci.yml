@@ -117,7 +117,7 @@ jobs:
 
       - name: Ruff
         run: >-
-          tools/.venv/bin/ruff check tools/database tools/dev/demo.py tools/lib/config_write.py
+          tools/.venv/bin/ruff check tools/database tools/dev/demo.py tools/dev/dgx.py tools/dev/dgx_remote.py tools/lib/config_write.py
           tools/dev/sync-python.py tools/lib/test_python_sync.py tools/dev/migrate-prompt-catalog.py
           deploy/install/init-job-keys.py deploy/install/init-console-keys.py tools/lib/release.py tools/lib/test_release.py
           tools/lib/deployment.py tools/lib/test_deployment.py

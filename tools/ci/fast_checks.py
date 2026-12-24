@@ -23,6 +23,7 @@ WINDOWS = os.name == "nt"
 WINDOWS_TESTS = {
     "tools.ci.test_agent_guidance",
     "tools.ci.test_blind_review",
+    "tools.ci.test_dgx",
     "tools.ci.test_fast_checks",
     "tools.ci.test_image_index",
     "tools.ci.test_public_inventory",
