@@ -62,6 +62,9 @@ class ScopeTests(unittest.TestCase):
             self.assertTrue(scope.pop("code") and scope.pop("console"))
             self.assertEqual(names(scope.pop("builds")), {"console"})
             self.assertFalse(any(scope.values()))
+        shared = plan(["capabilities/publishing/proofread/eval/cases.jsonl"], "pr")
+        self.assertTrue(shared["gateway"] and shared["console"])
+        self.assertEqual(names(shared["builds"]), {"console"})
         self.assertTrue(plan(None, "push")["console"])
         self.assertFalse(plan(["workers/ocr/src/main.py"], "push")["console"])
 

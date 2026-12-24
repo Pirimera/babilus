@@ -16,6 +16,40 @@ export type Ready = {
   dependencies: Record<string, "ok" | "down">;
 };
 
+export type Text = { title: string; body: string };
+
+export type Field = "title" | "body";
+
+/** Zero-based Unicode code points, start inclusive and end exclusive. */
+export type Span = { field: Field; start: number; end: number; text: string };
+
+/** Finding. */
+export type Finding = {
+  kind: string;
+  severity: "major" | "minor";
+  action: "review" | "suggest";
+  spans: Span[];
+  replacement: string | null;
+  reason: string;
+};
+
+/** PlaygroundCapabilityPreview. */
+export type Preview = {
+  capability_id: string;
+  version: string;
+  execution: "local";
+  external_allowed: false;
+  limitations: string[];
+  targets: { model: string; default: boolean; allowed: boolean; reason: string }[];
+};
+
+/** PlaygroundCapabilityResult for a document capability. */
+export type Evaluation = {
+  model: string;
+  duration_ms: number;
+  result: { capability_id: string; version: string; output: { findings: Finding[] } };
+};
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -83,6 +117,31 @@ export async function startSetup(setup_token: string, signal?: AbortSignal): Pro
 
 export async function completeSetup(body: { setup_token: string; password: string; code: string }): Promise<void> {
   await request("POST", "/v1/console/setup/complete", { body });
+}
+
+const PROOFREAD = "/v1/admin/playground/capabilities/publishing.proofread";
+const VERSION = "0.1.0";
+
+/** Reads configuration only. It calls no model. */
+export async function previewProofread(signal?: AbortSignal): Promise<Preview> {
+  return (await request("GET", `${PROOFREAD}/versions/${VERSION}`, { signal })).json();
+}
+
+export async function runProofread(
+  model: string,
+  { title, body }: Text,
+  csrf: string,
+  signal: AbortSignal,
+): Promise<Evaluation> {
+  const input = { document_revision: "console", language: "tr", ...(title.trim() && { title }), body };
+  const run = { version: VERSION, locale: "tr", input };
+  const answer: Evaluation = await (
+    await request("POST", `${PROOFREAD}/run`, { body: { model, run }, csrf, signal })
+  ).json();
+  if (answer.model !== model) {
+    throw new ApiError(502, "MODEL_MISMATCH", "Another model answered");
+  }
+  return answer;
 }
 
 export async function getReady(signal?: AbortSignal): Promise<Ready> {

@@ -298,5 +298,8 @@ Include the model in a local slot for the underlying task and set the tenant's
 The exact grant is still required. A pin selects only that target. An absent
 approval, incompatible task, missing schema support or requested tool causes
 503. Tool-requiring packs remain ineligible. CPU profiles remain excluded.
+An administrator can compare the approved models on the console's [Evaluate page](../apps/console/README.md#evaluate)
+without a tenant pin. `publishing.proofread` runs as `text_generate`, so add that task
+to `tasks` for a model that should appear there as allowed.
 To revert, remove the tenant pin while retaining a permitted default slot,
 then remove the device approval when no tenant depends on it.

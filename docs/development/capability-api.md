@@ -232,6 +232,12 @@ Bu sürümde kısmi sonuç yoktur. Tek bir bulgu bile geçersizse rapor ve kulla
 
 [Karşılaştırma testi](../../tests/parity/check_proofread.py) · [Kuyruk testi](../../tests/e2e/check_proofread_jobs.py)
 
+### Yöneticinin model karşılaştırması
+
+Konsoldaki [Evaluate sayfası](../../apps/console/README.md#evaluate) aynı metni bir veya iki onaylı yerel modele ayrı ayrı gönderir. `GET /v1/admin/playground/capabilities/{capability_id}/versions/{version}` modelleri ve ret nedenlerini gösterir, model çağırmaz. `POST /v1/admin/playground/capabilities/{capability_id}/run` tek bir modeli sabitler. Yedek model ve sonuç önbelleği kullanılmaz. Yanıtı başka bir model verdiyse sonuç `MODEL_MISMATCH` ile reddedilir. Metin ve yanıt saklanmaz.
+
+Bu işlemler kurum politikası yerine platform varsayılanlarını kullanır ve bir kurum anahtarının aynı işi yapabileceğini göstermez. Uygulamaların kullandığı yetenek API'si model seçimini reddetmeye devam eder.
+
 ## Hata durumları
 
 | HTTP | İstemci davranışı |

@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import { getSession, signOut, type Session } from "./api";
 import { AuthPage, explain, FormError } from "./auth-form";
+import { Evaluate } from "./Evaluate";
 import { Overview } from "./Overview";
 import { Setup } from "./Setup";
 import { SignIn } from "./SignIn";
@@ -86,8 +87,16 @@ export function App() {
   );
 }
 
+/** The page name in the fragment. It never holds what someone typed. */
+const currentPage = () => (window.location.hash === "#evaluate" ? "evaluate" : "overview");
+
 function Console({ session, onSignedOut }: { session: Session; onSignedOut: () => Promise<void> }) {
   const client = useQueryClient();
+  const [hash, setHash] = useState(currentPage);
+  const [opened, setOpened] = useState(false);
+  // The gateway refuses a viewer too. This only keeps a dead end out of the navigation.
+  const evaluates = session.user.role !== "viewer";
+  const page = evaluates ? hash : "overview";
   const leave = useMutation({
     mutationFn: () => signOut(session.csrf_token),
     onSuccess: onSignedOut,
@@ -99,8 +108,22 @@ function Console({ session, onSignedOut }: { session: Session; onSignedOut: () =
     [client],
   );
 
+  useEffect(() => {
+    const follow = () => setHash(currentPage());
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
+  }, []);
+
+  useEffect(() => {
+    if (page === "evaluate") setOpened(true);
+  }, [page]);
+
+  const pages = [
+    { name: "overview", label: "Overview" },
+    ...(evaluates ? [{ name: "evaluate", label: "Evaluate" }] : []),
+  ];
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-6 p-6">
+    <div className={`mx-auto flex flex-col gap-6 p-4 sm:p-6 ${page === "evaluate" ? "max-w-7xl" : "max-w-3xl"}`}>
       <header className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-2xl font-semibold">Babilus console</h1>
         <div className="flex items-center gap-3">
@@ -111,9 +134,31 @@ function Console({ session, onSignedOut }: { session: Session; onSignedOut: () =
           </Button>
         </div>
       </header>
+      <nav aria-label="Console" className="flex gap-1 border-b">
+        {pages.map(({ name, label }) => (
+          <a
+            key={name}
+            href={`#${name}`}
+            aria-current={page === name ? "page" : undefined}
+            className="-mb-px rounded-t-md border-b-2 border-transparent px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-ring aria-[current=page]:border-primary aria-[current=page]:font-semibold"
+          >
+            {label}
+          </a>
+        ))}
+      </nav>
       {leave.isError && <FormError>You are still signed in. {explain(leave.error)}</FormError>}
-      <main className="flex flex-col gap-6">
-        <Overview />
+      <main>
+        {page === "overview" && (
+          <div className="flex flex-col gap-6">
+            <Overview />
+          </div>
+        )}
+        {/* Stays mounted, because a look at the overview must not discard a text or its marks. */}
+        {evaluates && (opened || page === "evaluate") && (
+          <div className={page === "evaluate" ? "flex flex-col gap-6" : "hidden"}>
+            <Evaluate csrf={session.csrf_token} />
+          </div>
+        )}
       </main>
     </div>
   );
