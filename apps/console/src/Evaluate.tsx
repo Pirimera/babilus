@@ -194,6 +194,11 @@ export function Evaluate({ csrf }: { csrf: string }) {
         <CardContent className="grid gap-4">
           {targets.isPending && <p role="status">Loading the local models…</p>}
           {targets.isError && <FormError>The models could not be loaded. {explain(targets.error)}</FormError>}
+          {targets.isLoadingError && (
+            <Button variant="outline" className="justify-self-start" onClick={() => void targets.refetch()}>
+              Try again
+            </Button>
+          )}
           {targets.isSuccess && listed.length === 0 && (
             <p>This device has no local text model, so there is nothing to run here.</p>
           )}

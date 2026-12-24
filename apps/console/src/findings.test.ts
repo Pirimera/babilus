@@ -82,3 +82,16 @@ it("pairs findings by place and kind, each one once", () => {
   expect(compare([dates], [{ ...dates, kind: "other" }]).both).toEqual([]);
   expect(compare([], [])).toEqual({ both: [], onlyA: [], onlyB: [] });
 });
+
+it("finds the same number of pairs in any order", () => {
+  const text = "12 Mayıs’ta 40 stant";
+  const [whole, date, stands] = [text, "12 Mayıs", "40 stant"].map((part) => finding([span(text, part)])) as [
+    Finding,
+    Finding,
+    Finding,
+  ];
+  const all = { onlyA: [], onlyB: [] };
+  expect(compare([whole, date], [date, stands])).toEqual({ both: [[1, 2], [2, 1]], ...all });
+  expect(compare([date, whole], [date, stands])).toEqual({ both: [[1, 1], [2, 2]], ...all });
+  expect(compare([whole, date], [stands, date])).toEqual({ both: [[1, 1], [2, 2]], ...all });
+});

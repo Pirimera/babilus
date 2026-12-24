@@ -245,3 +245,17 @@ it("shows no preview when the targets cannot be reloaded", async () => {
   expect(screen.queryByText(/No model has been called yet/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Run one model" })).toBeNull();
 });
+
+it("loads the models again after the first request failed", async () => {
+  open([target(FIRST)]);
+  const working = fetch;
+  let broken = true;
+  vi.stubGlobal("fetch", async (path: string, init?: RequestInit) =>
+    broken && path.startsWith(BASE) ? refuse(503, "BACKEND_UNAVAILABLE") : working(path, init),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+  broken = false;
+  fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+  expect((await screen.findByRole("checkbox", { name: FIRST })).getAttribute("aria-checked")).toBe("true");
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});

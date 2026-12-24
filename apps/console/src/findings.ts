@@ -38,18 +38,27 @@ const same = (a: Finding, b: Finding) =>
 
 export type Comparison = { both: [number, number][]; onlyA: number[]; onlyB: number[] };
 
-/** Finding numbers start at 1. Each finding belongs to at most one pair. */
+/**
+ * Finding numbers start at 1. Each finding belongs to at most one pair. The number of pairs is the
+ * largest possible, so the order in which a model lists its findings does not change the counts.
+ */
 export function compare(a: Finding[], b: Finding[]): Comparison {
-  const both: [number, number][] = [];
-  const free = new Set(b.keys());
-  const onlyA: number[] = [];
-  a.forEach((finding, index) => {
-    const match = [...free].find((other) => same(finding, b[other]!));
-    if (match === undefined) onlyA.push(index + 1);
-    else {
-      free.delete(match);
-      both.push([index + 1, match + 1]);
-    }
-  });
-  return { both, onlyA, onlyB: [...free].map((index) => index + 1) };
+  const partners = new Map<number, number>();
+  // Take a free match, or move the finding that holds one to another match.
+  const place = (index: number, tried: Set<number>): boolean =>
+    b.some((finding, other) => {
+      if (tried.has(other) || !same(a[index]!, finding)) return false;
+      tried.add(other);
+      const holder = partners.get(other);
+      if (holder !== undefined && !place(holder, tried)) return false;
+      partners.set(other, index);
+      return true;
+    });
+  const onlyA = [...a.keys()].filter((index) => !place(index, new Set())).map((index) => index + 1);
+  const both = [...partners].map(([other, index]): [number, number] => [index + 1, other + 1]);
+  return {
+    both: both.sort(([left], [right]) => left - right),
+    onlyA,
+    onlyB: [...b.keys()].filter((other) => !partners.has(other)).map((other) => other + 1),
+  };
 }

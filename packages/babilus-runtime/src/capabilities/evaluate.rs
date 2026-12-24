@@ -170,7 +170,8 @@ async fn run(
         .last()
         .is_some_and(|attempt| attempt["reason"] == "circuit_open");
     let (output, code, _, decision) = result.map_err(|error| {
-        if trace.timeout {
+        // A late answer that was refused keeps its own reason.
+        if trace.timeout && error.code == "INFERENCE_FAILED" {
             Error::new(
                 StatusCode::GATEWAY_TIMEOUT,
                 "TIMEOUT",
