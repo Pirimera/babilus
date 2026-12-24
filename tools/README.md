@@ -169,6 +169,7 @@ Repo `.env` is loaded by Python smoke scripts via `babilus_cli.load_repo_env()` 
 |--------|---------|
 | [`check-config-legacy.sh`](ci/check-config-legacy.sh) | Block removed config artifacts; require split models layout |
 | [`check-images.sh`](ci/check-images.sh) | Start the native Rust services with [disposable catalogs and schema](ci/stage-image-fixtures.sh) and check health and maintenance mode |
+| [`prepush.py`](ci/prepush.py) | Scan outgoing commits for secrets, then run the [fast checks](ci/fast_checks.py). Runs [before each push](../CONTRIBUTING.md#before-every-push) or by hand |
 | [`python_images.py`](ci/python_images.py) | Build the clean image tests and emit the CI matrices |
 | [`scan-images.sh`](ci/scan-images.sh) | Check runtime images and locked Rust dependencies with Trivy |
 | [`test_install.py`](../packages/babilus-shared/tests/test_install.py) | Check installed files and package location in each service environment |

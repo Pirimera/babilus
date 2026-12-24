@@ -1,0 +1,10 @@
+#!/bin/sh
+# Enable once per clone with "python3 tools/ci/prepush.py --enable". Git runs this at the worktree root.
+for python in python3 python py; do
+  # Windows may offer a python3 that only opens the Store. Leave stdin to the script.
+  if "$python" -c 'import sys; sys.exit(sys.version_info < (3, 11))' </dev/null >/dev/null 2>&1; then
+    exec "$python" -I tools/ci/prepush.py --hook "$@"
+  fi
+done
+echo "Push blocked: the secret scan needs Python 3.11 or newer on PATH." >&2
+exit 1

@@ -21,6 +21,21 @@ cargo test --locked --workspace
 
 Use the [full comparison procedure](tests/README.md) for changes shared between runtimes. It also exercises the database lease test excluded from a standalone Cargo run.
 
+## Before every push
+
+This repository is public, and CI scans for secrets only after a branch is visible. Enable the [pre-push hook](.githooks/pre-push) once per clone. It needs Python 3.11 or newer. On Windows with Git for Windows, use `python` instead of `python3`.
+
+```bash
+python3 tools/ci/prepush.py --enable
+python3 tools/dev/sync-python.py tools --dev
+```
+
+The first command downloads the gitleaks version used by CI into the clone's Git directory, verifies its checksum and sets `core.hooksPath` for this clone only. The second prepares the fast checks and is needed in each worktree. To run the same checks without pushing, use `python3 tools/ci/prepush.py`.
+
+The hook scans the commits that the remote does not have yet. A finding, a missing scanner or an incomplete scan blocks the push. It then runs the [fast checks](tools/ci/fast_checks.py) that fit the change and names each skipped check. If it finds a secret, remove it from every outgoing commit and rotate it if it was shared anywhere.
+
+The hook does not replace CI. `git push --no-verify` bypasses it, and each clone must enable it. All worktrees of a clone share the setting, but a branch without the hook files pushes unchecked until it includes them. The fast checks read the checked-out files, including uncommitted changes. Undo with `git config --local --unset core.hooksPath`.
+
 ## Before review
 
 Keep the change focused. Include the affected contract, a failing example, the fix and reproducible checks. For storage or rollout changes describe the upgrade and rollback. Use synthetic inputs and record where mocks or hardware were used. Keep private infrastructure settings, access tokens and customer data out of examples and commits.

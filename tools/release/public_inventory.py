@@ -143,6 +143,7 @@ def category(path: str, entry: Entry) -> str:
             "config/devices/",
             "config/providers/",
             ".agents/",
+            ".githooks/",
             ".github/",
         )
     ) or path in {
