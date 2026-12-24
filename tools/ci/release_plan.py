@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from tools.ci.scope import changed_paths
+from tools.ci.tested_tree import tested
 from tools.lib.release import ROLES, RUST, parse_manifest, variable
 
 
@@ -83,59 +84,32 @@ def affected(paths: list[str]) -> set[str]:
     return changed
 
 
-def runs(workflow: str, sha: str = "") -> list[dict[str, Any]]:
+def runs() -> list[dict[str, Any]]:
     repo = os.environ["GITHUB_REPOSITORY"]
-    url = (
-        f"repos/{repo}/actions/workflows/{workflow}.yml/runs?status=success&per_page=20"
-    )
-    if sha:
-        url += f"&branch=main&event=push&head_sha={sha}"
+    url = f"repos/{repo}/actions/workflows/release.yml/runs?status=success&per_page=20"
     result = json.loads(subprocess.check_output(["gh", "api", url]))
     return [
         r
         for r in result["workflow_runs"]
-        if r["path"] == f".github/workflows/{workflow}.yml"
+        if r["path"] == ".github/workflows/release.yml"
         and r["head_repository"]["full_name"] == repo
         and (
-            (workflow == "ci" and r["event"] == "push" and r["head_branch"] == "main")
+            (r["event"] == "workflow_dispatch" and r["head_branch"] == "main")
             or (
-                workflow == "release"
-                and (
-                    (r["event"] == "workflow_dispatch" and r["head_branch"] == "main")
-                    or (
-                        r["event"] == "push"
-                        and re.fullmatch(
-                            r"v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?",
-                            r["head_branch"],
-                        )
-                    )
+                r["event"] == "push"
+                and re.fullmatch(
+                    r"v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?",
+                    r["head_branch"],
                 )
             )
         )
         and r["status"] == "completed"
         and r["conclusion"] == "success"
-        and (not sha or r["head_sha"] == sha)
     ]
 
 
-def tested(sha: str) -> bool:
-    # A green scoped push may have skipped the expensive database regression.
-    matches = runs("ci", sha)
-    if not matches:
-        return False
-    repo = os.environ["GITHUB_REPOSITORY"]
-    url = f"repos/{repo}/actions/runs/{matches[0]['id']}/jobs?per_page=100"
-    jobs = json.loads(subprocess.check_output(["gh", "api", url]))["jobs"]
-    return any(
-        job["name"] == "control-plane"
-        and job["head_sha"] == sha
-        and job["conclusion"] == "success"
-        for job in jobs
-    )
-
-
 def previous() -> dict[str, str]:
-    for run in runs("release"):
+    for run in runs():
         sha = run["head_sha"]
         if (
             not re.fullmatch("[0-9a-f]{40}", sha)
@@ -181,8 +155,8 @@ def main() -> None:
     reuse: dict[str, str] = {}
     control = False
     if not args.fresh:
+        control = tested(os.environ["GITHUB_SHA"])
         try:
-            control = tested(os.environ["GITHUB_SHA"])
             reuse = previous()
         except (
             subprocess.CalledProcessError,
@@ -193,9 +167,8 @@ def main() -> None:
             RuntimeError,
         ):
             print(
-                "::warning::Missing or invalid release evidence. Running full checks and builds."
+                "::warning::Missing or invalid release evidence. Running full builds."
             )
-            control = False
     print("Images to rescan by digest:", sorted(reuse))
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as out:
         print("reuse=" + json.dumps(reuse, separators=(",", ":")), file=out)

@@ -24,6 +24,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     outputs:
       reuse: ${{ steps.plan.outputs.reuse }}
       control: ${{ steps.plan.outputs.control }}
@@ -44,7 +45,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Find unchanged images and successful checks on this exact revision
+      - name: Find unchanged images and successful checks on this exact tree
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
@@ -58,6 +59,11 @@ jobs:
 
   checks:
     needs: source
+    # The scope job declares these read permissions.
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     uses: ./.github/workflows/ci.yml
     with:
       release: true
@@ -157,7 +163,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir digests
-          for dir in checked/*; do
+          publish() {
+            set -euo pipefail
+            dir="$1"
             role="${dir##*/}"
             repository="$IMAGE_PREFIX-$role"
             case "$role" in
@@ -172,7 +180,10 @@ jobs:
                 "$source" "docker://$repository:$tag"
               test "$(cat "digests/$role.digest")" = "sha256:$(cat "$dir/index.sha256")"
             done
-          done
+          }
+          export -f publish
+          # Each role has its own repository. xargs fails if any role fails.
+          printf '%s\0' checked/* | xargs -0 -n 1 -P 4 bash -c 'publish "$1"' _
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: verified-digests

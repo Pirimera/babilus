@@ -3,14 +3,18 @@
 import hashlib
 import json
 import os
+import re
+import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import yaml
 
+from tests import shards
 from tools.ci.python_images import ROOT
 from tools.ci.scope import changed_paths, plan
 from tools.lib.release import ROLES, repository
@@ -179,12 +183,23 @@ class ScopeTests(unittest.TestCase):
         for name in ("ci", "rust-images"):
             checks = workflow(name)
             self.assertEqual(checks["permissions"], {"contents": "read"})
-            for job in checks["jobs"].values():
-                self.assertNotIn("permissions", job)
+            for key, job in checks["jobs"].items():
+                if (name, key) == ("ci", "scope"):
+                    self.assertEqual(
+                        job["permissions"],
+                        dict.fromkeys(("contents", "actions", "pull-requests"), "read"),
+                    )
+                else:
+                    self.assertNotIn("permissions", job)
                 self.assertNotIn("self-hosted", job.get("runs-on", []))
         release = workflow("release")
         self.assertEqual(release["on"]["push"], {"tags": ["v*.*.*"]})
         self.assertEqual(release["jobs"]["checks"]["with"]["release"], "true")
+        # A called workflow cannot request more than its caller grants.
+        self.assertEqual(
+            release["jobs"]["checks"]["permissions"],
+            ci["jobs"]["scope"]["permissions"],
+        )
         publish = release["jobs"]["publish-images"]
         self.assertEqual(set(publish["needs"]), {"source", "checks", "rescan"})
         self.assertIn("needs.checks.result == 'success'", publish["if"])
@@ -196,7 +211,167 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(release["jobs"]["native-startup"]["needs"], "release-manifest")
 
 
+class ControlPlaneTests(unittest.TestCase):
+    parts = ("control-lint", "control-build", "control-suites")
+
+    def test_every_suite_belongs_to_one_part(self) -> None:
+        listed = [name for part in shards.PARTS for name in shards.select(part)]
+        self.assertCountEqual(listed, shards.suites())
+        self.assertEqual(shards.select("all"), shards.suites())
+        self.assertLessEqual(set(shards.SECONDS), set(shards.suites()))
+        matrix = workflow("ci")["jobs"]["control-suites"]["strategy"]["matrix"]
+        self.assertEqual(tuple(matrix["part"]), shards.PARTS)
+        # Only the rust part prepares crates for offline test builds.
+        compiled = {
+            ".".join(p.relative_to(ROOT).with_suffix("").parts)
+            for p in ROOT.glob("tests/*/check_*.py")
+            if '"cargo"' in p.read_text()
+        }
+        self.assertEqual(compiled, set(shards.RUST))
+
+    def test_missing_or_repeated_suite_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            results = Path(tmp)
+            for part in shards.PARTS:
+                names = shards.select(part)
+                (results / f"completed-{part}").write_text("\n".join(names) + "\n")
+                (results / f"contract-{part}").write_text("op 200 -\n")
+            with patch.object(subprocess, "run") as run:
+                shards.verify(results)
+                run.assert_called_once()
+                combined = (results / "coverage").read_text().splitlines()
+                self.assertEqual(len(combined), len(shards.PARTS))
+                file = results / "completed-3"
+                whole = file.read_text()
+                for text in ("", whole + shards.DATABASE + "\n", whole + "unknown\n"):
+                    file.write_text(text)
+                    with self.assertRaises(SystemExit):
+                        shards.verify(results)
+                file.unlink()
+                with self.assertRaises(SystemExit):
+                    shards.verify(results)
+                run.assert_called_once()
+
+    def test_failed_part_fails_the_required_check(self) -> None:
+        jobs = workflow("ci")["jobs"]
+        gate = jobs["control-plane"]
+        self.assertNotIn("name", gate)
+        self.assertEqual(gate["needs"], ["scope", *self.parts])
+        self.assertEqual(
+            gate["if"],
+            "always() && (needs.scope.result != 'success' || "
+            "needs.scope.outputs.control == 'true')",
+        )
+        for part in self.parts:
+            self.assertEqual(jobs[part]["if"], "needs.scope.outputs.control == 'true'")
+            self.assertNotIn("continue-on-error", str(jobs[part]))
+        for name in (*self.parts, "control-plane"):
+            # A cache could carry data from an earlier run into reused evidence.
+            self.assertNotIn("actions/cache", str(jobs[name]))
+        script = gate["steps"][0]["run"]
+        for bad in (None, "failure", "cancelled", "skipped"):
+            for position in range(4):
+                results = ["success"] * 4
+                if bad:
+                    results[position] = bad
+                done = subprocess.run(
+                    ["bash", "-c", script],
+                    check=False,
+                    env={**os.environ, "RESULTS": " ".join(results)},
+                    capture_output=True,
+                )
+                self.assertEqual(done.returncode == 0, bad is None)
+
+    def test_only_a_main_push_or_release_reuses_a_result(self) -> None:
+        ci = workflow("ci")
+        scope = ci["jobs"]["scope"]
+        step = next(s for s in scope["steps"] if s.get("id") == "evidence")
+        self.assertEqual(
+            step["if"],
+            "github.event_name == 'push' && !inputs.release && "
+            "steps.plan.outputs.gateway == 'true'",
+        )
+        self.assertNotIn("pull_request_target", ci["on"])
+        self.assertIn("!inputs.control_tested", scope["outputs"]["control"])
+        tokens = [s for s in scope["steps"] if "GH_TOKEN" in s.get("env", {})]
+        self.assertEqual(tokens, [step])
+
+
 class PublishTests(unittest.TestCase):
+    def test_scanned_layouts_are_divided_without_loss(self) -> None:
+        steps = workflow("ci")["jobs"]["scan-images"]["steps"]
+        divide = next(s["run"] for s in steps if "Divide" in s.get("name", ""))
+        uploads = [s["with"]["path"] for s in steps if "parts/" in str(s.get("with"))]
+        for roles in (["gateway"], sorted(ROLES)):
+            with tempfile.TemporaryDirectory() as tmp:
+                for size, role in enumerate(roles):
+                    folder = Path(tmp) / "checked" / role
+                    folder.mkdir(parents=True)
+                    (folder / "blob").write_bytes(b"0" * 5000 * size)
+                subprocess.run(
+                    ["bash", "-c", divide],
+                    check=True,
+                    env={**os.environ, "RUNNER_TEMP": tmp},
+                )
+                folders = list(Path(tmp).glob("parts/*"))
+                self.assertEqual(
+                    sorted(p.name for f in folders for p in f.iterdir()), roles
+                )
+                self.assertEqual(
+                    {f"${{{{ runner.temp }}}}/parts/{f.name}/" for f in folders},
+                    set(uploads),
+                )
+                # The first upload requires files, so it must never be empty.
+                self.assertTrue(any((Path(tmp) / "parts/1").iterdir()))
+
+    def test_parallel_publishing_stops_on_any_failed_role(self) -> None:
+        steps = workflow("release")["jobs"]["publish-images"]["steps"]
+        script = next(s["run"] for s in steps if "Publish without" in s.get("name", ""))
+        self.assertRegex(script, re.compile(r"xargs -0 -n 1 -P 4"))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            skopeo = root / "skopeo"
+            # The fake registry reports another digest for the role named in BROKEN.
+            skopeo.write_text(
+                "#!/bin/bash\nset -eu\n"
+                'while [[ "$1" != --digestfile ]]; do shift; done\n'
+                'file="$2"; echo "$3 $4" >> "$LOG"\n'
+                'pin="$(cat "checked/$(basename "$file" .digest)/index.sha256")"\n'
+                'if [[ "$file" == "digests/$BROKEN.digest" ]]; then pin=other; fi\n'
+                'echo "sha256:$pin" > "$file"\n'
+            )
+            skopeo.chmod(0o700)
+            for role in ROLES:
+                folder = root / "checked" / role
+                folder.mkdir(parents=True)
+                if role != "face":
+                    (folder / "layout").mkdir()
+                (folder / "index.sha256").write_text("a" * 64)
+            for broken in ("", "gateway", "vlm"):
+                log = root / f"log-{broken}"
+                done = subprocess.run(
+                    ["bash", "-c", script],
+                    check=False,
+                    cwd=root,
+                    env={
+                        **os.environ,
+                        "PATH": tmp + os.pathsep + os.environ["PATH"],
+                        "IMAGE_PREFIX": "registry/babilus",
+                        "GITHUB_SHA": "b" * 40,
+                        "BROKEN": broken,
+                        "LOG": str(log),
+                    },
+                    capture_output=True,
+                )
+                self.assertEqual(done.returncode == 0, not broken, done.stderr)
+                if not broken:
+                    calls = log.read_text().splitlines()
+                    self.assertEqual(len(calls), 2 * len(ROLES))
+                    reused = "docker://registry/babilus-face@sha256:" + "a" * 64
+                    self.assertEqual(sum(c.startswith(reused) for c in calls), 2)
+                    self.assertIn("babilus-rust-gateway:" + "b" * 40, str(calls))
+                shutil.rmtree(root / "digests")
+
     def test_only_complete_matching_fresh_and_reused_indexes_pass(self) -> None:
         steps = workflow("release")["jobs"]["publish-images"]["steps"]
         check = next(step["run"] for step in steps if "run" in step)

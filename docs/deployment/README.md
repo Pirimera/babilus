@@ -286,7 +286,7 @@ previous preview unchanged before reopening catalog edits.
 
 | Event | Checks and effects |
 | --- | --- |
-| Push to `main` | Lint, configuration and affected source tests. Gateway integration uses temporary PostgreSQL and Valkey sockets. Shared control-plane changes also run Rust regressions on fresh and upgraded stores. No container builds or publication. |
+| Push to `main` | Lint, configuration and affected source tests. Gateway integration uses temporary PostgreSQL and Valkey sockets. Shared control-plane changes also run Rust regressions on fresh and upgraded stores, unless they [already passed on the same Git tree](#release-reuse). No container builds or publication. |
 | PR targeting `main` | Affected tests, clean Python image tests and affected AMD64/ARM64 builds and scans. Rust image inputs trigger [native checks](../../.github/workflows/rust-images.yml). Nothing is published. |
 | Documentation alone | Source attribution, dependency, secret, whitespace and contributor checks. Pack prompts and bundled license notices are runtime inputs. |
 | Other branch push | No separate push run. Open a PR to run checks against `main`. |
@@ -307,10 +307,14 @@ The console removes `Tailscale-User-Login`, `Tailscale-User-Name` and `X-Tailsca
 
 ## Release reuse
 
-Wait for the main push CI to finish before starting Release if you want to avoid
-a second control-plane run. [The planner](../../tools/ci/release_plan.py) accepts
-only a successful control-plane job in a successful main push CI run for the
-same repository and commit. A skipped job does not qualify. Clean Python image
+A main push and a Release skip the control-plane checks when
+[GitHub's own records](../../tools/ci/tested_tree.py) prove that they passed on the
+same Git tree. The evidence is a successful `control-plane` job in a successful CI
+run of this repository. It comes from a main push on the same commit or from the
+merged pull request. A pull request run counts only if the merge commit that GitHub
+signed and tested has the tree of the current commit. A branch that was behind
+`main` has another tree, so the checks run again. Runs from forks and skipped jobs
+never qualify. If a request fails or a fact is missing, the checks run. Clean Python image
 tests, dependency audits, store checks and both native startup tests still run.
 
 The planner compares the checkout to a successful ancestor Release from main

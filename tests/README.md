@@ -29,6 +29,8 @@ bash tests/verify.sh
 
 [Doğrulama betiği](verify.sh) Ruff, rustfmt, Clippy, Rust testleri ve kilitli sürüm derlemesinden sonra kısa sohbet ve kuyruk karşılaştırmalarını ve `check_*.py` dosyalarını çalıştırır. Özel veritabanı gerektiren testleri normal Cargo koşusu atlar. [Kilit testi](integration/check_leases.py) `private_lease_contract` testini, [kabul testi](contract/check_admission.py) ise [Rust HTTP testlerini](../packages/babilus-runtime/tests/admission.rs) geçici ortamlarda çalıştırır.
 
+CI aynı denetimleri [parçalara](shards.py) böler. `verify.sh lint` ve `verify.sh build` Rust adımlarını, `verify.sh suites PARÇA DİZİN` senaryoların bir bölümünü çalıştırır. `verify.sh coverage DİZİN` her senaryonun tam bir kez geçtiğini ve ortak sözleşme kapsamını doğrular. Yeni `check_*.py` dosyaları kendiliğinden bir parçaya eklenir.
+
 [Geçiş tablosu](contract/migration.md) eski Python testlerinin hangi davranışlarını nerede sınadığımızı gösterir. [Sözleşme denetimi](contract/client.py) işaretlenen HTTP çağrılarında yanıtı ve başarılı isteği OpenAPI ile doğrular. Betik işlem kimliği, durum kodu ve içerik türünü geçici dosyada toplar. Başarılı yanıt biçimi, korunan işlemde 401 veya gerekli ret senaryosu eksikse son adım hata verir. `promoteModel` kapalı olduğu için 409 beklenir. `getTenantPolicy` eşitlenmemiş tenant için de geçerli bir yanıt üretebildiğinden bu işleme hatalı girdi koşulu uygulanmaz. Eski istemcilere özgü bazı girdiler ayrıca sınanır ve belgelenmiş başarı sayımına katılmaz.
 
 Tam sabit sağlayıcı ölçümü için ayrıca aşağıdaki komutu kullanın. Güncel uygulamanın sonuçlarını ayrı kaydedin.
