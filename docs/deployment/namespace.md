@@ -169,7 +169,10 @@ A development checkout with a `postgres_data` volume needs steps 5 and 7 too.
 A site can also run a release from its own source directory with an extra Compose
 file, without `/opt/$OLD`. Then skip steps 4 and 9. Prepare the new source
 directory next to the old one, copy `.env`, the key files and the extra Compose
-file into it, and apply step 5 there. The Compose files still mount
+file into it, and apply step 5 there. **Do not use `up` from step 10.** The
+launcher loads only the Compose files of its profile, so the settings in the extra
+file would be missing. Use `check` for the release files and start the services
+with the site's own command, which names the extra file. The Compose files mount
 `/opt/babilus`. Without that directory, the health page reports no tunnel files.
 Site scripts that name the old role, database or commands need the same change
 before you use them again.
