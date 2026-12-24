@@ -92,6 +92,8 @@ impl Registry {
                 .is_some_and(|active| active != version)
         {
             "VERSION_INACTIVE"
+        } else if !babilus_core::granted(policy, &[task]) {
+            "GRANT_REQUIRED"
         } else {
             "ALLOWED"
         };
@@ -295,14 +297,19 @@ impl Run {
 type Params = Query<Vec<(String, String)>>;
 
 async fn tenant(app: &Gateway, headers: &HeaderMap, query: Params) -> Result<Value, Error> {
-    let policy = app.stores.authenticate(headers).await?;
+    let policy = app.stores.authenticate_app(headers).await?;
+    check_query(&policy, query)?;
+    Ok(policy)
+}
+
+fn check_query(policy: &Value, query: Params) -> Result<(), Error> {
     for (key, value) in query.0 {
         if key != "tenant_id" {
             return Err(Error::invalid());
         }
-        require_tenant_match(&policy, &value)?;
+        require_tenant_match(policy, &value)?;
     }
-    Ok(policy)
+    Ok(())
 }
 
 pub(crate) struct Decision {
@@ -777,7 +784,9 @@ async fn outcome(
     Path(run): Path<String>,
     body: Result<Json<Outcome>, JsonRejection>,
 ) -> Result<Json<Value>, Error> {
-    let policy = tenant(&app, &headers, query).await?;
+    // Synchronous run records do not name an application, so only the tenant key decides here.
+    let policy = app.stores.authenticate(&headers).await?;
+    check_query(&policy, query)?;
     let Json(body) = body.map_err(|_| Error::invalid())?;
     let parse = |id: &str| {
         Uuid::parse_str(id)
@@ -820,12 +829,14 @@ async fn outcome(
     let missing = || Error::new(StatusCode::NOT_FOUND, "RUN_NOT_FOUND", "Run not found");
     let db = app.stores.pg.get().await.map_err(|_| unavailable())?;
     // record_run_outcome attributes every queued run to evidence.quote. Refuse the
-    // others instead of storing a decision under the wrong capability.
+    // others instead of storing a decision under the wrong capability. Application jobs
+    // stay hidden from the tenant key here as well.
     let other = db
         .query_opt(
             "SELECT 1 FROM jobs WHERE tenant_id=$1 AND run_id=$2::text::uuid
                AND job_type='capability.run'
-               AND payload_json#>>'{options,capability_id}'<>'evidence.quote'",
+               AND (access_id IS NOT NULL
+                    OR payload_json#>>'{options,capability_id}'<>'evidence.quote')",
             &[&policy["tenant_id"].as_str(), &run],
         )
         .await

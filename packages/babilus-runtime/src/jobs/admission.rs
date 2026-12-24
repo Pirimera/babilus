@@ -57,7 +57,7 @@ pub(super) async fn submit(
     headers: HeaderMap,
     body: Result<Json<validation::Submission>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Value>), Error> {
-    let policy = app.stores.authenticate(&headers).await?;
+    let policy = app.stores.authenticate_app(&headers).await?;
     let Json(body) = body.map_err(|_| Error::invalid())?;
     body.validate(&app, &policy).await?;
     let kind = body.job_type.trim();
@@ -73,13 +73,39 @@ pub(super) async fn submit(
         .as_ref()
         .map(|d| keys.mac(&ctx, d, &body.callback_secret));
     let version = digest.as_ref().map(|_| keys.active());
+    let (access, secret) = (access::id(&policy), access::secret_id(&policy));
+    // Each owner has its own idempotency column and unique index.
+    let (tenant_key, access_key) = match access {
+        None => (body.idempotency_key.as_deref(), None),
+        Some(_) => (None, body.idempotency_key.as_deref()),
+    };
     let mut db = app.stores.pg.get().await.map_err(|_| backend())?;
     let tx = db.transaction().await.map_err(|_| backend())?;
-    let created=tx.query_opt("INSERT INTO jobs(id,tenant_id,job_type,priority,payload_json,callback_url,
-        idempotency_key,request_digest,callback_secret_mac,admission_key_version)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-        ON CONFLICT (tenant_id,idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING RETURNING id,status",
-        &[&id,&body.tenant_id,&kind,&body.priority,&payload,&body.callback_url,&body.idempotency_key,&digest,&mac,&version]).await.map_err(|_|backend())?;
+    let created = tx
+        .query_opt(
+            "INSERT INTO jobs(id,tenant_id,job_type,priority,payload_json,callback_url,
+        idempotency_key,request_digest,callback_secret_mac,admission_key_version,
+        access_id,access_secret_id,access_idempotency_key)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::text::uuid,$12::text::uuid,$13)
+        ON CONFLICT DO NOTHING RETURNING id,status",
+            &[
+                &id,
+                &body.tenant_id,
+                &kind,
+                &body.priority,
+                &payload,
+                &body.callback_url,
+                &tenant_key,
+                &digest,
+                &mac,
+                &version,
+                &access,
+                &secret,
+                &access_key,
+            ],
+        )
+        .await
+        .map_err(|_| backend())?;
     let inserted = created.is_some();
     let row = if let Some(row) = created {
         save(&tx, keys, &ctx, &body.callback_secret).await?;
@@ -87,7 +113,8 @@ pub(super) async fn submit(
     } else {
         // New statement observes the concurrent winner after the unique-index wait.
         let existing=tx.query_one("SELECT id,status,request_digest,callback_url,admission_key_version,callback_secret_mac
-            FROM jobs WHERE tenant_id=$1 AND idempotency_key=$2",&[&body.tenant_id,&body.idempotency_key]).await.map_err(|_|backend())?;
+            FROM jobs WHERE tenant_id=$1 AND access_id IS NOT DISTINCT FROM $4::text::uuid
+              AND (idempotency_key=$2 OR access_idempotency_key=$3)",&[&body.tenant_id,&tenant_key,&access_key,&access]).await.map_err(|_|backend())?;
         replay(
             &existing,
             keys,

@@ -90,6 +90,19 @@ consumer together. An image built for 015 refuses 016, so an application rollbac
 needs an image with the same migration history. The console listener stays closed
 until it is [configured](#console-accounts).
 
+**Upgrading to schema 017.** This migration adds two empty tables for application
+access and three empty columns on `jobs`. Existing jobs stay without an
+application, so only the tenant key reaches them. Tenant keys and policies do not
+change. The migration locks `jobs` while it adds the columns and
+an index, so large tables take longer. Replace
+the gateway and consumer together. An image built for 016 refuses 017, so an
+application rollback needs an image with the same migration history or the backup
+taken before the upgrade. Restoring that backup loses later writes, including
+application keys. Do not combine this upgrade with the
+[namespace change](../deployment/namespace.md). Once 017 is applied, renaming the
+database back no longer restores the old release. Finish the namespace change on
+schema 016 and close its rollback window first.
+
 **Before an upgrade that includes 009 or 010**, read the [protocol switch](#job-protocol-versions-009-and-010) before running the commands below. If the upgrade also includes 008, follow [the job key preparation steps](#job-keys-and-version-008). Keep the existing Redis instance available until the migration finishes.
 
 The gateway and job consumer require the migration history included in their image. An empty database starts from [the current schema](../../database/schema/init.sql). An existing database needs the [numbered migrations](../../database/migrations/). Run maintenance utilities from a secure checkout of the exact target revision, with Python 3.11. Supply `DATABASE_URL` through the private operator environment and load the original `JOB_SECRET_KEYS` and `JOB_SECRET_ACTIVE_VERSION`. Supply `VALKEY_URL` for legacy secret migration and queue rebuild. Keep stores private. The service images contain only Rust binaries.
@@ -153,6 +166,29 @@ The console proxy takes the client address from the last `X-Forwarded-For` entry
 To rotate the key, add a new version to `CONSOLE_SECRET_KEYS`, set `CONSOLE_SECRET_ACTIVE_VERSION` and recreate the gateway. Existing users keep the old version until their next reset. Remove a version only when no `console_users.totp_key_version` refers to it.
 
 To close the listener, clear `CONSOLE_ORIGIN` and recreate the gateway. Accounts stay in the database.
+
+### Application access
+
+Give each application its own record instead of sharing the tenant key. An application key reads, cancels and retries only the jobs it created. The tenant key keeps its rights and sees jobs created without an application record. It does not see application jobs. Use the platform key or a console administrator for these operations. See the [decision record](../decisions/0007-application-access.md) for the limits.
+
+1. List the task and capability names the application needs, for example `content_enrich` or `capability.evidence.quote@1.0.0`. Group names such as `text` are rejected. A name the tenant policy does not grant stays closed.
+2. Create the record. The response shows the secret once. Store it in the application's secret store and keep it out of shell history, tickets and logs.
+
+   ```bash
+   curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
+     "$BABILUS_URL/v1/admin/tenants/demo/access" \
+     --data '{"name": "Example app", "permissions": ["content_enrich"]}'
+   ```
+
+3. Confirm one request with the new key before removing the tenant key from that application. Jobs created with the tenant key stay with the tenant key, so let them finish first. An idempotency key repeated after the change creates a new job.
+
+**Rotate.** `POST .../access/{access_id}/rotate` returns a new secret. The old one works for 24 hours, or for `overlap_seconds` between 0 and 604800. Deploy the new secret, then check `last_used_at` of the old one with `GET .../access`. Accepted jobs continue after the old secret expires. A second rotation during the overlap returns 409 `ROTATION_IN_PROGRESS`.
+
+**A leaked secret.** Rotate first, then `DELETE .../access/{access_id}/secrets/{secret_id}` for the leaked one. New requests fail with 401. Queued jobs accepted with that secret fail when claimed, running jobs stop at the next lease renewal and pending callbacks are held back. Review these jobs before `POST /v1/admin/jobs/{job_id}/requeue`, which releases a job from the revoked secret.
+
+**Stop an application.** `PATCH .../access/{access_id}` with `{"disabled": true}` stops it until you set `false`. `DELETE .../access/{access_id}` is final. Both stop queued and running jobs and callbacks of that application only. A callback blocked for long enough uses up its attempts, so check failed deliveries after enabling an application again.
+
+Changes appear in the audit log as `access.*` with the record ID and never contain a secret.
 
 ### Job protocol versions 009 and 010
 

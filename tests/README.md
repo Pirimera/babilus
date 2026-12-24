@@ -1,6 +1,6 @@
 # Rust geçidi ve iş tüketicisi için izole doğrulama
 
-[Rust geçişi](../docs/deployment/README.md#rust-control-plane) iki Rust sürecini aynı sözleşmeyle sınar. `babilus-gateway` tüm [OpenAPI işlemlerini](../contracts/openapi.yaml) sunar. `babilus-consumer` PostgreSQL'de kayıtlı işleri sahiplenir, yürütür ve imzalı teslimatları yeniden dener. İki kopya aynı Rust ikililerini kullanır. Birinde sıfırdan şema 016 kurulur, diğerinde [010 örneğine](fixtures/schema_010.sql) numaralı geçişler uygulanır. Testler HTTP sözleşmesini, beklenen yan etkileri ve iki kurulumun eşdeğerliğini denetler. Aynı kodda iki kurulumu da etkileyen hatalar için bağımsız beklentiler gerekir.
+[Rust geçişi](../docs/deployment/README.md#rust-control-plane) iki Rust sürecini aynı sözleşmeyle sınar. `babilus-gateway` tüm [OpenAPI işlemlerini](../contracts/openapi.yaml) sunar. `babilus-consumer` PostgreSQL'de kayıtlı işleri sahiplenir, yürütür ve imzalı teslimatları yeniden dener. İki kopya aynı Rust ikililerini kullanır. Birinde sıfırdan şema 017 kurulur, diğerinde [010 örneğine](fixtures/schema_010.sql) numaralı geçişler uygulanır. Testler HTTP sözleşmesini, beklenen yan etkileri ve iki kurulumun eşdeğerliğini denetler. Aynı kodda iki kurulumu da etkileyen hatalar için bağımsız beklentiler gerekir.
 
 ## Dizinler
 
@@ -50,7 +50,7 @@ tools/.venv/bin/python -m tests.performance.device --worker-port "$PILOT_PORT" -
 | Denetim | Kapsam |
 |---|---|
 | [İstek kabulü](contract/check_admission.py) | İki veritabanında da tenant uyuşmazlığı, bakım modu, bozuk sayaçlar, devre dışı özellikler, kota, seçenekler ve iş türleri için 186 ret senaryosu. İşçi çağrıları, kullanım, iş, teslimat, denetim ve kuyruk kayıtları denetlenir. |
-| [API kaydı](contract/check_contract.py) | 68 yöntem ve yol için HTTP isteği, işlem kimlikleri, Bearer, yönetici kimliği, tenant hız sınırı ve `Retry-After` |
+| [API kaydı](contract/check_contract.py) | 88 yöntem ve yol için HTTP isteği, işlem kimlikleri, Bearer, yönetici kimliği, tenant hız sınırı ve `Retry-After` |
 | [Çevrimdışı demo](e2e/check_demo.py) | Geçersiz uygulama ayarları altında Rust geçidiyle ret, düzeltilmiş kaynağın kaldırılması, etiketli sabit yanıt, gerçek kuyruk ve imzalı sonuç. İzin verilmeyen bağlantılar ağ isteği göndermeden sınanır. |
 | [Yerel motorlar](parity/check_local_text.py) | Gerçek `llm-service` kodu ve doğrudan bağlantı, sentetik Ollama ve vLLM. Motor seçimi, gönderilen alanlar, JSON ve SSE yanıtları, bozuk veya eksik yanıt, süre sınırı, istemcinin ayrılması, yedek rota ve kuyruktaki zenginleştirme. Yalnız yeni kurulumda çalışır. |
 | [Yetenek API’si](parity/check_capabilities.py) | Taslak ve kayıtlı politika kararı, veri sınıfı, katalog görünürlüğü, sürüm izni ve iptali, eşleşen kaynaklar, kota ve kullanım. Reddedilen istekte iş, sağlayıcı çağrısı veya kullanım kaydı oluşmaması |
@@ -71,6 +71,7 @@ tools/.venv/bin/python -m tests.performance.device --worker-port "$PILOT_PORT" -
 | [İşler](integration/check_jobs.py) ve [sahiplik](integration/check_leases.py) | Aynı anahtarlı yarış, 409, tenant sınırı, iptal, süresi dolan sahiplik ve sonuçla aynı işlemde kullanım ve teslimat |
 | [Tüketici](e2e/check_consumer.py) ve [hatalar](e2e/check_failures.py) | İki Rust geçidinden Rust tüketicisine altı etkin tür, iki kapalı tür, izin kaybı, eksik kuyruk indeksi, süreç ölümü, kurtarma |
 | [B02 iş tanılama](e2e/check_job_diagnostics.py) | Üç geçiş aşamasında hazır olma, örnek işin HTTP sonucu, 503 sonrası imzalı teslimat, aynı genel ret için iki ayrı iç neden ve [özel sayaçlar](../docs/operations/runbook.md#diagnose-job-failures) |
+| [Uygulama erişimi](e2e/check_app_access.py) | Aynı kurumdaki ikinci uygulama ve başka kurum için iş sınırı, idempotency tekrarı, görev izninin yalnız daralması, anahtar yenilemede kuyruktaki iş, iptal edilen anahtar, denetim kaydı ve kayıtlarda anahtar ya da metin bulunmaması |
 | [Teslimat](integration/check_delivery.py) ve [yeniden başlatma](e2e/check_rollback.py) | İmzalı gövde, 503 sonrası tekrar, iki tüketici, süresi dolan teslimat hakkı, tüketici yeniden başladığında bekleyen imzalı teslimatı tamamlama |
 | [GPU sahipliği](integration/check_gpu.py) | Tek ve çok cihaz eşlemesi, kilit yenileme, önceki sahip, bağlantı kopması, PostgreSQL kaybı ve Valkey kaydının değişimi |
 | [Servis kipi](e2e/check_service.py) | Ayrı işçi adresleri, şema ve anahtar hataları, sekiz gün bekleyen iş, imzalı teslimat, ölçümler, bakım ve kapanış |

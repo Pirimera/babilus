@@ -60,6 +60,7 @@ async fn claim(db: &Pool) -> Result<Option<Claim>, DeliveryError> {
     // A claimed earlier run remains pending until its last attempt settles.
     // delivery_allowed only knows the evidence.quote grant. Every other queued
     // capability needs the grant, task switch and active version of its own job.
+    // An application job also needs its record, checked again for every attempt.
     conn.query_opt(
         "WITH due AS (
             SELECT d.delivery_id,u.tenant_id FROM job_deliveries d
@@ -76,7 +77,9 @@ async fn claim(db: &Pool) -> Result<Option<Claim>, DeliveryError> {
         FROM due WHERE due.delivery_id=d.delivery_id
         RETURNING d.delivery_id,d.job_id,d.run_id,due.tenant_id,d.claim_id,d.attempts,
                   COALESCE((
-                    SELECT CASE WHEN j.job_type='capability.run' AND c.id<>'evidence.quote' THEN
+                    SELECT app_access_allows(j.tenant_id,j.access_id,j.access_secret_id,
+                      CASE WHEN j.job_type='capability.run' THEN 'capability.'||c.id||'@'||c.version END)
+                    AND CASE WHEN j.job_type='capability.run' AND c.id<>'evidence.quote' THEN
                       j.callback_url=d.callback_url AND p.policy_json->>'tenant_id'=j.tenant_id
                       AND COALESCE(p.policy_json->'enabled','true')='true'::jsonb
                       AND NOT EXISTS (

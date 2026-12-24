@@ -328,7 +328,7 @@ async def roles(c, sessions):
         if any("consoleSession" in item for item in spec.get("security") or [])
         and name not in ("deleteConsoleSession", "streamServiceLogs")
     ]
-    assert len(operations) == 46 + 8 - 2
+    assert len(operations) == 52 + 8 - 2
     before = await c.state()
     for name, method, path, spec in operations:
         required = spec.get("x-required-role", "viewer")

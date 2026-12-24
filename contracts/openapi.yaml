@@ -15,7 +15,15 @@ info:
     - **Async:** jobs API — Redis priority queue, worker pipeline, callback to consumer URL
     - **Streaming:** chat completions returns `text/event-stream` when `stream=true`
 
-    Auth: Bearer tenant API key. Admin routes use platform admin key.
+    Auth: Bearer tenant API key or application key. Admin routes use platform admin key.
+
+    An application key belongs to one access record of a tenant. The record lists the
+    tasks and capability versions the application may use. It only narrows the tenant
+    policy, so a feature the tenant disabled stays forbidden. Jobs submitted with an
+    application key are visible to that record alone, through any of its valid secrets.
+    The tenant key sees the jobs submitted without a record. Usage and limits are shared
+    by the whole tenant. Voice profiles, training feedback and run outcomes accept the
+    tenant key only and answer 403 FEATURE_DISABLED for an application key.
 
     The optional console listener serves /v1/console and accepts a signed-in
     session on /v1/admin. x-required-role is the smallest role for a session:
@@ -934,7 +942,7 @@ paths:
           $ref: "#/components/responses/InferenceForbidden"
         "409":
           description: >-
-            IDEMPOTENCY_CONFLICT. The tenant already used this key for a different
+            IDEMPOTENCY_CONFLICT. The caller already used this key for a different
             request, callback URL or signing key, or the original request cannot be
             verified. The existing job and its callback settings remain unchanged.
           content:
@@ -1341,6 +1349,211 @@ paths:
           $ref: "#/components/responses/InvalidRequest"
         "503":
           $ref: "#/components/responses/PolicyUnavailable"
+
+  /v1/admin/tenants/{tenant_id}/access:
+    get:
+      tags: [admin]
+      operationId: listAppAccess
+      summary: List application access records
+      description: Never returns a secret or its digest.
+      x-required-role: admin
+      security:
+        - adminAuth: []
+        - consoleSession: []
+      parameters:
+        - $ref: "#/components/parameters/TenantIdPath"
+      responses:
+        "200":
+          description: Records in creation order, including revoked ones
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [access]
+                properties:
+                  access:
+                    type: array
+                    items: {$ref: "#/components/schemas/AppAccess"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/ConsoleForbidden"}
+        "404": {$ref: "#/components/responses/AppAccessTenantNotFound"}
+        "503": {$ref: "#/components/responses/PolicyUnavailable"}
+    post:
+      tags: [admin]
+      operationId: createAppAccess
+      summary: Create an application access record and its first secret
+      description: |
+        Existing jobs stay with their owner. A new record never inherits the jobs of
+        another record, even under the same name.
+      x-required-role: admin
+      security:
+        - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/TenantIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, permissions]
+              properties:
+                name: {$ref: "#/components/schemas/AppAccessName"}
+                permissions: {$ref: "#/components/schemas/AppAccessPermissions"}
+            example: {name: Haber CMS, permissions: ["capability.publishing.proofread@0.1.0"]}
+      responses:
+        "201": {$ref: "#/components/responses/AppSecretIssued"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/ConsoleForbidden"}
+        "404": {$ref: "#/components/responses/AppAccessTenantNotFound"}
+        "422": {$ref: "#/components/responses/InvalidRequest"}
+        "503": {$ref: "#/components/responses/PolicyUnavailable"}
+
+  /v1/admin/tenants/{tenant_id}/access/{access_id}:
+    patch:
+      tags: [admin]
+      operationId: updateAppAccess
+      summary: Change the permissions or name, or disable the record
+      description: |
+        Applies to the next request and is checked again before a queued job runs and
+        before each callback attempt. A disabled record answers 403 ACCESS_DISABLED. Its
+        running jobs stop at the next lease renewal, at most 30 seconds later. Its queued
+        jobs fail when they are claimed. Enabling the record does not restart them. An
+        administrator can requeue a failed job.
+      x-required-role: admin
+      security:
+        - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/TenantIdPath"
+        - $ref: "#/components/parameters/AppAccessId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                name: {$ref: "#/components/schemas/AppAccessName"}
+                permissions: {$ref: "#/components/schemas/AppAccessPermissions"}
+                disabled: {type: boolean}
+      responses:
+        "200":
+          description: Updated record
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AppAccess"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/ConsoleForbidden"}
+        "404": {$ref: "#/components/responses/AppAccessNotFound"}
+        "409": {$ref: "#/components/responses/AppAccessConflict"}
+        "422": {$ref: "#/components/responses/InvalidRequest"}
+        "503": {$ref: "#/components/responses/PolicyUnavailable"}
+    delete:
+      tags: [admin]
+      operationId: revokeAppAccess
+      summary: Revoke the record and all its secrets permanently
+      description: |
+        Every secret answers 401 at once. Queued and running jobs stop as described for a
+        disabled record, and pending callbacks are not sent. Data already sent to a
+        provider or receiver cannot be recalled. Repeating the request changes nothing.
+      x-required-role: admin
+      security:
+        - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/TenantIdPath"
+        - $ref: "#/components/parameters/AppAccessId"
+      responses:
+        "200":
+          description: Revoked record
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AppAccess"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/ConsoleForbidden"}
+        "404": {$ref: "#/components/responses/AppAccessNotFound"}
+        "503": {$ref: "#/components/responses/PolicyUnavailable"}
+
+  /v1/admin/tenants/{tenant_id}/access/{access_id}/rotate:
+    post:
+      tags: [admin]
+      operationId: rotateAppAccess
+      summary: Issue a new secret for the same record
+      description: |
+        The previous secret stays valid for overlap_seconds with the same permissions,
+        jobs and idempotency keys. Accepted jobs continue after it expires. A record has
+        at most two valid secrets.
+      x-required-role: admin
+      security:
+        - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/TenantIdPath"
+        - $ref: "#/components/parameters/AppAccessId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                overlap_seconds:
+                  type: integer
+                  minimum: 0
+                  maximum: 604800
+                  default: 86400
+      responses:
+        "201": {$ref: "#/components/responses/AppSecretIssued"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/ConsoleForbidden"}
+        "404": {$ref: "#/components/responses/AppAccessNotFound"}
+        "409": {$ref: "#/components/responses/AppAccessConflict"}
+        "422": {$ref: "#/components/responses/InvalidRequest"}
+        "503": {$ref: "#/components/responses/PolicyUnavailable"}
+
+  /v1/admin/tenants/{tenant_id}/access/{access_id}/secrets/{secret_id}:
+    delete:
+      tags: [admin]
+      operationId: revokeAppSecret
+      summary: Revoke one leaked secret immediately
+      description: |
+        The secret answers 401 at once. Jobs it submitted do not run and their callbacks
+        are not sent, even if the record has another valid secret. After a review an
+        administrator can release a failed job with the requeue operation. Jobs of other
+        secrets continue. Repeating the request changes nothing.
+      x-required-role: admin
+      security:
+        - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/TenantIdPath"
+        - $ref: "#/components/parameters/AppAccessId"
+        - name: secret_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Record after the change
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AppAccess"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/ConsoleForbidden"}
+        "404": {$ref: "#/components/responses/AppAccessNotFound"}
+        "503": {$ref: "#/components/responses/PolicyUnavailable"}
 
   /v1/admin/usage:
     get:
@@ -3299,7 +3512,7 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
-      description: Tenant API key
+      description: Tenant API key or application key
     adminAuth:
       type: http
       scheme: bearer
@@ -3361,6 +3574,11 @@ components:
       required: true
       schema:
         type: string
+    AppAccessId:
+      name: access_id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
     JobId:
       name: job_id
       in: path
@@ -3373,6 +3591,39 @@ components:
       schema: {type: string, const: no-store}
 
   responses:
+    AppSecretIssued:
+      description: The secret is shown once. Only its digest is stored. Rotate the record if it is lost.
+      headers:
+        Cache-Control: {$ref: "#/components/headers/NoStore"}
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [access, secret_id, secret]
+            properties:
+              access: {$ref: "#/components/schemas/AppAccess"}
+              secret_id: {type: string, format: uuid}
+              secret:
+                type: string
+                pattern: '^babilus_app_[A-Za-z0-9_-]{43}$'
+    AppAccessTenantNotFound:
+      description: TENANT_NOT_SYNCED. Sync the tenant policy first.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+    AppAccessNotFound:
+      description: ACCESS_NOT_FOUND. The record or secret does not exist in this tenant.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+    AppAccessConflict:
+      description: >-
+        ACCESS_REVOKED for a permanently revoked record. ROTATION_IN_PROGRESS when two
+        secrets are already valid. No write took place.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
     ConsoleSetupIssued:
       description: The token is shown once. Only its digest is stored.
       headers:
@@ -3478,7 +3729,9 @@ components:
             detail:
               error: {code: CAPABILITY_NOT_FOUND, message: Capability not found}
     InferenceForbidden:
-      description: The tenant is disabled, the tenant ID differs, or a required feature is disabled.
+      description: >-
+        The tenant or the application access is disabled, the tenant ID differs, or a
+        required feature is disabled or missing from the application permissions.
       content:
         application/json:
           schema:
@@ -3536,6 +3789,63 @@ components:
             $ref: "#/components/schemas/HTTPErrorResponse"
 
   schemas:
+    AppAccessName:
+      type: string
+      minLength: 1
+      maxLength: 80
+      pattern: '\S'
+      description: Display name without control characters. It need not be unique and grants nothing.
+    AppAccessPermissions:
+      type: array
+      minItems: 1
+      maxItems: 64
+      uniqueItems: true
+      items: {type: string, pattern: '^[a-z0-9_.@-]{1,128}$'}
+      description: |
+        Exact tasks and capability versions, using the feature names of the tenant policy.
+        Examples are chat_completions, text_summarize, text_embed, content_enrich,
+        vision_analyze, labels, ocr, recognize, transform, video_keyframe, audio_tts and
+        capability.publishing.proofread@0.1.0. A request needs every task it selects, so
+        vision_analyze with its default subtasks also needs labels and moderation. A
+        prompt_key needs its own name. A capability version is enough for capability.run
+        and does not grant the text task behind it. Nothing else is granted by default,
+        including later catalog additions. Parents and job aliases such as text, vision,
+        audio, tts, capability.run and content.enrich are rejected.
+    AppAccess:
+      type: object
+      additionalProperties: false
+      required: [access_id, tenant_id, name, permissions, status, created_at, updated_at, secrets]
+      properties:
+        access_id: {type: string, format: uuid}
+        tenant_id: {type: string}
+        name: {$ref: "#/components/schemas/AppAccessName"}
+        permissions: {$ref: "#/components/schemas/AppAccessPermissions"}
+        status:
+          type: string
+          enum: [active, disabled, revoked]
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        secrets:
+          type: array
+          description: Newest first
+          items:
+            type: object
+            additionalProperties: false
+            required: [secret_id, status, created_at, expires_at, last_used_at]
+            properties:
+              secret_id: {type: string, format: uuid}
+              status:
+                type: string
+                enum: [active, expired, revoked]
+              created_at: {type: string, format: date-time}
+              expires_at:
+                type: [string, "null"]
+                format: date-time
+                description: Set by a rotation
+              last_used_at:
+                type: [string, "null"]
+                format: date-time
+                description: Updated at most once a minute
     ConsoleRole:
       type: string
       enum: [viewer, operator, admin]
@@ -4348,7 +4658,7 @@ components:
         voice_profile_id:
           type: [string, "null"]
           pattern: '\S'
-          description: A stored profile selects its locale. Reference audio synthesis is unavailable.
+          description: A stored profile selects its locale. Reference audio synthesis is unavailable. Application keys receive 403, because profiles belong to the tenant.
         locale: {type: string, pattern: '\S', default: tr}
         format: {type: string, const: wav, default: wav}
 
@@ -5743,6 +6053,10 @@ components:
                 - POLICY_REVISION_CONFLICT
                 - POLICY_KEY_CONFLICT
                 - TENANT_NOT_SYNCED
+                - ACCESS_DISABLED
+                - ACCESS_NOT_FOUND
+                - ACCESS_REVOKED
+                - ROTATION_IN_PROGRESS
                 - SERVICE_NOT_ALLOWED
                 - CONTAINER_NOT_FOUND
                 - DOCKER_API_ERROR

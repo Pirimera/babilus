@@ -86,6 +86,39 @@ pub fn permitted(policy: &Value, features: &[&str]) -> bool {
         .all(|&name| flags.get(name).is_none_or(|flag| flag == true))
 }
 
+/// Parents and job type aliases. A record cannot list them, because each one spans several tasks.
+pub const GROUPS: [&str; 12] = [
+    "audio",
+    "capability.run",
+    "capability_run",
+    "content.enrich",
+    "image.generate",
+    "image_gen",
+    "text",
+    "tts",
+    "video.keyframe",
+    "vision",
+    "vision.analyze",
+    "voice.clone",
+];
+
+/// Narrow the tenant policy to one application. The caller checks `permitted` as well, so a
+/// record never opens what the tenant closed. The tenant key carries no record.
+pub fn granted(policy: &Value, features: &[&str]) -> bool {
+    let Some(access) = policy.get("_access") else {
+        return true;
+    };
+    let listed = |name: &str| {
+        access["permissions"]
+            .as_array()
+            .is_some_and(|names| names.iter().any(|item| item == name))
+    };
+    features
+        .iter()
+        .filter(|name| !GROUPS.contains(name))
+        .all(|name| listed(name))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,5 +131,23 @@ mod tests {
         assert!(permitted(&policy, &["vision", "labels"]));
         policy["features"] = json!([]);
         assert!(!permitted(&policy, &["vision"]));
+    }
+
+    #[test]
+    fn a_record_lists_every_task_it_may_use() {
+        let mut policy = json!({"tenant_id":"test","enabled":true,"features":{}});
+        assert!(granted(&policy, &["text", "text_rewrite"]));
+        policy["_access"] = json!({"permissions":["text_summarize"]});
+        assert!(granted(&policy, &["text", "text_summarize"]));
+        for features in [
+            &["text", "text_rewrite"][..],
+            &["text", "text_summarize", "seo_metadata"],
+            &["capability.publishing.proofread@0.1.0"],
+        ] {
+            assert!(!granted(&policy, features));
+        }
+        // A damaged record grants nothing.
+        policy["_access"] = Value::Null;
+        assert!(!granted(&policy, &["text_summarize"]));
     }
 }

@@ -1,5 +1,5 @@
 //! Local speech synthesis. Only verified, non-silent PCM may be returned or charged.
-use crate::{Error, Gateway, operations::provider_span, voices};
+use crate::{Error, Gateway, admission::Stores, operations::provider_span, voices};
 use axum::{
     Json, Router,
     extract::{State, rejection::JsonRejection},
@@ -183,7 +183,7 @@ async fn synthesize(
     headers: HeaderMap,
     body: Result<Json<Input>, JsonRejection>,
 ) -> Result<Response, Error> {
-    let policy = app.stores.authenticate(&headers).await?;
+    let policy = app.stores.authenticate_app(&headers).await?;
     let Json(body) = body.map_err(|_| Error::invalid())?;
     if body.text.len() > MAX_TEXT
         || body.text.trim().is_empty()
@@ -206,7 +206,10 @@ async fn synthesize(
         .await?;
     app.config.require_local_engine()?;
     let locale = match &body.voice_profile_id {
-        Some(id) => voices::speech_locale(&app, &tenant, id).await?,
+        Some(id) => {
+            Stores::tenant_only(&policy)?;
+            voices::speech_locale(&app, &tenant, id).await?
+        }
         None => body.locale,
     };
     let payload = json!({"task":"tts", "text":body.text, "locale":locale,

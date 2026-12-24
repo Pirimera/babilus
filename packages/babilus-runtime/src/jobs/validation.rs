@@ -424,6 +424,15 @@ mod tests {
             );
             let allowed = json!({"tenant_id":"test","enabled":true,"features":{}});
             assert!(babilus_core::permitted(&allowed, &features));
+            // Only capability.run may reach a record without a listed task, because
+            // its version grant is checked separately.
+            let mut record = allowed.clone();
+            record["_access"] = json!({"permissions":[]});
+            assert_eq!(
+                babilus_core::granted(&record, &features),
+                kind == "capability.run",
+                "{kind}"
+            );
             for feature in required {
                 let mut policy = allowed.clone();
                 policy["features"][feature] = json!(false);

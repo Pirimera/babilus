@@ -7,7 +7,7 @@ BEGIN
     IF to_regclass('schema_migrations') IS NULL THEN
       RAISE EXCEPTION 'Unversioned database. Run the migration command.';
     END IF;
-    IF (SELECT count(*) <> 14 OR max(version) <> 14 FROM schema_migrations) THEN
+    IF (SELECT count(*) <> 17 OR max(version) <> 17 FROM schema_migrations) THEN
       RAISE EXCEPTION 'Different schema version. Run the migration command.';
     END IF;
   END IF;
@@ -413,6 +413,56 @@ CREATE TABLE IF NOT EXISTS console_sessions (
 );
 CREATE INDEX IF NOT EXISTS console_sessions_user ON console_sessions (user_id);
 
+-- Application access inside one tenant. Records survive secret rotation and are never deleted.
+-- Existing jobs stay without a record, so no new application inherits them.
+CREATE TABLE IF NOT EXISTS app_access (
+  id          UUID PRIMARY KEY,
+  tenant_id   TEXT NOT NULL REFERENCES tenant_policies(tenant_id),
+  name        TEXT NOT NULL CHECK (name ~ '\S'),
+  permissions TEXT[] NOT NULL CHECK (cardinality(permissions) > 0),
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  disabled_at TIMESTAMPTZ,
+  revoked_at  TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS app_access_tenant ON app_access (tenant_id, created_at);
+
+-- Only the digest of a random 256-bit value arrives here.
+CREATE TABLE IF NOT EXISTS app_access_secrets (
+  id           UUID PRIMARY KEY,
+  access_id    UUID NOT NULL REFERENCES app_access(id),
+  digest       BYTEA NOT NULL UNIQUE CHECK (octet_length(digest) = 32),
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at   TIMESTAMPTZ,
+  revoked_at   TIMESTAMPTZ,
+  last_used_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS app_access_secrets_record ON app_access_secrets (access_id);
+
+-- The tenant-wide idempotency index keeps its meaning for the tenant key. Application
+-- keys use their own column, so equal keys of two applications never meet.
+ALTER TABLE jobs
+  ADD COLUMN IF NOT EXISTS access_id UUID REFERENCES app_access(id),
+  ADD COLUMN IF NOT EXISTS access_secret_id UUID REFERENCES app_access_secrets(id),
+  ADD COLUMN IF NOT EXISTS access_idempotency_key TEXT CONSTRAINT jobs_access_idempotency_check
+    CHECK (access_idempotency_key IS NULL OR (access_id IS NOT NULL AND idempotency_key IS NULL));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_access_idempotency
+  ON jobs(access_id, access_idempotency_key) WHERE access_idempotency_key IS NOT NULL;
+
+-- Shared by claims, running jobs and callback delivery. An expired secret does not stop
+-- accepted work, a revoked one does. Work without a record belongs to the tenant key.
+CREATE OR REPLACE FUNCTION app_access_allows(owner_id TEXT, record UUID, secret UUID, permission TEXT)
+RETURNS BOOLEAN LANGUAGE sql STABLE AS $$
+  SELECT record IS NULL OR EXISTS (
+    SELECT FROM app_access a
+    WHERE a.id=record AND a.tenant_id=owner_id AND a.disabled_at IS NULL AND a.revoked_at IS NULL
+      AND (permission IS NULL OR permission=ANY(a.permissions))
+      AND (secret IS NULL OR EXISTS (
+        SELECT FROM app_access_secrets s
+        WHERE s.id=secret AND s.access_id=a.id AND s.revoked_at IS NULL))
+  )
+$$;
+
 CREATE TABLE IF NOT EXISTS schema_migrations (
   version    INTEGER PRIMARY KEY CHECK (version > 0),
   filename   TEXT NOT NULL,
@@ -437,5 +487,6 @@ INSERT INTO schema_migrations (version, filename, checksum) VALUES
   (13, '013_run_outcomes.sql', '34ccf282ce176fe9bc32c2fe4c7d5924465ecf62a3ce6b37fd1bc2b72a8081b4'),
   (14, '014_retention.sql', '29a4fe0b4b18e0058fc3eb965d9b3191ebb5bcef3abe07290675a5fec36f77fc'),
   (15, '015_model_catalog.sql', '3af6f6aa376a569fb3864deaf3ecdef3f3d7874d977bb31ff5f6baa1b8de76b2'),
-  (16, '016_console_identity.sql', '62e87d8dd2468ab94a1c4cc800ec82bd95b27a04f9dcd33ed69ec2c731a6f1ac')
+  (16, '016_console_identity.sql', '62e87d8dd2468ab94a1c4cc800ec82bd95b27a04f9dcd33ed69ec2c731a6f1ac'),
+  (17, '017_applications.sql', 'f10c3c471de904e53a94e8a4b4389ba4bfb43a704962d1a4e80ce9b17104f083')
 ON CONFLICT (version) DO NOTHING;

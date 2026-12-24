@@ -15,7 +15,7 @@ pub enum Access {
 impl Access {
     pub async fn policy(self, app: &Gateway, headers: &HeaderMap) -> Result<Value, Error> {
         match self {
-            Self::Tenant => app.stores.authenticate(headers).await,
+            Self::Tenant => app.stores.authenticate_app(headers).await,
             Self::Playground => {
                 app.admin(headers)?;
                 app.stores.enforce_rate(PLAYGROUND).await?;

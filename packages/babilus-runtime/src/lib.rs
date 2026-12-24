@@ -297,7 +297,7 @@ async fn complete(
     body: Result<Json<Chat>, JsonRejection>,
 ) -> Result<Response, Error> {
     let (request, plan) = timeout(Duration::from_secs(3), async {
-        let policy = app.stores.authenticate(&headers).await?;
+        let policy = app.stores.authenticate_app(&headers).await?;
         let Json(chat) = body.map_err(|_| Error::invalid())?;
         if !chat.valid() {
             return Err(Error::invalid());

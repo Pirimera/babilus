@@ -170,6 +170,13 @@ async fn execute(app: &Gateway, job: &Claim) -> dispatch::JobResult {
     if policy["tenant_id"] != job.tenant_id {
         return Err(denied());
     }
+    if job.access_id.is_some() {
+        policy["_access"] = timeout(Duration::from_secs(5), tenants::access::for_job(app, job))
+            .await
+            .map_err(|_| unavailable())?
+            .map_err(|()| unavailable())?
+            .ok_or_else(denied)?;
+    }
     let kind = job.job_type.as_str();
     let parents = jobs::validation::parents(kind).map_err(|_| invalid())?;
     let mut payload = job.payload.clone();
@@ -189,10 +196,8 @@ async fn execute(app: &Gateway, job: &Claim) -> dispatch::JobResult {
             invalid()
         }
     })?;
-    if !babilus_core::permitted(
-        &policy,
-        &features.iter().map(String::as_str).collect::<Vec<_>>(),
-    ) {
+    let features = features.iter().map(String::as_str).collect::<Vec<_>>();
+    if !babilus_core::permitted(&policy, &features) || !babilus_core::granted(&policy, &features) {
         return Err(denied());
     }
     if kind == "capability.run" {
@@ -260,6 +265,10 @@ async fn handle(app: Gateway, id: String, limits: Limits) -> Result<(), ()> {
             result=&mut computation=>break result,
             _=sleep(interval)=>{
                 if !store::heartbeat(db,&job,limits.lease).await.map_err(|_|())?{return Ok(());}
+                // Leaving the loop drops the computation and closes its provider request.
+                if !store::access_allowed(db,&job).await.map_err(|_|())?{
+                    break Err(dispatch::Failure::rejected(Category::Authorization));
+                }
             }
         }
     };

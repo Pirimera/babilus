@@ -1,5 +1,6 @@
 //! Tenant administration. PostgreSQL owns identities, versions and usage.
 //! Redis receives a compatible cache entry only after the database commit.
+pub(crate) mod access;
 pub(crate) mod policy;
 
 use crate::{Error, Gateway, platform::audit_on};
@@ -20,6 +21,7 @@ pub fn routes() -> Router<Gateway> {
         .route("/v1/admin/tenants", get(list))
         .route("/v1/admin/tenants/{tenant_id}/policy", get(read).put(write))
         .route("/v1/admin/usage", get(usage))
+        .merge(access::routes())
 }
 
 fn unavailable() -> Error {
@@ -99,6 +101,9 @@ pub(crate) async fn require_current(app: &Gateway, policy: &Value) -> Result<(),
     let db = app.stores.pg.get().await.map_err(|_| unavailable())?;
     db.query_opt("SELECT 1 FROM tenant_policies WHERE tenant_id=$1 AND policy_version=$2 AND api_key_hash IS NOT DISTINCT FROM $3", &[&tenant,&version,&digest])
         .await.map_err(|_| unavailable())?.ok_or_else(unavailable)?;
+    if !access::unchanged(&db, policy).await? {
+        return Err(unavailable());
+    }
     Ok(())
 }
 

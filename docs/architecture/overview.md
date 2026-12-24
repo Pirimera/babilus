@@ -1,6 +1,6 @@
 # How a Babilus request runs
 
-Applications call the [HTTP API](../../contracts/openapi.yaml) with a tenant key. The Rust [gateway](../../apps/gateway/README.md) authenticates the caller and checks tenant scope. Administrators use separate credentials. Keep the operations console, administrative routes, metrics, stores and workers on trusted networks.
+Applications call the [HTTP API](../../contracts/openapi.yaml) with a tenant key or an [application key](../operations/runbook.md#application-access). The Rust [gateway](../../apps/gateway/README.md) authenticates the caller and checks tenant scope. Administrators use separate credentials. Keep the operations console, administrative routes, metrics, stores and workers on trusted networks.
 
 ## Routing
 

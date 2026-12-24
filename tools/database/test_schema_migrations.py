@@ -576,7 +576,10 @@ async def test_run_upgrade(postgres_pool: asyncpg.Pool, tmp_path: Path) -> None:
         before = await _snapshot(conn)
         await conn.execute("""
            DROP FUNCTION finish_capability, delivery_allowed, record_run_outcome,
-                         evaluation_events, purge_capability_history;
+                         evaluation_events, purge_capability_history, app_access_allows;
+           ALTER TABLE jobs DROP COLUMN access_idempotency_key,
+               DROP COLUMN access_secret_id, DROP COLUMN access_id;
+           DROP TABLE app_access_secrets, app_access;
            DROP TABLE capability_attempts, capability_runs, run_outcomes,
                       model_catalog, model_catalog_sources,
                       model_favorites, model_installs,
@@ -598,6 +601,58 @@ async def test_run_upgrade(postgres_pool: asyncpg.Pool, tmp_path: Path) -> None:
             await conn.fetchval("SELECT training_until FROM feedback WHERE id='f'")
             is None
         )
+
+
+async def test_017_keeps_old_jobs_and_writes_outside_application_records(
+    postgres_pool: asyncpg.Pool, tmp_path: Path
+) -> None:
+    # The statement releases before 017 use to accept a job.
+    accept = """
+        INSERT INTO jobs(id, tenant_id, job_type, payload_json, idempotency_key)
+        VALUES ($1, 'first', 'recognize', '{}', 'same')
+        ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL
+        DO NOTHING RETURNING id
+    """
+    record = "00000000-0000-4000-8000-000000000001"
+    async with _isolated(postgres_pool) as conn:
+        await migrate(conn, apply=True)
+        await conn.execute("""
+           DROP FUNCTION app_access_allows;
+           ALTER TABLE jobs DROP COLUMN access_idempotency_key,
+               DROP COLUMN access_secret_id, DROP COLUMN access_id;
+           DROP TABLE app_access_secrets, app_access;
+           DELETE FROM schema_migrations WHERE version=17;
+        """)
+        await _insert(conn, "first", DIGEST)
+        assert await conn.fetchval(accept, "old") == "old"
+        before = await _snapshot(conn)
+        shutil.copytree(DEPLOY_DIR / "migrations", tmp_path / "migrations")
+        with (tmp_path / "migrations/017_applications.sql").open("a") as migration:
+            migration.write("SELECT 1/0;")
+        with pytest.raises(asyncpg.DivisionByZeroError):
+            await migrate(conn, apply=True, deploy_dir=tmp_path)
+        assert await _snapshot(conn) == before
+
+        assert await migrate(conn, apply=True) == [17]
+        assert await conn.fetchval("SELECT access_id IS NULL FROM jobs WHERE id='old'")
+        assert await conn.fetchval(accept, "repeat") is None
+        await conn.execute(
+            """INSERT INTO app_access(id, tenant_id, name, permissions)
+               VALUES ($1::text::uuid, 'first', 'example', '{content_enrich}')""",
+            record,
+        )
+        # An application may use the same idempotency key without meeting the old job.
+        application = """
+            INSERT INTO jobs(id, tenant_id, job_type, payload_json, access_id,
+                             access_idempotency_key, idempotency_key)
+            VALUES ($1, 'first', 'recognize', '{}', $2::text::uuid, 'same', $3)
+        """
+        await conn.execute(application, "app", record, None)
+        with pytest.raises(asyncpg.UniqueViolationError):
+            await conn.execute(application, "again", record, None)
+        for owner, key in ((None, None), (record, "both")):
+            with pytest.raises(asyncpg.CheckViolationError):
+                await conn.execute(application, "invalid", owner, key)
 
 
 async def test_evaluation_tenant_and_retention(postgres_pool: asyncpg.Pool) -> None:
