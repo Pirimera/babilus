@@ -71,7 +71,7 @@
       "type": "object"
     },
     "result": {
-      "description": "Selects a reviewed runtime behaviour other than the default evidence draft. The terminology check needs a glossary source that no runtime provides yet.",
+      "description": "Selects a reviewed runtime behaviour other than the default evidence draft. glossary_findings adds the terminology check of the gateway to the declared model check, so a pack never lists terminology itself.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -83,7 +83,7 @@
       ],
       "properties": {
         "behavior": {
-          "const": "document_findings"
+          "enum": ["document_findings", "glossary_findings"]
         },
         "checks": {
           "type": "array",
@@ -125,6 +125,20 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 8
+        }
+      },
+      "if": {
+        "properties": {
+          "behavior": {
+            "const": "glossary_findings"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "checks": {
+            "const": ["consistency"]
+          }
         }
       }
     }

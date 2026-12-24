@@ -40,9 +40,11 @@ PATTERNS = frozenset(
         r"\S",
         "^[a-zA-Z0-9_.-]+@[1-9][0-9]*$",
         "^[a-zA-Z0-9_.-]+$",
+        "^[a-zA-Z0-9_-]+@[1-9][0-9]*/[a-zA-Z0-9_-]+$",
     }
 )
 EVIDENCE = "evidence_draft"
+GLOSSARY = "glossary_findings"
 
 
 class PackError(ValueError):
@@ -148,9 +150,9 @@ def _read(folder: Path) -> dict[str, str]:
     return files
 
 
-def _digest(capability_id: str, files: dict[str, str]) -> str:
+def _digest(home: str, files: dict[str, str]) -> str:
     # Same paths and framing as the committed B04 inventory, independent of checkout.
-    prefix = "capabilities/" + capability_id.replace(".", "/") + "/"
+    prefix = f"capabilities/{home}/"
     digest = hashlib.sha256()
     for name, text in sorted(files.items()):
         digest.update(
@@ -222,19 +224,39 @@ def _resolve(documents: dict[str, Any], name: str) -> dict[str, Any]:
     return resolved
 
 
+def _check_glossary(report: dict[str, Any], glossary: dict[str, Any] | None) -> None:
+    """Terminology comes only from the synthetic glossary that the case itself carries."""
+    reference = glossary["glossary"] if glossary else None
+    entries = {
+        f"{reference}/{entry['id']}": (entry["preferred"], entry["reason"])
+        for entry in (glossary or {}).get("entries", [])
+    }
+    if report["glossary"] != reference or any(
+        entries.get(finding["source"]) != (finding["preferred"], finding["reason"])
+        for finding in report["findings"]
+        if finding["kind"] == "terminology"
+    ):
+        raise PackError("report does not match its glossary")
+
+
 def _check_findings(
-    document: dict[str, Any], report: dict[str, Any], rules: dict[str, Any]
+    document: dict[str, Any],
+    report: dict[str, Any],
+    rules: dict[str, Any],
+    glossary: dict[str, Any] | None,
 ) -> None:
     """Python string indexes are code points, the unit used by the contract."""
     fields = [name for name in ("title", "body") if document.get(name) is not None]
-    if (
-        report["document_revision"] != document["document_revision"]
-        or sorted(report["checks"]) != sorted(rules["checks"])
-        or any(check["fields"] != fields for check in report["checks"].values())
-    ):
+    expected = {name: fields for name in rules["checks"]}
+    if rules["behavior"] == GLOSSARY:
+        expected["terminology"] = fields if glossary else []
+        _check_glossary(report, glossary)
+    if report["document_revision"] != document["document_revision"] or expected != {
+        name: check["fields"] for name, check in report["checks"].items()
+    }:
         raise PackError("report does not match its document or checks")
     for finding in report["findings"]:
-        if (
+        if finding["kind"] != "terminology" and (
             finding["kind"] not in rules["kinds"]
             or finding["action"] not in rules["actions"]
             or len(finding["spans"]) < rules["min_spans"]
@@ -254,11 +276,11 @@ def _check_examples(
     inputs = Draft202012Validator(schemas["input"])
     outputs = Draft202012Validator(schemas["output"])
 
-    def check(data: Any, expected: Any) -> None:
+    def check(data: Any, expected: Any, glossary: Any = None) -> None:
         inputs.validate(data)
         outputs.validate(expected)
         if rules:
-            _check_findings(data, expected, rules)
+            _check_findings(data, expected, rules, glossary)
             return
         refs = {s["ref"] for s in data["sources"]}
         if len(refs) != len(data["sources"]):
@@ -267,23 +289,35 @@ def _check_examples(
             if not set(item["evidence"]) <= refs:
                 raise PackError("evidence outside input sources")
 
+    cases = [strict_json(line) for line in files["eval/cases.jsonl"].splitlines()]
+    given = "input" if rules else "sources"
+    keys = {"case_id", given, "expected"}
+    if rules and rules["behavior"] == GLOSSARY:
+        keys.add("glossary")
+    if any(not isinstance(case, dict) or set(case) != keys for case in cases):
+        raise PackError("invalid evaluation case")
     check(
         strict_json(files["examples/input.json"]),
         strict_json(files["examples/output.json"]),
+        cases[0].get("glossary"),
     )
     seen = set()
-    for line in files["eval/cases.jsonl"].splitlines():
-        case = strict_json(line)
-        given = "input" if rules else "sources"
-        if not isinstance(case, dict) or set(case) != {"case_id", given, "expected"}:
-            raise PackError("invalid evaluation case")
+    for case in cases:
         key = case["case_id"]
         if not isinstance(key, str) or not key.strip() or key in seen:
             raise PackError("invalid or duplicate case ID")
         seen.add(key)
         check(
-            case["input"] if rules else {"sources": case["sources"]}, case["expected"]
+            case["input"] if rules else {"sources": case["sources"]},
+            case["expected"],
+            case.get("glossary"),
         )
+
+
+def pack_home(folder: Path, capability_id: str, version: str) -> str:
+    """The first version uses the task folder. A later one may stay next to it."""
+    home = capability_id.replace(".", "/")
+    return f"{home}-{version}" if folder.name.endswith(f"-{version}") else home
 
 
 def load_pack(folder: Path) -> EvidencePack:
@@ -305,8 +339,9 @@ def load_pack(folder: Path) -> EvidencePack:
             "\n" in spec[key] for key in ("capability_id", "version")
         ):
             raise PackError("invalid format, ID or version")
+        home = pack_home(folder, spec["capability_id"], spec["version"])
         if folder.absolute().parent.parent == ROOT / "capabilities" and (
-            spec["capability_id"] != f"{folder.parent.name}.{folder.name}"
+            home != f"{folder.parent.name}/{folder.name}"
         ):
             raise PackError("capability ID does not match repository directory")
         prompts = {locale: files[name] for locale, name in spec["locales"].items()}
@@ -323,7 +358,7 @@ def load_pack(folder: Path) -> EvidencePack:
         return EvidencePack(
             spec["capability_id"],
             spec["version"],
-            _digest(spec["capability_id"], files),
+            _digest(home, files),
             MappingProxyType(prompts),
             MappingProxyType(
                 {k: json.dumps(v, allow_nan=False) for k, v in schemas.items()}

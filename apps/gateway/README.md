@@ -52,7 +52,7 @@ bash tools/ci/check-amd64.sh
 | `BABILUS_BIND_HOST` ve `BABILUS_BIND_PORT` | Geçit varsayılan olarak `127.0.0.1:3080` kullanır. İmaj dinleyicisi konteyner ağına açılır. Ana makinedeki portu Compose sınırlar. |
 | `JOB_METRICS_HOST` ve `JOB_METRICS_PORT` | Tüketici varsayılan olarak `127.0.0.1:3081` kullanır. Konteynerde yalnız iç ağdaki sağlık, hazırlık ve yönetici ölçüm uçlarını sunar. |
 
-`babilus-gateway --check` ve `babilus-consumer --check` açılış doğrulamalarını yapıp çıkar. İş almaz, port açmaz ve veritabanına migration uygulamaz. [Derleme](../../packages/babilus-runtime/build.rs) 001–016 dosyalarının adlarını ve SHA-256 özetlerini ikiliye ekler. Sürüm, ad veya özet farkı açılışı durdurur.
+`babilus-gateway --check` ve `babilus-consumer --check` açılış doğrulamalarını yapıp çıkar. İş almaz, port açmaz ve veritabanına migration uygulamaz. [Derleme](../../packages/babilus-runtime/build.rs) 001–019 dosyalarının adlarını ve SHA-256 özetlerini ikiliye ekler. Sürüm, ad veya özet farkı açılışı durdurur.
 
 `babilus-gateway console-setup KULLANICI` konsol için 24 saat geçerli, tek kullanımlık bir kurulum anahtarı yazdırır. Yeni kullanıcı yönetici olur. Var olan kullanıcının rolü korunur, parolası ve TOTP sırrı sıfırlanır.
 

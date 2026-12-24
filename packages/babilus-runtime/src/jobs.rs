@@ -1,10 +1,11 @@
 //! Durable admission, polling, cancellation and operator retries.
-//! Job ownership is always checked in Postgres, never in the Redis index.
+//! Job ownership is always checked in Postgres, never in the Redis index. An application
+//! sees its own jobs. The tenant key sees jobs submitted without an application record.
 mod admission;
 mod retry;
 pub(crate) mod validation;
 
-use crate::{Error, Gateway, platform};
+use crate::{Error, Gateway, platform, tenants::access};
 use axum::{
     Json, Router,
     extract::{
@@ -95,7 +96,7 @@ async fn list(
     headers: HeaderMap,
     query: Result<Query<Filters>, QueryRejection>,
 ) -> Result<Json<Value>, Error> {
-    let policy = app.stores.authenticate(&headers).await?;
+    let policy = app.stores.authenticate_app(&headers).await?;
     let Query(q) = query.map_err(|_| Error::invalid())?;
     let limit = q.limit.unwrap_or(50);
     if !(1..=100).contains(&limit)
@@ -113,8 +114,9 @@ async fn list(
     let rows = db
         .query(
             "SELECT id,tenant_id,job_type,status,result_json,error_message FROM jobs
-         WHERE tenant_id=$1 AND ($2::text IS NULL OR status=$2) ORDER BY created_at DESC LIMIT $3",
-            &[&q.tenant_id, &q.status, &limit],
+         WHERE tenant_id=$1 AND ($2::text IS NULL OR status=$2)
+           AND access_id IS NOT DISTINCT FROM $4::text::uuid ORDER BY created_at DESC LIMIT $3",
+            &[&q.tenant_id, &q.status, &limit, &access::id(&policy)],
         )
         .await
         .map_err(|_| backend())?;
@@ -123,12 +125,11 @@ async fn list(
     ))
 }
 
-async fn tenant(app: &Gateway, headers: &HeaderMap) -> Result<String, Error> {
-    let policy = app.stores.authenticate(headers).await?;
-    policy["tenant_id"]
-        .as_str()
-        .map(str::to_owned)
-        .ok_or_else(Error::auth)
+/// The tenant and the application record of the caller.
+async fn owner(app: &Gateway, headers: &HeaderMap) -> Result<(String, Option<String>), Error> {
+    let policy = app.stores.authenticate_app(headers).await?;
+    let tenant = policy["tenant_id"].as_str().ok_or_else(Error::auth)?;
+    Ok((tenant.to_owned(), access::id(&policy).map(str::to_owned)))
 }
 
 async fn one(
@@ -136,10 +137,17 @@ async fn one(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, Error> {
-    let owner = tenant(&app, &headers).await?;
+    let (tenant, access) = owner(&app, &headers).await?;
     let db = app.stores.pg.get().await.map_err(|_| backend())?;
-    let row=db.query_opt("SELECT id,tenant_id,job_type,status,result_json,error_message FROM jobs WHERE id=$1 AND tenant_id=$2",&[&id,&owner])
-        .await.map_err(|_|backend())?.ok_or_else(missing)?;
+    let row = db
+        .query_opt(
+            "SELECT id,tenant_id,job_type,status,result_json,error_message FROM jobs
+        WHERE id=$1 AND tenant_id=$2 AND access_id IS NOT DISTINCT FROM $3::text::uuid",
+            &[&id, &tenant, &access],
+        )
+        .await
+        .map_err(|_| backend())?
+        .ok_or_else(missing)?;
     Ok(Json(view(&row)))
 }
 
@@ -202,8 +210,22 @@ async fn ensure(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, Error> {
-    let owner = tenant(&app, &headers).await?;
-    let (status, enqueued) = publish(&app, &id, &owner).await?;
+    let (tenant, access) = owner(&app, &headers).await?;
+    // Ownership never changes, so publish does not have to check it again.
+    app.stores
+        .pg
+        .get()
+        .await
+        .map_err(|_| backend())?
+        .query_opt(
+            "SELECT 1 FROM jobs WHERE id=$1 AND tenant_id=$2
+             AND access_id IS NOT DISTINCT FROM $3::text::uuid",
+            &[&id, &tenant, &access],
+        )
+        .await
+        .map_err(|_| backend())?
+        .ok_or_else(missing)?;
+    let (status, enqueued) = publish(&app, &id, &tenant).await?;
     Ok(Json(
         json!({"job_id":id,"status":status,"enqueued":enqueued}),
     ))
@@ -214,13 +236,14 @@ async fn cancel(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<StatusCode, Error> {
-    let owner = tenant(&app, &headers).await?;
+    let (owner, access) = owner(&app, &headers).await?;
     let mut db = app.stores.pg.get().await.map_err(|_| backend())?;
     let tx = db.transaction().await.map_err(|_| backend())?;
     let row = tx
         .query_opt(
-            "SELECT status,priority FROM jobs WHERE id=$1 AND tenant_id=$2 FOR UPDATE",
-            &[&id, &owner],
+            "SELECT status,priority FROM jobs WHERE id=$1 AND tenant_id=$2
+             AND access_id IS NOT DISTINCT FROM $3::text::uuid FOR UPDATE",
+            &[&id, &owner, &access],
         )
         .await
         .map_err(|_| backend())?

@@ -1,0 +1,10 @@
+{
+  "id": "publishing.proofread.tr",
+  "version": "1.0.0",
+  "title": "Turkish news texts, 30 short and 22 long",
+  "capability_id": "publishing.proofread",
+  "locale": "tr",
+  "synthetic": true,
+  "inputs_sha256": "084c0fae42a0a1529705e14af86fca41ede5a82d05c7ee039e25fb4690e0e12f",
+  "expected_sha256": "0ad201b2b1c626ccdfbd2a61b483748be58332e1b4063a8554d0abe4888d6eff"
+}

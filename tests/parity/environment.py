@@ -77,7 +77,7 @@ async def seed(directory, keys, schema, timeout_ms):
     try:
         if directory.name == "upgraded":
             await db.execute((ROOT / "tests/fixtures/schema_010.sql").read_text())
-            assert await migrate(db, apply=True) == [11, 12, 13, 14, 15, 16]
+            assert await migrate(db, apply=True) == [11, 12, 13, 14, 15, 16, 17, 18, 19]
         else:
             await db.execute(schema)
         assert await migrate(db) == []

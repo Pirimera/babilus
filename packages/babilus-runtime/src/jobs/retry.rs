@@ -64,7 +64,11 @@ pub(super) async fn requeue(
             reuse(&tx, &app.job_keys, &ctx).await?;
         }
     }
+    // This request is the review of a job held by a revoked secret. The record itself must
+    // still allow the job when it is claimed.
     let row=tx.query_one("UPDATE jobs SET status='queued',queued_at=now(),error_message=NULL,
+        access_secret_id=CASE WHEN EXISTS(SELECT FROM app_access_secrets s
+            WHERE s.id=jobs.access_secret_id AND s.revoked_at IS NOT NULL) THEN NULL ELSE access_secret_id END,
         run_id=gen_random_uuid(),retry_cloud_tokens=0,result_json=NULL,started_at=NULL,completed_at=NULL,
         lease_id=NULL,lease_expires_at=NULL,attempts=0 WHERE id=$1 AND status='failed'
         RETURNING id,tenant_id,job_type,status,result_json,error_message",&[&id]).await.map_err(|_|backend())?;

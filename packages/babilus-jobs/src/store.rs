@@ -40,6 +40,10 @@ pub struct Claim {
     pub priority: String,
     pub admission_seq: i64,
     pub queue_wait_ms: Option<f64>,
+    /// The application record that owns the job and the secret that submitted it.
+    /// Both are absent for the tenant key.
+    pub access_id: Option<String>,
+    pub access_secret_id: Option<String>,
 }
 
 pub struct Outcome {
@@ -89,6 +93,7 @@ where
             attempts=attempts+1
          WHERE id=$1 AND status='queued'
          RETURNING id,lease_id::text,run_id::text,callback_url,tenant_id,job_type,payload_json,attempts,priority,admission_seq,
+            access_id::text,access_secret_id::text,
             CASE WHEN isfinite(queued_at) AND queued_at<=started_at
               THEN (EXTRACT(EPOCH FROM (started_at-queued_at))*1000)::float8
             END AS queue_wait_ms",
@@ -106,6 +111,8 @@ where
         priority: row.try_get("priority")?,
         admission_seq: row.try_get("admission_seq")?,
         queue_wait_ms: row.try_get("queue_wait_ms")?,
+        access_id: row.try_get("access_id")?,
+        access_secret_id: row.try_get("access_secret_id")?,
     };
     tx.commit().await?;
     Ok(Some(claim))
@@ -155,6 +162,22 @@ pub async fn heartbeat(db: &Pool, job: &Claim, lease_seconds: i32) -> Result<boo
     .await
 }
 
+/// False once the owning record is disabled or revoked, or its submitting secret is revoked.
+pub async fn access_allowed(db: &Pool, job: &Claim) -> Result<bool, StoreError> {
+    if job.access_id.is_none() {
+        return Ok(true);
+    }
+    Ok(db
+        .get()
+        .await?
+        .query_one(
+            "SELECT app_access_allows($1,$2::text::uuid,$3::text::uuid,NULL)",
+            &[&job.tenant_id, &job.access_id, &job.access_secret_id],
+        )
+        .await?
+        .try_get(0)?)
+}
+
 pub async fn retry(db: &Pool, job: &Claim, cloud_tokens: i64) -> Result<bool, StoreError> {
     if cloud_tokens < 0 {
         return Err(StoreError);
@@ -176,7 +199,7 @@ pub async fn retry(db: &Pool, job: &Claim, cloud_tokens: i64) -> Result<bool, St
 // envelope. No caller-supplied ownership, routing or signing data is trusted.
 const RETURNING: &str = "
     RETURNING j.id,j.tenant_id,j.run_id::text,j.job_type,j.status,j.error_message,
-              j.idempotency_key,j.retry_cloud_tokens,j.result_json,
+              COALESCE(j.idempotency_key,j.access_idempotency_key) AS idempotency_key,j.retry_cloud_tokens,j.result_json,
               j.payload_json->'processing' AS processing,
               coalesce(j.callback_url,'')<>'' AS has_callback";
 

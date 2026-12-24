@@ -1,9 +1,12 @@
 //! Tenant-scoped local capabilities. Pinned packs select a reviewed behaviour as data.
 mod evaluate;
+mod evaluations;
 
 use crate::{
     Error, Gateway,
-    findings::{self, Document, Rules},
+    findings::{self, Document, Rules, Terminology},
+    glossary,
+    playground::PLAYGROUND,
     require_tenant_match,
 };
 use axum::{
@@ -19,6 +22,8 @@ use std::{
     sync::LazyLock,
 };
 use uuid::Uuid;
+
+pub(crate) use evaluations::schedule;
 
 static DETAIL: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(include_str!(
@@ -47,6 +52,8 @@ static SUMMARY_DETAIL: LazyLock<Value> = LazyLock::new(|| {
 enum Behavior {
     EvidenceDraft,
     DocumentFindings(Rules),
+    /// The rules bind the model. Terminology is added by the glossary check.
+    GlossaryFindings(Rules),
 }
 
 struct Pack {
@@ -94,6 +101,8 @@ impl Registry {
                 .is_some_and(|active| active != version)
         {
             "VERSION_INACTIVE"
+        } else if !babilus_core::granted(policy, &[task]) {
+            "GRANT_REQUIRED"
         } else {
             "ALLOWED"
         };
@@ -125,6 +134,13 @@ impl Pack {
         })
     }
 
+    /// Names the exact prompt, rules and schemas in a stored report.
+    fn digest(&self) -> String {
+        let mut canonical = String::new();
+        babilus_core::compact(&self.data, &mut canonical);
+        hex(canonical.as_bytes())
+    }
+
     fn detail(&self) -> &Value {
         &self.data["detail"]
     }
@@ -133,7 +149,10 @@ impl Pack {
         matches!(
             (&self.behavior, input),
             (Behavior::EvidenceDraft, Input::Empty {})
-                | (Behavior::DocumentFindings(_), Input::Document(_))
+                | (
+                    Behavior::DocumentFindings(_) | Behavior::GlossaryFindings(_),
+                    Input::Document(_)
+                )
         )
     }
 
@@ -143,7 +162,9 @@ impl Pack {
             Behavior::EvidenceDraft => {
                 babilus_core::compact(&self.detail()["output_schema"], &mut text)
             }
-            Behavior::DocumentFindings(rules) => text.push_str(&findings::instruction(rules)),
+            Behavior::DocumentFindings(rules) | Behavior::GlossaryFindings(rules) => {
+                text.push_str(&findings::instruction(rules))
+            }
         }
         Some(text)
     }
@@ -152,7 +173,9 @@ impl Pack {
     fn reply_schema(&self) -> Option<Value> {
         match &self.behavior {
             Behavior::EvidenceDraft => None,
-            Behavior::DocumentFindings(rules) => Some(findings::reply_schema(rules)),
+            Behavior::DocumentFindings(rules) | Behavior::GlossaryFindings(rules) => {
+                Some(findings::reply_schema(rules))
+            }
         }
     }
 
@@ -162,9 +185,10 @@ impl Pack {
                 let refs: Vec<_> = request.references();
                 evidence_output(raw, &refs.iter().map(String::as_str).collect::<Vec<_>>())
             }
-            (Behavior::DocumentFindings(rules), Input::Document(document)) => {
-                findings::report(raw, document, rules)
-            }
+            (
+                Behavior::DocumentFindings(rules) | Behavior::GlossaryFindings(rules),
+                Input::Document(document),
+            ) => findings::report(raw, document, rules),
             _ => None,
         }
     }
@@ -176,8 +200,10 @@ impl Pack {
                 Some("review_required") => "REVIEW_REQUIRED",
                 _ => "INSUFFICIENT_EVIDENCE",
             },
-            Behavior::DocumentFindings(_) => {
-                if output["findings"].as_array().is_some_and(Vec::is_empty) {
+            Behavior::DocumentFindings(_) | Behavior::GlossaryFindings(_) => {
+                if output["status"] == "partial" {
+                    "PARTIAL_RESULT"
+                } else if output["findings"].as_array().is_some_and(Vec::is_empty) {
                     "NO_FINDINGS"
                 } else {
                     "FINDINGS_REPORTED"
@@ -207,6 +233,7 @@ pub fn routes() -> Router<Gateway> {
         )
         .route("/v1/capabilities/{capability_id}/run", post(run))
         .merge(evaluate::routes())
+        .merge(evaluations::routes())
 }
 
 #[derive(Deserialize, Serialize)]
@@ -298,14 +325,19 @@ impl Run {
 type Params = Query<Vec<(String, String)>>;
 
 async fn tenant(app: &Gateway, headers: &HeaderMap, query: Params) -> Result<Value, Error> {
-    let policy = app.stores.authenticate(headers).await?;
+    let policy = app.stores.authenticate_app(headers).await?;
+    check_query(&policy, query)?;
+    Ok(policy)
+}
+
+fn check_query(policy: &Value, query: Params) -> Result<(), Error> {
     for (key, value) in query.0 {
         if key != "tenant_id" {
             return Err(Error::invalid());
         }
-        require_tenant_match(&policy, &value)?;
+        require_tenant_match(policy, &value)?;
     }
-    Ok(policy)
+    Ok(())
 }
 
 pub(crate) struct Decision {
@@ -496,8 +528,14 @@ async fn run(
             Err(e) if e.status.is_client_error() => ("rejected", e.code),
             Err(e) => ("failed", e.code),
         };
+        let mut references = request.references();
+        if let Ok((output, ..)) = &result
+            && let Some(glossary) = output["glossary"].as_str()
+        {
+            references.push(glossary.to_owned());
+        }
         let doc = json!({"key":key,"revision":policy["_revision"],"locale":request.locale,
-            "refs":request.references(),
+            "refs":references,
             "state":state,"code":code,"elapsed_ms":started.elapsed().as_millis(),"attempts":trace.attempts});
         match app.stores.pg.get().await {
             Ok(db) => db
@@ -553,6 +591,38 @@ fn envelope(
 
 type Answer = (Value, &'static str, Option<crate::text::CacheWrite>);
 
+/// How a caller uses sources outside the request.
+struct Scope<'a> {
+    /// A job keeps the glossary version it was accepted with.
+    job: Option<&'a str>,
+    /// Another attempt follows a failed one, so a partial report would be too early.
+    retry: bool,
+}
+
+/// Bind an accepted job to the active glossary, in the transaction that stores the job.
+pub(crate) async fn pin(
+    tx: &deadpool_postgres::Transaction<'_>,
+    tenant: &str,
+    job: &str,
+    payload: &Value,
+) -> Result<(), Error> {
+    let run = &payload["options"]["run"];
+    let key = format!(
+        "capability.{}@{}",
+        payload["options"]["capability_id"]
+            .as_str()
+            .unwrap_or_default(),
+        run["version"].as_str().unwrap_or_default()
+    );
+    if let Some(pack) = PACKS.0.get(&key)
+        && matches!(pack.behavior, Behavior::GlossaryFindings(_))
+    {
+        let language = run["input"]["language"].as_str().unwrap_or_default();
+        glossary::pin(tx, tenant, job, language).await?;
+    }
+    Ok(())
+}
+
 async fn execute(
     app: &Gateway,
     policy: &Value,
@@ -575,8 +645,12 @@ async fn execute(
     }
     // Entitlements were checked above. Keep the shared maintenance and quota checks.
     let owner = app.stores.guard(policy, None, &[]).await?;
+    let scope = Scope {
+        job: None,
+        retry: false,
+    };
     let (output, code, cache) =
-        answer(app, policy, &owner, &key, request, &decision, trace).await?;
+        answer(app, policy, &owner, &key, request, &decision, scope, trace).await?;
     Ok((output, code, cache, decision))
 }
 
@@ -593,6 +667,7 @@ fn accepts(key: &str, request: &Run) -> bool {
 
 /// Shared by the synchronous route and the job consumer. The caller has already
 /// checked the grant and the input, and it owns quota and usage records.
+#[allow(clippy::too_many_arguments)]
 async fn answer(
     app: &Gateway,
     policy: &Value,
@@ -600,6 +675,7 @@ async fn answer(
     key: &str,
     request: &Run,
     decision: &Decision,
+    source: Scope<'_>,
     trace: &mut crate::text::RunTrace,
 ) -> Result<Answer, Error> {
     if let Input::Quote { quote } = &request.input {
@@ -637,6 +713,17 @@ async fn answer(
         return Ok((output, code, cache));
     }
     let pack = PACKS.0.get(key).ok_or_else(Error::backend)?;
+    let terminology = match (&pack.behavior, &request.input) {
+        (Behavior::GlossaryFindings(_), Input::Document(document)) => {
+            let db = app.stores.pg.get().await.map_err(|_| Error::backend())?;
+            let glossary = match source.job {
+                Some(job) => glossary::pinned(&db, owner, job, document.language()).await?,
+                None => glossary::active(&db, owner, document.language()).await?,
+            };
+            Some((document, Terminology::new(document, glossary.as_ref())))
+        }
+        _ => None,
+    };
     let scope = crate::text::LocalCapability {
         task: "text_generate",
         instruction: &pack
@@ -649,7 +736,7 @@ async fn answer(
         detail: &pack.data,
         data_class: decision.data_class,
     };
-    let (output, cache) = crate::text::run_capability(
+    let result = crate::text::run_capability(
         app,
         policy,
         owner,
@@ -658,7 +745,34 @@ async fn answer(
         scope,
         trace,
     )
-    .await?;
+    .await;
+    let (output, cache) = match terminology {
+        None => result?,
+        Some((document, check)) => match result {
+            Ok((report, cache)) => (check.report(document, Ok(report)), cache),
+            Err(error) => {
+                let invalid = error.code == "SCHEMA_VALIDATION_FAILED";
+                let failed = error.code == "INFERENCE_FAILED" && !source.retry;
+                // An evaluation of one model reports the failure itself.
+                if !(invalid || failed) || owner == PLAYGROUND {
+                    return Err(error);
+                }
+                // A failed call skips the check that follows a successful one.
+                crate::tenants::require_current(app, policy).await?;
+                let status = if invalid {
+                    "invalid_reply"
+                } else if trace.timeout {
+                    if let Some(last) = trace.attempts.last_mut() {
+                        last["status"] = json!("timeout");
+                    }
+                    "timeout"
+                } else {
+                    "failed"
+                };
+                (check.report(document, Err(status)), None)
+            }
+        },
+    };
     let code = pack.code(&output);
     Ok((output, code, cache))
 }
@@ -738,7 +852,9 @@ impl Job {
         self,
         app: &Gateway,
         policy: &Value,
+        job_id: &str,
         run_id: &str,
+        last: bool,
     ) -> Result<(Value, Option<crate::text::CacheWrite>), Error> {
         let owner = policy["tenant_id"].as_str().ok_or_else(Error::backend)?;
         let mut trace = crate::text::RunTrace::default();
@@ -749,6 +865,10 @@ impl Job {
             &self.key,
             &self.request,
             &self.decision,
+            Scope {
+                job: Some(job_id),
+                retry: !last,
+            },
             &mut trace,
         )
         .await?;
@@ -780,7 +900,9 @@ async fn outcome(
     Path(run): Path<String>,
     body: Result<Json<Outcome>, JsonRejection>,
 ) -> Result<Json<Value>, Error> {
-    let policy = tenant(&app, &headers, query).await?;
+    // Synchronous run records do not name an application, so only the tenant key decides here.
+    let policy = app.stores.authenticate(&headers).await?;
+    check_query(&policy, query)?;
     let Json(body) = body.map_err(|_| Error::invalid())?;
     let parse = |id: &str| {
         Uuid::parse_str(id)
@@ -823,12 +945,14 @@ async fn outcome(
     let missing = || Error::new(StatusCode::NOT_FOUND, "RUN_NOT_FOUND", "Run not found");
     let db = app.stores.pg.get().await.map_err(|_| unavailable())?;
     // record_run_outcome attributes every queued run to evidence.quote. Refuse the
-    // others instead of storing a decision under the wrong capability.
+    // others instead of storing a decision under the wrong capability. Application jobs
+    // stay hidden from the tenant key here as well.
     let other = db
         .query_opt(
             "SELECT 1 FROM jobs WHERE tenant_id=$1 AND run_id=$2::text::uuid
                AND job_type='capability.run'
-               AND payload_json#>>'{options,capability_id}'<>'evidence.quote'",
+               AND (access_id IS NOT NULL
+                    OR payload_json#>>'{options,capability_id}'<>'evidence.quote')",
             &[&policy["tenant_id"].as_str(), &run],
         )
         .await

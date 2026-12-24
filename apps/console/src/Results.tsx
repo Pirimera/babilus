@@ -1,8 +1,8 @@
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@publikit/ui";
 import { Check, X } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
-import type { Field, Finding, Text } from "./api";
+import type { Field, Finding, Terms, Text } from "./api";
 import { FormError } from "./auth-form";
 import { compare, segments, type Letter } from "./findings";
 
@@ -10,22 +10,22 @@ export type Outcome = { model: string } & (
   | { state: "waiting" | "running" }
   | { state: "refused"; message: string }
   | { state: "failed"; code?: string; message: string }
-  | { state: "done"; version: string; findings: Finding[]; duration_ms: number }
+  | { state: "done"; version: string; findings: Finding[]; terms?: Terms; duration_ms: number }
 );
 
 export type Run = { id: number; text: Text; version: string; outcomes: Outcome[] };
 
-type Verdict = "correct" | "false";
+export type Verdict = "correct" | "false";
 type Marks = Record<string, Verdict | undefined>;
 
-const LETTERS: Letter[] = ["A", "B"];
+export const LETTERS: Letter[] = ["A", "B"];
 /** A and B differ by letter and line style as well, never by colour alone. */
 const LINE: Record<Letter, string> = {
   A: "decoration-solid bg-primary/15",
   B: "decoration-dotted bg-warning/25",
 };
 const NOT_MEASURED = "Not measured";
-const seconds = (ms: number) => `${(ms / 1000).toLocaleString("en", { maximumFractionDigits: 1 })} s`;
+export const seconds = (ms: number) => `${(ms / 1000).toLocaleString("en", { maximumFractionDigits: 1 })} s`;
 
 export function Results({ run }: { run: Run }) {
   const [marks, setMarks] = useState<Marks>({});
@@ -202,6 +202,7 @@ function Answer({
               <Marked name="Title" field="title" text={text.title} letter={letter} findings={outcome.findings} />
             )}
             <Marked name="Body" field="body" text={text.body} letter={letter} findings={outcome.findings} />
+            {outcome.terms && <p className="text-sm">{checked(outcome.terms)}</p>}
             {outcome.findings.length === 0 ? (
               <p>No findings. This does not prove that the text is free of errors.</p>
             ) : (
@@ -219,7 +220,13 @@ function Answer({
   );
 }
 
-function Marked({
+function checked({ glossary, status }: Terms) {
+  if (status === "not_configured") return "Terms were not checked, because no glossary is active for Evaluate.";
+  const name = `Terms were checked with glossary ${glossary}.`;
+  return status === "complete" ? name : `${name} The list is incomplete, because the text has too many of them.`;
+}
+
+export function Marked({
   name,
   field,
   text,
@@ -262,15 +269,20 @@ function Marked({
 
 const words = (value: string) => value.replaceAll("_", " ");
 
-function Item({
+export function Item({
   id,
   finding,
   verdict,
+  disabled,
+  children,
   onMark,
 }: {
   id: string;
   finding: Finding;
   verdict?: Verdict;
+  disabled?: boolean;
+  /** Notes on this finding, shown above the marks. */
+  children?: ReactNode;
   onMark: (id: string, verdict: Verdict) => void;
 }) {
   const choices = [
@@ -285,6 +297,7 @@ function Item({
         </Badge>
         <span className="text-sm">
           {words(finding.kind)}, {finding.severity}
+          {finding.source && `, ${finding.source}`}
         </span>
       </div>
       <p lang="tr" className="wrap-anywhere text-sm font-medium">
@@ -298,6 +311,10 @@ function Item({
           Suggested: <span lang="tr">{finding.replacement || "remove this text"}</span>
         </p>
       )}
+      {finding.review_reason && (
+        <p className="text-sm">No suggestion, an editor has to decide: {words(finding.review_reason)}.</p>
+      )}
+      {children}
       <div role="group" aria-label={`Mark finding ${id}`} className="flex flex-wrap gap-2">
         {choices.map(([value, label, Icon]) => (
           <Button
@@ -305,6 +322,7 @@ function Item({
             size="sm"
             variant={verdict === value ? "default" : "outline"}
             aria-pressed={verdict === value}
+            disabled={disabled}
             onClick={() => onMark(id, value)}
           >
             <Icon aria-hidden /> {label}

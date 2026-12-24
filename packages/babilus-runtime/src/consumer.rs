@@ -166,7 +166,7 @@ fn record_failure(
     );
 }
 
-async fn execute(app: &Gateway, job: &Claim) -> dispatch::JobResult {
+async fn execute(app: &Gateway, job: &Claim, last: bool) -> dispatch::JobResult {
     let unavailable = || dispatch::Failure::retry("Provider unavailable", Category::Admission);
     let denied = || dispatch::Failure::rejected(Category::Authorization);
     let invalid = || dispatch::Failure::rejected(Category::Input);
@@ -181,6 +181,13 @@ async fn execute(app: &Gateway, job: &Claim) -> dispatch::JobResult {
     policy["_revision"] = Value::from(revision);
     if policy["tenant_id"] != job.tenant_id {
         return Err(denied());
+    }
+    if job.access_id.is_some() {
+        policy["_access"] = timeout(Duration::from_secs(5), tenants::access::for_job(app, job))
+            .await
+            .map_err(|_| unavailable())?
+            .map_err(|()| unavailable())?
+            .ok_or_else(denied)?;
     }
     let kind = job.job_type.as_str();
     let parents = jobs::validation::parents(kind).map_err(|_| invalid())?;
@@ -201,10 +208,8 @@ async fn execute(app: &Gateway, job: &Claim) -> dispatch::JobResult {
             invalid()
         }
     })?;
-    if !babilus_core::permitted(
-        &policy,
-        &features.iter().map(String::as_str).collect::<Vec<_>>(),
-    ) {
+    let features = features.iter().map(String::as_str).collect::<Vec<_>>();
+    if !babilus_core::permitted(&policy, &features) || !babilus_core::granted(&policy, &features) {
         return Err(denied());
     }
     if kind == "capability.run" {
@@ -225,13 +230,15 @@ async fn execute(app: &Gateway, job: &Claim) -> dispatch::JobResult {
         })?;
         // An unusable reply is final. Repeating it would spend a second inference.
         return run
-            .run(app, &policy, &job.run_id)
+            .run(app, &policy, &job.id, &job.run_id, last)
             .await
             .map_err(|e| match e.code {
                 "SCHEMA_VALIDATION_FAILED" => {
                     dispatch::Failure::permanent(e.code, Category::Schema)
                 }
-                "TASK_UNAVAILABLE" => dispatch::Failure::permanent(e.code, Category::Admission),
+                "TASK_UNAVAILABLE" | "GLOSSARY_REQUIRED" => {
+                    dispatch::Failure::permanent(e.code, Category::Admission)
+                }
                 "INFERENCE_FAILED" => dispatch::Failure::retry(e.code, Category::Model),
                 _ => unavailable(),
             });
@@ -264,7 +271,7 @@ async fn handle(app: Gateway, id: String, limits: Limits) -> Result<(), ()> {
     }
     // Each provider stage enforces its own deadline. A composite job can have
     // several sequential stages, all protected by the same renewable lease.
-    let computation = execute(&app, &job);
+    let computation = execute(&app, &job, job.attempts >= limits.attempts);
     tokio::pin!(computation);
     let interval = Duration::from_secs_f64((f64::from(limits.lease) / 3.0).clamp(0.1, 30.0));
     let result = loop {
@@ -272,6 +279,10 @@ async fn handle(app: Gateway, id: String, limits: Limits) -> Result<(), ()> {
             result=&mut computation=>break result,
             _=sleep(interval)=>{
                 if !store::heartbeat(db,&job,limits.lease).await.map_err(|_|())?{return Ok(());}
+                // Leaving the loop drops the computation and closes its provider request.
+                if !store::access_allowed(db,&job).await.map_err(|_|())?{
+                    break Err(dispatch::Failure::rejected(Category::Authorization));
+                }
             }
         }
     };

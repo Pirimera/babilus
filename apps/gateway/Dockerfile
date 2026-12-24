@@ -5,6 +5,7 @@ COPY contracts/openapi.yaml /src/contracts/openapi.yaml
 COPY contracts/schemas/evidence-quote.v1.json /src/contracts/schemas/
 COPY contracts/schemas/text-summarize.v1.json /src/contracts/schemas/
 COPY contracts/schemas/runtime-packs.v1.json /src/contracts/schemas/
+COPY contracts/evaluation-sets/ /src/contracts/evaluation-sets/
 COPY database/migrations/*.sql /src/database/migrations/
 COPY Cargo.toml Cargo.lock ./
 COPY packages/babilus-core/ packages/babilus-core/

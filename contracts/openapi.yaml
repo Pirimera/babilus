@@ -15,7 +15,15 @@ info:
     - **Async:** jobs API — Redis priority queue, worker pipeline, callback to consumer URL
     - **Streaming:** chat completions returns `text/event-stream` when `stream=true`
 
-    Auth: Bearer tenant API key. Admin routes use platform admin key.
+    Auth: Bearer tenant API key or application key. Admin routes use platform admin key.
+
+    An application key belongs to one access record of a tenant. The record lists the
+    tasks and capability versions the application may use. It only narrows the tenant
+    policy, so a feature the tenant disabled stays forbidden. Jobs submitted with an
+    application key are visible to that record alone, through any of its valid secrets.
+    The tenant key sees the jobs submitted without a record. Usage and limits are shared
+    by the whole tenant. Voice profiles, training feedback and run outcomes accept the
+    tenant key only and answer 403 FEATURE_DISABLED for an application key.
 
     The optional console listener serves /v1/console and accepts a signed-in
     session on /v1/admin. x-required-role is the smallest role for a session:
@@ -295,6 +303,14 @@ paths:
         an empty findings list means that the listed checks completed. A timeout or
         provider failure returns 502. The result never contains a rewritten document.
 
+        publishing.proofread 0.2.0 adds a terminology check with the active glossary of the
+        workspace. The gateway matches the terms itself and never sends the glossary to a
+        model. output.glossary names the version and checks lists what finished. If the
+        workspace requires a glossary and none is active for the language, the run stops
+        with GLOSSARY_REQUIRED before any model call. If the model fails or its reply is
+        unusable, a 200 with status partial and code PARTIAL_RESULT carries the finished
+        terminology check. Never show such a report as a document without findings.
+
         Discovery lists the versions this gateway can run and their modes.
 
         Each success including a cache hit or insufficient_evidence is a new run and counts as
@@ -344,6 +360,7 @@ paths:
                   error: {code: TENANT_MISMATCH, message: tenant_id does not match the authenticated tenant}
         "404":
           $ref: "#/components/responses/CapabilityNotFound"
+        "409": {$ref: "#/components/responses/GlossaryRequired"}
         "422":
           description: Invalid request, including duplicate references, wrong input or source count.
           content:
@@ -798,6 +815,9 @@ paths:
         INFERENCE_FAILED after bounded retries of a timeout or provider failure, or
         SCHEMA_VALIDATION_FAILED without a retry. A failed job has no capability
         result, so it cannot be read as an empty findings list.
+        publishing.proofread 0.2.0 keeps the glossary version that is active when the job
+        is accepted. If the model still fails on the last attempt, the job completes with
+        a partial report instead.
       operationId: submitJob
       security:
         - bearerAuth: []
@@ -935,9 +955,11 @@ paths:
           $ref: "#/components/responses/InferenceForbidden"
         "409":
           description: >-
-            IDEMPOTENCY_CONFLICT. The tenant already used this key for a different
+            IDEMPOTENCY_CONFLICT. The caller already used this key for a different
             request, callback URL or signing key, or the original request cannot be
             verified. The existing job and its callback settings remain unchanged.
+            GLOSSARY_REQUIRED for a capability.run that needs the active glossary of the
+            workspace when there is none. No job was stored.
           content:
             application/json:
               schema:
@@ -1342,6 +1364,362 @@ paths:
           $ref: "#/components/responses/InvalidRequest"
         "503":
           $ref: "#/components/responses/PolicyUnavailable"
+
+  /v1/admin/tenants/{tenant_id}/access:
+    get:
+      tags: [admin]
+      operationId: listAppAccess
+      summary: List application access records
+      description: Never returns a secret or its digest.
+      x-required-role: admin
+      security:
+        - adminAuth: []
+        - consoleSession: []
+      parameters:
+        - $ref: "#/components/parameters/TenantIdPath"
+      responses:
+        "200":
+          description: Records in creation order, including revoked ones
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [access]
+                properties:
+                  access:
+                    type: array
+                    items: {$ref: "#/components/schemas/AppAccess"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/ConsoleForbidden"}
+        "404": {$ref: "#/components/responses/AppAccessTenantNotFound"}
+        "503": {$ref: "#/components/responses/PolicyUnavailable"}
+    post:
+      tags: [admin]
+      operationId: createAppAccess
+      summary: Create an application access record and its first secret
+      description: |
+        Existing jobs stay with their owner. A new record never inherits the jobs of
+        another record, even under the same name.
+      x-required-role: admin
+      security:
+        - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/TenantIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, permissions]
+              properties:
+                name: {$ref: "#/components/schemas/AppAccessName"}
+                permissions: {$ref: "#/components/schemas/AppAccessPermissions"}
+            example: {name: Haber CMS, permissions: ["capability.publishing.proofread@0.1.0"]}
+      responses:
+        "201": {$ref: "#/components/responses/AppSecretIssued"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/ConsoleForbidden"}
+        "404": {$ref: "#/components/responses/AppAccessTenantNotFound"}
+        "422": {$ref: "#/components/responses/InvalidRequest"}
+        "503": {$ref: "#/components/responses/PolicyUnavailable"}
+
+  /v1/admin/tenants/{tenant_id}/access/{access_id}:
+    patch:
+      tags: [admin]
+      operationId: updateAppAccess
+      summary: Change the permissions or name, or disable the record
+      description: |
+        Applies to the next request and is checked again before a queued job runs and
+        before each callback attempt. A disabled record answers 403 ACCESS_DISABLED. Its
+        running jobs stop at the next lease renewal, at most 30 seconds later. Its queued
+        jobs fail when they are claimed. Enabling the record does not restart them. An
+        administrator can requeue a failed job.
+      x-required-role: admin
+      security:
+        - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/TenantIdPath"
+        - $ref: "#/components/parameters/AppAccessId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                name: {$ref: "#/components/schemas/AppAccessName"}
+                permissions: {$ref: "#/components/schemas/AppAccessPermissions"}
+                disabled: {type: boolean}
+      responses:
+        "200":
+          description: Updated record
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AppAccess"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/ConsoleForbidden"}
+        "404": {$ref: "#/components/responses/AppAccessNotFound"}
+        "409": {$ref: "#/components/responses/AppAccessConflict"}
+        "422": {$ref: "#/components/responses/InvalidRequest"}
+        "503": {$ref: "#/components/responses/PolicyUnavailable"}
+    delete:
+      tags: [admin]
+      operationId: revokeAppAccess
+      summary: Revoke the record and all its secrets permanently
+      description: |
+        Every secret answers 401 at once. Queued and running jobs stop as described for a
+        disabled record, and pending callbacks are not sent. Data already sent to a
+        provider or receiver cannot be recalled. Repeating the request changes nothing.
+      x-required-role: admin
+      security:
+        - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/TenantIdPath"
+        - $ref: "#/components/parameters/AppAccessId"
+      responses:
+        "200":
+          description: Revoked record
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AppAccess"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/ConsoleForbidden"}
+        "404": {$ref: "#/components/responses/AppAccessNotFound"}
+        "503": {$ref: "#/components/responses/PolicyUnavailable"}
+
+  /v1/admin/tenants/{tenant_id}/access/{access_id}/rotate:
+    post:
+      tags: [admin]
+      operationId: rotateAppAccess
+      summary: Issue a new secret for the same record
+      description: |
+        The previous secret stays valid for overlap_seconds with the same permissions,
+        jobs and idempotency keys. Accepted jobs continue after it expires. A record has
+        at most two valid secrets.
+      x-required-role: admin
+      security:
+        - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/TenantIdPath"
+        - $ref: "#/components/parameters/AppAccessId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                overlap_seconds:
+                  type: integer
+                  minimum: 0
+                  maximum: 604800
+                  default: 86400
+      responses:
+        "201": {$ref: "#/components/responses/AppSecretIssued"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/ConsoleForbidden"}
+        "404": {$ref: "#/components/responses/AppAccessNotFound"}
+        "409": {$ref: "#/components/responses/AppAccessConflict"}
+        "422": {$ref: "#/components/responses/InvalidRequest"}
+        "503": {$ref: "#/components/responses/PolicyUnavailable"}
+
+  /v1/admin/tenants/{tenant_id}/access/{access_id}/secrets/{secret_id}:
+    delete:
+      tags: [admin]
+      operationId: revokeAppSecret
+      summary: Revoke one leaked secret immediately
+      description: |
+        The secret answers 401 at once. Jobs it submitted do not run and their callbacks
+        are not sent, even if the record has another valid secret. After a review an
+        administrator can release a failed job with the requeue operation. Jobs of other
+        secrets continue. Repeating the request changes nothing.
+      x-required-role: admin
+      security:
+        - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/TenantIdPath"
+        - $ref: "#/components/parameters/AppAccessId"
+        - name: secret_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Record after the change
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AppAccess"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/ConsoleForbidden"}
+        "404": {$ref: "#/components/responses/AppAccessNotFound"}
+        "503": {$ref: "#/components/responses/PolicyUnavailable"}
+
+  /v1/admin/tenants/{tenant_id}/glossary:
+    get:
+      tags: [admin]
+      operationId: listGlossaries
+      summary: List glossary versions and the active one
+      description: |
+        Never returns an entry. The tenant __platform_playground__ holds the glossary of
+        the evaluation page. No other operation of a workspace reads it.
+      x-required-role: viewer
+      security:
+        - adminAuth: []
+        - consoleSession: []
+      parameters:
+        - $ref: "#/components/parameters/TenantIdPath"
+      responses:
+        "200": {$ref: "#/components/responses/GlossaryOverview"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/ConsoleForbidden"}
+        "404": {$ref: "#/components/responses/GlossaryNotFound"}
+        "503": {$ref: "#/components/responses/GlossaryUnavailable"}
+
+  /v1/admin/tenants/{tenant_id}/glossary/versions:
+    post:
+      tags: [admin]
+      operationId: createGlossaryDraft
+      summary: Store a glossary draft with the next version number
+      description: |
+        A stored draft does not change. Send a corrected document again to get the next
+        number. The answer lists conflicts that prevent publication.
+      x-required-role: operator
+      security:
+        - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/TenantIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/GlossaryDraft"}
+      responses:
+        "201":
+          description: Stored draft
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/GlossaryVersion"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/ConsoleForbidden"}
+        "404": {$ref: "#/components/responses/GlossaryNotFound"}
+        "422": {$ref: "#/components/responses/InvalidRequest"}
+        "503": {$ref: "#/components/responses/GlossaryUnavailable"}
+
+  /v1/admin/tenants/{tenant_id}/glossary/versions/{glossary}:
+    get:
+      tags: [admin]
+      operationId: getGlossaryVersion
+      summary: Read one glossary version with its entries
+      x-required-role: operator
+      security:
+        - adminAuth: []
+        - consoleSession: []
+      parameters:
+        - $ref: "#/components/parameters/TenantIdPath"
+        - $ref: "#/components/parameters/GlossaryPath"
+      responses:
+        "200":
+          description: Glossary version
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/GlossaryVersion"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/ConsoleForbidden"}
+        "404": {$ref: "#/components/responses/GlossaryNotFound"}
+        "503": {$ref: "#/components/responses/GlossaryUnavailable"}
+
+  /v1/admin/tenants/{tenant_id}/glossary/versions/{glossary}/publish:
+    post:
+      tags: [admin]
+      operationId: publishGlossaryVersion
+      summary: Publish a draft without selecting it
+      description: A published version never changes. Repeating the request changes nothing.
+      x-required-role: admin
+      security:
+        - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/TenantIdPath"
+        - $ref: "#/components/parameters/GlossaryPath"
+      responses:
+        "200":
+          description: Published version
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/GlossaryVersion"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/ConsoleForbidden"}
+        "404": {$ref: "#/components/responses/GlossaryNotFound"}
+        "409":
+          description: GLOSSARY_CONFLICT. Entries contradict each other. Read the draft for their IDs.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+        "503": {$ref: "#/components/responses/GlossaryUnavailable"}
+
+  /v1/admin/tenants/{tenant_id}/glossary/active:
+    put:
+      tags: [admin]
+      operationId: setActiveGlossary
+      summary: Select the active glossary version, including an earlier one
+      description: |
+        New runs and newly accepted jobs use the selection at once. Accepted jobs keep
+        their version. With required set, a run without an active glossary in the
+        language of its document stops with GLOSSARY_REQUIRED before any model call.
+      x-required-role: admin
+      security:
+        - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/TenantIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [glossary, required]
+              properties:
+                glossary:
+                  description: A published version. Null removes the selection.
+                  oneOf:
+                    - $ref: "#/components/schemas/GlossaryReference"
+                    - type: "null"
+                required: {type: boolean}
+            example: {glossary: yayin-tr@4, required: true}
+      responses:
+        "200": {$ref: "#/components/responses/GlossaryOverview"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/ConsoleForbidden"}
+        "404": {$ref: "#/components/responses/GlossaryNotFound"}
+        "409":
+          description: GLOSSARY_NOT_PUBLISHED. A draft cannot be active. The selection is unchanged.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+        "422": {$ref: "#/components/responses/InvalidRequest"}
+        "503": {$ref: "#/components/responses/GlossaryUnavailable"}
 
   /v1/admin/usage:
     get:
@@ -2513,6 +2891,334 @@ paths:
         "422":
           $ref: "#/components/responses/InvalidRequest"
 
+  /v1/admin/evaluations/sets:
+    get:
+      tags: [admin]
+      summary: List the example sets for stored comparisons
+      operationId: listEvaluationSets
+      x-required-role: operator
+      description: |
+        Returns the fixed synthetic sets of this gateway without their texts.
+      security:
+        - adminAuth: []
+        - consoleSession: []
+      responses:
+        "200":
+          description: Sets
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvaluationSetList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
+
+  /v1/admin/evaluations/runs:
+    get:
+      tags: [admin]
+      summary: List stored comparisons
+      operationId: listEvaluationRuns
+      x-required-role: operator
+      description: |
+        Returns the latest 100 runs, newest first.
+      security:
+        - adminAuth: []
+        - consoleSession: []
+      responses:
+        "200":
+          description: Runs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvaluationRunList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
+        "503":
+          description: The store is unavailable (BACKEND_UNAVAILABLE).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+    post:
+      tags: [admin]
+      summary: Start a stored comparison over one example set
+      operationId: startEvaluationRun
+      x-required-role: operator
+      description: |
+        Fixes the plan and starts it in the background. The number of model calls is the number
+        of cases times the models times the repeats. The run continues without the caller and
+        after a gateway restart. One call runs at a time. Queued jobs and waiting local text
+        requests go first, and a call in progress is given up for them and repeated later.
+        Every call uses the checks of adminPlaygroundCapabilityRun: one pinned local model that
+        the engine must confirm, no fallback and no result cache. The expected results never
+        enter a model request. A run changes neither tenant policy nor live routing. Starting
+        the same plan again creates a new report.
+      security:
+        - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EvaluationRunRequest"
+      responses:
+        "202":
+          description: Run started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvaluationRun"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: TARGET_NOT_ALLOWED, or the console role or CSRF token was refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "404":
+          description: Unknown set or capability version (EVALUATION_SET_NOT_FOUND, CAPABILITY_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "409":
+          description: Another run is active (EVALUATION_RUNNING).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "503":
+          description: The store is unavailable (BACKEND_UNAVAILABLE).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+
+  /v1/admin/evaluations/runs/{run_id}:
+    get:
+      tags: [admin]
+      summary: Read the report of one stored comparison
+      operationId: getEvaluationRun
+      x-required-role: operator
+      description: |
+        Returns the plan, every planned call with its outcome, and the automatic and human marks.
+        The texts and findings are in getEvaluationCase.
+      security:
+        - adminAuth: []
+        - consoleSession: []
+      parameters:
+        - $ref: "#/components/parameters/EvaluationRunId"
+      responses:
+        "200":
+          description: Report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvaluationReport"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
+        "404":
+          description: Unknown run, case or finding (EVALUATION_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "503":
+          description: The store is unavailable (BACKEND_UNAVAILABLE).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+    delete:
+      tags: [admin]
+      summary: Delete a stored comparison
+      operationId: deleteEvaluationRun
+      x-required-role: admin
+      description: |
+        Deletes the run with its results and marks. An audit record without content remains.
+      security:
+        - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/EvaluationRunId"
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
+        "404":
+          description: Unknown run, case or finding (EVALUATION_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "409":
+          description: Cancel the run first (EVALUATION_RUNNING).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "503":
+          description: The store is unavailable (BACKEND_UNAVAILABLE).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+
+  /v1/admin/evaluations/runs/{run_id}/cancel:
+    post:
+      tags: [admin]
+      summary: Cancel an active comparison
+      operationId: cancelEvaluationRun
+      x-required-role: operator
+      description: |
+        Stops the run and the call in progress. Finished results stay readable. A run that is
+        no longer active is left as it is.
+      security:
+        - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/EvaluationRunId"
+      responses:
+        "200":
+          description: The run after the request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvaluationRun"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
+        "404":
+          description: Unknown run, case or finding (EVALUATION_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "503":
+          description: The store is unavailable (BACKEND_UNAVAILABLE).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+
+  /v1/admin/evaluations/runs/{run_id}/cases/{case_id}:
+    get:
+      tags: [admin]
+      summary: Read one case of a stored comparison
+      operationId: getEvaluationCase
+      x-required-role: operator
+      description: |
+        Returns the synthetic text, the expected result and the findings of each call.
+      security:
+        - adminAuth: []
+        - consoleSession: []
+      parameters:
+        - $ref: "#/components/parameters/EvaluationRunId"
+        - name: case_id
+          in: path
+          required: true
+          schema: {type: string, minLength: 1, maxLength: 64}
+      responses:
+        "200":
+          description: Case
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvaluationCaseReport"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
+        "404":
+          description: Unknown run, case or finding (EVALUATION_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "503":
+          description: The store is unavailable (BACKEND_UNAVAILABLE).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+
+  /v1/admin/evaluations/runs/{run_id}/trials/{position}/findings/{finding}/mark:
+    put:
+      tags: [admin]
+      summary: Mark one finding as correct or false
+      operationId: markEvaluationFinding
+      x-required-role: operator
+      description: |
+        Stores the judgement of a person with their name and the time. A new mark replaces the
+        current one, and null removes it. The audit log keeps each change. Marks do not
+        change the automatic result.
+      security:
+        - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/EvaluationRunId"
+        - name: position
+          in: path
+          required: true
+          schema: {type: integer, minimum: 1}
+        - name: finding
+          in: path
+          required: true
+          description: Number of the finding in this answer, starting at 1.
+          schema: {type: integer, minimum: 1, maximum: 50}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EvaluationMarkRequest"
+      responses:
+        "204":
+          description: Saved
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
+        "404":
+          description: Unknown run, case or finding (EVALUATION_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "503":
+          description: The store is unavailable (BACKEND_UNAVAILABLE).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+
   /v1/admin/audit:
     get:
       tags: [admin]
@@ -3004,6 +3710,9 @@ paths:
         report that name. The input and the answer are not stored or logged. An
         audit record names the capability and the model. A run changes neither tenant
         policy nor live routing. The public capability API does not accept a model.
+        A version with a glossary check uses the active glossary of the tenant
+        __platform_playground__, never one of a workspace. A failed model is always an
+        error here and never a partial report.
       operationId: adminPlaygroundCapabilityRun
       x-required-role: operator
       security:
@@ -3038,6 +3747,7 @@ paths:
                   error: {code: TARGET_NOT_ALLOWED, message: This model is not approved for the capability}
         "404":
           $ref: "#/components/responses/CapabilityNotFound"
+        "409": {$ref: "#/components/responses/GlossaryRequired"}
         "422":
           $ref: "#/components/responses/InvalidRequest"
         "429":
@@ -3402,7 +4112,7 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
-      description: Tenant API key
+      description: Tenant API key or application key
     adminAuth:
       type: http
       scheme: bearer
@@ -3446,6 +4156,11 @@ components:
       in: path
       required: true
       schema: {type: string, minLength: 1, maxLength: 96}
+    EvaluationRunId:
+      name: run_id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
     CapabilityTenant:
       name: tenant_id
       in: query
@@ -3464,6 +4179,16 @@ components:
       required: true
       schema:
         type: string
+    AppAccessId:
+      name: access_id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    GlossaryPath:
+      name: glossary
+      in: path
+      required: true
+      schema: {type: string, pattern: '^[A-Za-z0-9_-]{1,48}@[1-9][0-9]*$'}
     JobId:
       name: job_id
       in: path
@@ -3476,6 +4201,81 @@ components:
       schema: {type: string, const: no-store}
 
   responses:
+    AppSecretIssued:
+      description: The secret is shown once. Only its digest is stored. Rotate the record if it is lost.
+      headers:
+        Cache-Control: {$ref: "#/components/headers/NoStore"}
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [access, secret_id, secret]
+            properties:
+              access: {$ref: "#/components/schemas/AppAccess"}
+              secret_id: {type: string, format: uuid}
+              secret:
+                type: string
+                pattern: '^babilus_app_[A-Za-z0-9_-]{43}$'
+    AppAccessTenantNotFound:
+      description: TENANT_NOT_SYNCED. Sync the tenant policy first.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+    AppAccessNotFound:
+      description: ACCESS_NOT_FOUND. The record or secret does not exist in this tenant.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+    AppAccessConflict:
+      description: >-
+        ACCESS_REVOKED for a permanently revoked record. ROTATION_IN_PROGRESS when two
+        secrets are already valid. No write took place.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+    GlossaryOverview:
+      description: Versions of this tenant, newest first in each glossary
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [tenant_id, active, required, versions]
+            properties:
+              tenant_id: {type: string}
+              active: {type: [string, "null"], pattern: '^[A-Za-z0-9_-]{1,48}@[1-9][0-9]*$'}
+              required: {type: boolean}
+              versions:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [glossary, language, status, entry_count, created_at, published_at]
+                  properties:
+                    glossary: {$ref: "#/components/schemas/GlossaryReference"}
+                    language: {enum: [tr, en]}
+                    status: {enum: [draft, published]}
+                    entry_count: {type: integer, minimum: 1}
+                    created_at: {type: string, format: date-time}
+                    published_at: {type: [string, "null"], format: date-time}
+    GlossaryNotFound:
+      description: TENANT_NOT_SYNCED, or GLOSSARY_NOT_FOUND for a version this tenant does not have.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+    GlossaryRequired:
+      description: >-
+        GLOSSARY_REQUIRED. The workspace requires a glossary and none is active for the
+        language of the document. No model was called.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+    GlossaryUnavailable:
+      description: GLOSSARY_STORE_UNAVAILABLE. No write took place.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
     ConsoleSetupIssued:
       description: The token is shown once. Only its digest is stored.
       headers:
@@ -3581,7 +4381,9 @@ components:
             detail:
               error: {code: CAPABILITY_NOT_FOUND, message: Capability not found}
     InferenceForbidden:
-      description: The tenant is disabled, the tenant ID differs, or a required feature is disabled.
+      description: >-
+        The tenant or the application access is disabled, the tenant ID differs, or a
+        required feature is disabled or missing from the application permissions.
       content:
         application/json:
           schema:
@@ -3639,6 +4441,135 @@ components:
             $ref: "#/components/schemas/HTTPErrorResponse"
 
   schemas:
+    GlossaryReference:
+      type: string
+      description: Glossary ID and version. Findings add the entry ID, as in yayin-tr@4/T01.
+      pattern: '^[A-Za-z0-9_-]{1,48}@[1-9][0-9]*$'
+    GlossaryTerm:
+      type: string
+      description: |
+        One line that starts and ends with a letter or digit, without double spaces.
+      minLength: 1
+      maxLength: 200
+      pattern: '\S'
+    GlossaryEntry:
+      type: object
+      additionalProperties: false
+      required: [id, variants, preferred, reason]
+      properties:
+        id: {type: string, pattern: '^[A-Za-z0-9_-]{1,32}$'}
+        variants:
+          type: array
+          description: |
+            Unwanted forms, matched as whole words regardless of case. In a Turkish glossary
+            i and İ are one letter and ı and I are another.
+          minItems: 1
+          maxItems: 20
+          items: {$ref: "#/components/schemas/GlossaryTerm"}
+        preferred: {$ref: "#/components/schemas/GlossaryTerm"}
+        reason: {type: string, minLength: 1, maxLength: 512, pattern: '\S'}
+        exceptions:
+          type: array
+          description: Names and phrases that stay unchanged, compared with their exact case.
+          maxItems: 20
+          uniqueItems: true
+          items: {$ref: "#/components/schemas/GlossaryTerm"}
+    GlossaryDraft:
+      type: object
+      additionalProperties: false
+      required: [glossary_id, language, entries]
+      properties:
+        glossary_id: {type: string, pattern: '^[A-Za-z0-9_-]{1,48}$'}
+        language: {enum: [tr, en]}
+        entries:
+          type: array
+          description: Entry IDs are unique.
+          minItems: 1
+          maxItems: 500
+          items: {$ref: "#/components/schemas/GlossaryEntry"}
+      example:
+        glossary_id: yayin-tr
+        language: tr
+        entries:
+          - {id: T01, variants: [link], preferred: bağlantı, reason: Sentetik örnek gerekçe., exceptions: [Link Teknoloji]}
+    GlossaryVersion:
+      type: object
+      additionalProperties: false
+      required: [tenant_id, glossary, language, status, created_at, published_at, conflicts, entries]
+      properties:
+        tenant_id: {type: string}
+        glossary: {$ref: "#/components/schemas/GlossaryReference"}
+        language: {enum: [tr, en]}
+        status: {enum: [draft, published]}
+        created_at: {type: string, format: date-time}
+        published_at: {type: [string, "null"], format: date-time}
+        conflicts:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [entry_ids, reason]
+            properties:
+              entry_ids: {type: array, minItems: 2, maxItems: 2, items: {type: string}}
+              reason: {enum: [SAME_VARIANT, PREFERRED_IS_VARIANT, EXCEPTION_IS_VARIANT]}
+        entries: {type: array, items: {$ref: "#/components/schemas/GlossaryEntry"}}
+    AppAccessName:
+      type: string
+      minLength: 1
+      maxLength: 80
+      pattern: '\S'
+      description: Display name without control characters. It need not be unique and grants nothing.
+    AppAccessPermissions:
+      type: array
+      minItems: 1
+      maxItems: 64
+      uniqueItems: true
+      items: {type: string, pattern: '^[a-z0-9_.@-]{1,128}$'}
+      description: |
+        Exact tasks and capability versions, using the feature names of the tenant policy.
+        Examples are chat_completions, text_summarize, text_embed, content_enrich,
+        vision_analyze, labels, ocr, recognize, transform, video_keyframe, audio_tts and
+        capability.publishing.proofread@0.1.0. A request needs every task it selects, so
+        vision_analyze with its default subtasks also needs labels and moderation. A
+        prompt_key needs its own name. A capability version is enough for capability.run
+        and does not grant the text task behind it. Nothing else is granted by default,
+        including later catalog additions. Parents and job aliases such as text, vision,
+        audio, tts, capability.run and content.enrich are rejected.
+    AppAccess:
+      type: object
+      additionalProperties: false
+      required: [access_id, tenant_id, name, permissions, status, created_at, updated_at, secrets]
+      properties:
+        access_id: {type: string, format: uuid}
+        tenant_id: {type: string}
+        name: {$ref: "#/components/schemas/AppAccessName"}
+        permissions: {$ref: "#/components/schemas/AppAccessPermissions"}
+        status:
+          type: string
+          enum: [active, disabled, revoked]
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        secrets:
+          type: array
+          description: Newest first
+          items:
+            type: object
+            additionalProperties: false
+            required: [secret_id, status, created_at, expires_at, last_used_at]
+            properties:
+              secret_id: {type: string, format: uuid}
+              status:
+                type: string
+                enum: [active, expired, revoked]
+              created_at: {type: string, format: date-time}
+              expires_at:
+                type: [string, "null"]
+                format: date-time
+                description: Set by a rotation
+              last_used_at:
+                type: [string, "null"]
+                format: date-time
+                description: Updated at most once a minute
     ConsoleRole:
       type: string
       enum: [viewer, operator, admin]
@@ -3873,6 +4804,91 @@ components:
           type: array
           maxItems: 50
           items: {$ref: "#/components/schemas/Finding"}
+    TerminologyFinding:
+      type: object
+      description: |
+        One unwanted form from the glossary. suggest carries text that can replace the span.
+        review carries none and review_reason names what an editor has to decide.
+      additionalProperties: false
+      required: [kind, severity, action, spans, replacement, preferred, reason, source, review_reason]
+      properties:
+        kind: {const: terminology}
+        severity: {const: minor}
+        action: {enum: [review, suggest]}
+        spans: {type: array, minItems: 1, maxItems: 1, items: {$ref: "#/components/schemas/Span"}}
+        replacement: {type: [string, "null"], maxLength: 512}
+        preferred: {type: string, minLength: 1, maxLength: 200}
+        reason: {type: string, minLength: 1, maxLength: 512, pattern: '\S'}
+        source:
+          type: string
+          description: Glossary version and entry.
+          pattern: '^[a-zA-Z0-9_-]+@[1-9][0-9]*/[a-zA-Z0-9_-]+$'
+        review_reason: {enum: [possible_quotation, overlapping_terms, inflected_form, possible_name, null]}
+      if: {properties: {action: {const: suggest}}}
+      then: {properties: {replacement: {type: string}, review_reason: {type: "null"}}}
+      else: {properties: {replacement: {type: "null"}, review_reason: {type: string}}}
+    GlossaryFindingReport:
+      type: object
+      description: |
+        The gateway checks terminology and the model compares the document with itself. A
+        partial report has an unfinished check. Its findings are only those of the finished
+        parts, and an empty list then says nothing about the rest. glossary names the
+        version that was used. It is null when the workspace has none for this language.
+      additionalProperties: false
+      required: [document_revision, status, glossary, checks, findings]
+      properties:
+        document_revision: {type: string, maxLength: 64, pattern: '^[a-zA-Z0-9_.-]+$'}
+        status: {enum: [complete, partial]}
+        glossary: {type: [string, "null"], pattern: '^[a-zA-Z0-9_.-]+@[1-9][0-9]*$'}
+        checks:
+          type: object
+          additionalProperties: false
+          required: [consistency, terminology]
+          properties:
+            consistency:
+              type: object
+              description: An unfinished comparison has no fields and no findings.
+              additionalProperties: false
+              required: [status, fields]
+              properties:
+                status: {enum: [complete, timeout, failed, invalid_reply]}
+                fields: {type: array, uniqueItems: true, items: {enum: [title, body]}}
+              if: {properties: {status: {const: complete}}}
+              then: {properties: {fields: {minItems: 1}}}
+              else: {properties: {fields: {maxItems: 0}}}
+            terminology:
+              type: object
+              description: |
+                limit_reached means that only the first 200 terminology findings are listed.
+                not_configured means that no glossary was used.
+              additionalProperties: false
+              required: [status, fields]
+              properties:
+                status: {enum: [complete, limit_reached, not_configured]}
+                fields: {type: array, uniqueItems: true, items: {enum: [title, body]}}
+              if: {properties: {status: {const: not_configured}}}
+              then: {properties: {fields: {maxItems: 0}}}
+              else: {properties: {fields: {minItems: 1}}}
+        findings:
+          type: array
+          maxItems: 250
+          items:
+            oneOf:
+              - $ref: "#/components/schemas/Finding"
+              - $ref: "#/components/schemas/TerminologyFinding"
+      if: {properties: {status: {const: complete}}}
+      then:
+        properties:
+          checks:
+            properties:
+              consistency: {properties: {status: {const: complete}}}
+              terminology: {properties: {status: {enum: [complete, not_configured]}}}
+      else:
+        properties:
+          checks:
+            anyOf:
+              - properties: {consistency: {properties: {status: {enum: [timeout, failed, invalid_reply]}}}}
+              - properties: {terminology: {properties: {status: {const: limit_reached}}}}
     CapabilityRunRequest:
       type: object
       additionalProperties: false
@@ -3964,6 +4980,14 @@ components:
             capability_id: {not: {enum: [evidence.quote, text.summarize]}}
             output: {$ref: "#/components/schemas/FindingReport"}
             decision: {properties: {code: {enum: [FINDINGS_REPORTED, NO_FINDINGS]}}}
+        - description: A pinned pack with a glossary check, such as publishing.proofread 0.2.0.
+          properties:
+            capability_id: {not: {enum: [evidence.quote, text.summarize]}}
+            output: {$ref: "#/components/schemas/GlossaryFindingReport"}
+            decision: {properties: {code: {enum: [FINDINGS_REPORTED, NO_FINDINGS, PARTIAL_RESULT]}}}
+          if: {properties: {output: {properties: {status: {const: partial}}}}}
+          then: {properties: {decision: {properties: {code: {const: PARTIAL_RESULT}}}}}
+          else: {properties: {decision: {properties: {code: {not: {const: PARTIAL_RESULT}}}}}}
       examples:
         - run_id: "710bf7f2-137d-4f8f-800c-403c99ab4d2c"
           capability_id: text.summarize
@@ -4130,6 +5154,198 @@ components:
         duration_ms: {type: integer, minimum: 0, description: Time in the gateway including the wait for the device.}
         result:
           $ref: "#/components/schemas/CapabilityRunResult"
+
+    EvaluationSetList:
+      type: object
+      additionalProperties: false
+      required: [sets]
+      properties:
+        sets: {type: array, items: {$ref: "#/components/schemas/EvaluationSet"}}
+
+    EvaluationSet:
+      type: object
+      additionalProperties: false
+      required: [id, version, title, sha256, capability_id, capability_versions, synthetic, cases, clean, contradictory, ambiguous, expected_errors]
+      properties:
+        id: {type: string}
+        version: {type: string}
+        title: {type: string}
+        sha256: {type: string}
+        capability_id: {type: string}
+        capability_versions: {type: array, items: {type: string}}
+        synthetic: {const: true}
+        cases: {type: integer}
+        clean: {type: integer}
+        contradictory: {type: integer}
+        ambiguous: {type: integer, description: Cases that count in no rate.}
+        expected_errors: {type: integer}
+
+    EvaluationRunRequest:
+      type: object
+      additionalProperties: false
+      required: [set_id, set_version, capability_version, models, repeats]
+      properties:
+        set_id: {type: string, minLength: 1, maxLength: 96}
+        set_version: {type: string, minLength: 1, maxLength: 32}
+        capability_version: {type: string, minLength: 1, maxLength: 32}
+        models:
+          type: array
+          minItems: 1
+          maxItems: 2
+          uniqueItems: true
+          description: Allowed model IDs from adminPlaygroundCapabilityPreview. The first is A.
+          items: {type: string, minLength: 1}
+        repeats: {type: integer, minimum: 1, maximum: 3}
+
+    EvaluationRun:
+      type: object
+      additionalProperties: false
+      required: [id, set, capability_id, capability_version, capability_sha256, targets, repeats, planned, finished, state, waiting, stop_reason, created_by, created_at, started_at, finished_at, cancelled_by]
+      properties:
+        id: {type: string, format: uuid}
+        set:
+          type: object
+          additionalProperties: false
+          required: [id, version, title, sha256]
+          properties:
+            id: {type: string}
+            version: {type: string}
+            title: {type: string}
+            sha256: {type: string}
+        capability_id: {type: string}
+        capability_version: {type: string}
+        capability_sha256: {type: string, description: Digest of the prompt, rules and schemas of this version.}
+        targets:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [slot, model, engine_model, confirmed_models]
+            properties:
+              slot: {enum: [A, B]}
+              model: {type: string}
+              engine_model: {type: string, description: Registry name of this model in the engine when the run started.}
+              confirmed_models:
+                type: array
+                description: Names the engine itself reported and the gateway accepted for this model.
+                items: {type: string}
+        repeats: {type: integer}
+        planned: {type: integer}
+        finished: {type: integer}
+        state:
+          enum: [running, completed, incomplete, cancelled]
+          description: An incomplete run stopped before every planned call had an outcome, or could not make some of them.
+        waiting:
+          enum: [normal_work, device_busy, model_paused, engine_unavailable, maintenance, quota, store_unavailable, null]
+          description: Why an active run makes no call at the moment.
+        stop_reason:
+          enum: [calls_blocked, capability_unavailable, engine_failing, null]
+        created_by: {type: string}
+        created_at: {type: string, format: date-time}
+        started_at: {type: [string, "null"], format: date-time}
+        finished_at: {type: [string, "null"], format: date-time}
+        cancelled_by: {type: [string, "null"]}
+
+    EvaluationRunList:
+      type: object
+      additionalProperties: false
+      required: [runs]
+      properties:
+        runs: {type: array, items: {$ref: "#/components/schemas/EvaluationRun"}}
+
+    EvaluationAutoMark:
+      enum: [correct, wrong_place, "false", unscored]
+      description: Comparison with the expected result. Findings in an ambiguous case are unscored.
+
+    EvaluationReview:
+      type: object
+      additionalProperties: false
+      required: [finding, verdict, marked_by, marked_at]
+      properties:
+        finding: {type: integer, minimum: 1}
+        verdict: {enum: [correct, "false"]}
+        marked_by: {type: string}
+        marked_at: {type: string, format: date-time}
+
+    EvaluationTrial:
+      type: object
+      additionalProperties: false
+      required: [position, case_id, slot, repeat, state, code, confirmed_model, duration_ms, marks, conflicts, reviews]
+      properties:
+        position: {type: integer}
+        case_id: {type: string}
+        slot: {enum: [A, B]}
+        repeat: {type: integer}
+        state:
+          enum: [pending, answered, refused, failed, blocked]
+          description: |
+            The gateway refused an answer that broke the capability rules or came from an
+            unconfirmed model. A blocked call was never sent.
+        code: {type: [string, "null"], description: Error code of a call without an accepted answer.}
+        confirmed_model: {type: [string, "null"]}
+        duration_ms: {type: [integer, "null"], description: Time in the gateway including the wait for the device.}
+        marks:
+          type: array
+          description: One automatic mark for each finding, in order.
+          items: {$ref: "#/components/schemas/EvaluationAutoMark"}
+        conflicts:
+          type: array
+          description: Outcome of each expected contradiction. Empty without an accepted answer and for an ambiguous case.
+          items: {enum: [correct, wrong_place, missed]}
+        reviews: {type: array, items: {$ref: "#/components/schemas/EvaluationReview"}}
+        findings:
+          type: array
+          description: Only in getEvaluationCase.
+          items: {$ref: "#/components/schemas/Finding"}
+
+    EvaluationCase:
+      type: object
+      additionalProperties: false
+      required: [id, group, words, verdict, expected_errors]
+      properties:
+        id: {type: string}
+        group: {enum: [short, long]}
+        words: {type: integer}
+        verdict: {enum: [clean, contradiction, ambiguous]}
+        expected_errors: {type: integer}
+
+    EvaluationReport:
+      type: object
+      additionalProperties: false
+      required: [run, cases, trials]
+      properties:
+        run: {$ref: "#/components/schemas/EvaluationRun"}
+        cases: {type: array, items: {$ref: "#/components/schemas/EvaluationCase"}}
+        trials: {type: array, items: {$ref: "#/components/schemas/EvaluationTrial"}}
+
+    EvaluationCaseReport:
+      type: object
+      additionalProperties: false
+      required: [case, input, expected, note, trials]
+      properties:
+        case: {$ref: "#/components/schemas/EvaluationCase"}
+        input:
+          type: object
+          additionalProperties: false
+          required: [title, body]
+          properties:
+            title: {type: [string, "null"]}
+            body: {type: string}
+        expected:
+          type: array
+          description: Each contradiction has two or more sides, and each side one or more places.
+          items:
+            type: array
+            items: {type: array, items: {$ref: "#/components/schemas/Span"}}
+        note: {type: string}
+        trials: {type: array, items: {$ref: "#/components/schemas/EvaluationTrial"}}
+
+    EvaluationMarkRequest:
+      type: object
+      additionalProperties: false
+      required: [verdict]
+      properties:
+        verdict: {enum: [correct, "false", null]}
 
     PlaygroundVisionAnalyzeRequest:
       type: object
@@ -4496,7 +5712,7 @@ components:
         voice_profile_id:
           type: [string, "null"]
           pattern: '\S'
-          description: A stored profile selects its locale. Reference audio synthesis is unavailable.
+          description: A stored profile selects its locale. Reference audio synthesis is unavailable. Application keys receive 403, because profiles belong to the tenant.
         locale: {type: string, pattern: '\S', default: tr}
         format: {type: string, const: wav, default: wav}
 
@@ -5927,6 +7143,15 @@ components:
                 - POLICY_REVISION_CONFLICT
                 - POLICY_KEY_CONFLICT
                 - TENANT_NOT_SYNCED
+                - ACCESS_DISABLED
+                - ACCESS_NOT_FOUND
+                - ACCESS_REVOKED
+                - ROTATION_IN_PROGRESS
+                - GLOSSARY_CONFLICT
+                - GLOSSARY_NOT_FOUND
+                - GLOSSARY_NOT_PUBLISHED
+                - GLOSSARY_REQUIRED
+                - GLOSSARY_STORE_UNAVAILABLE
                 - SERVICE_NOT_ALLOWED
                 - CONTAINER_NOT_FOUND
                 - DOCKER_API_ERROR
@@ -5951,6 +7176,9 @@ components:
                 - RATE_LIMIT_UNAVAILABLE
                 - AUTH_BACKEND_UNAVAILABLE
                 - BACKEND_UNAVAILABLE
+                - EVALUATION_NOT_FOUND
+                - EVALUATION_RUNNING
+                - EVALUATION_SET_NOT_FOUND
                 - MODEL_MISMATCH
                 - MODEL_UNAVAILABLE
                 - TARGET_NOT_ALLOWED

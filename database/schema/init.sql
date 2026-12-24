@@ -7,7 +7,7 @@ BEGIN
     IF to_regclass('schema_migrations') IS NULL THEN
       RAISE EXCEPTION 'Unversioned database. Run the migration command.';
     END IF;
-    IF (SELECT count(*) <> 14 OR max(version) <> 14 FROM schema_migrations) THEN
+    IF (SELECT count(*) <> 19 OR max(version) <> 19 FROM schema_migrations) THEN
       RAISE EXCEPTION 'Different schema version. Run the migration command.';
     END IF;
   END IF;
@@ -413,6 +413,173 @@ CREATE TABLE IF NOT EXISTS console_sessions (
 );
 CREATE INDEX IF NOT EXISTS console_sessions_user ON console_sessions (user_id);
 
+-- Application access inside one tenant. Records survive secret rotation and are never deleted.
+-- Existing jobs stay without a record, so no new application inherits them.
+CREATE TABLE IF NOT EXISTS app_access (
+  id          UUID PRIMARY KEY,
+  tenant_id   TEXT NOT NULL REFERENCES tenant_policies(tenant_id),
+  name        TEXT NOT NULL CHECK (name ~ '\S'),
+  permissions TEXT[] NOT NULL CHECK (cardinality(permissions) > 0),
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  disabled_at TIMESTAMPTZ,
+  revoked_at  TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS app_access_tenant ON app_access (tenant_id, created_at);
+
+-- Only the digest of a random 256-bit value arrives here.
+CREATE TABLE IF NOT EXISTS app_access_secrets (
+  id           UUID PRIMARY KEY,
+  access_id    UUID NOT NULL REFERENCES app_access(id),
+  digest       BYTEA NOT NULL UNIQUE CHECK (octet_length(digest) = 32),
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at   TIMESTAMPTZ,
+  revoked_at   TIMESTAMPTZ,
+  last_used_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS app_access_secrets_record ON app_access_secrets (access_id);
+
+-- The tenant-wide idempotency index keeps its meaning for the tenant key. Application
+-- keys use their own column, so equal keys of two applications never meet.
+ALTER TABLE jobs
+  ADD COLUMN IF NOT EXISTS access_id UUID REFERENCES app_access(id),
+  ADD COLUMN IF NOT EXISTS access_secret_id UUID REFERENCES app_access_secrets(id),
+  ADD COLUMN IF NOT EXISTS access_idempotency_key TEXT CONSTRAINT jobs_access_idempotency_check
+    CHECK (access_idempotency_key IS NULL OR (access_id IS NOT NULL AND idempotency_key IS NULL));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_access_idempotency
+  ON jobs(access_id, access_idempotency_key) WHERE access_idempotency_key IS NOT NULL;
+
+-- Shared by claims, running jobs and callback delivery. An expired secret does not stop
+-- accepted work, a revoked one does. Work without a record belongs to the tenant key.
+CREATE OR REPLACE FUNCTION app_access_allows(owner_id TEXT, record UUID, secret UUID, permission TEXT)
+RETURNS BOOLEAN LANGUAGE sql STABLE AS $$
+  SELECT record IS NULL OR EXISTS (
+    SELECT FROM app_access a
+    WHERE a.id=record AND a.tenant_id=owner_id AND a.disabled_at IS NULL AND a.revoked_at IS NULL
+      AND (permission IS NULL OR permission=ANY(a.permissions))
+      AND (secret IS NULL OR EXISTS (
+        SELECT FROM app_access_secrets s
+        WHERE s.id=secret AND s.access_id=a.id AND s.revoked_at IS NULL))
+  )
+$$;
+
+-- Stored comparisons over a fixed example set. Only synthetic sets may be stored.
+-- A set is copied here once, so an old report stays readable after an upgrade.
+CREATE TABLE IF NOT EXISTS evaluation_sets (
+  sha256        TEXT PRIMARY KEY CHECK (sha256 ~ '^[0-9a-f]{64}$'),
+  set_id        TEXT NOT NULL,
+  version       TEXT NOT NULL,
+  title         TEXT NOT NULL,
+  capability_id TEXT NOT NULL,
+  synthetic     BOOLEAN NOT NULL CHECK (synthetic),
+  cases         JSONB NOT NULL CHECK (jsonb_typeof(cases) = 'array'),
+  UNIQUE (set_id, version)
+);
+
+-- The plan columns never change after the insert. Only one run is active on a site.
+CREATE TABLE IF NOT EXISTS evaluation_runs (
+  id                 UUID PRIMARY KEY,
+  set_sha256         TEXT NOT NULL REFERENCES evaluation_sets(sha256),
+  capability_version TEXT NOT NULL,
+  capability_sha256  TEXT NOT NULL,
+  targets            JSONB NOT NULL CHECK (jsonb_array_length(targets) IN (1, 2)),
+  repeats            SMALLINT NOT NULL CHECK (repeats BETWEEN 1 AND 3),
+  state              TEXT NOT NULL DEFAULT 'running'
+                     CHECK (state IN ('running','completed','incomplete','cancelled')),
+  waiting            TEXT,
+  stop_reason        TEXT,
+  created_by         TEXT NOT NULL,
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  started_at         TIMESTAMPTZ,
+  finished_at        TIMESTAMPTZ,
+  cancelled_by       TEXT,
+  lease_id           UUID,
+  lease_until        TIMESTAMPTZ,
+  CONSTRAINT evaluation_runs_finished CHECK ((state = 'running') = (finished_at IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS evaluation_runs_active
+  ON evaluation_runs ((true)) WHERE state = 'running';
+CREATE INDEX IF NOT EXISTS evaluation_runs_created ON evaluation_runs (created_at DESC);
+
+-- One planned model call. The rows exist before the first call.
+CREATE TABLE IF NOT EXISTS evaluation_trials (
+  run_id          UUID NOT NULL REFERENCES evaluation_runs(id) ON DELETE CASCADE,
+  position        INTEGER NOT NULL CHECK (position > 0),
+  case_id         TEXT NOT NULL,
+  slot            TEXT NOT NULL CHECK (slot IN ('A','B')),
+  repeat          SMALLINT NOT NULL,
+  state           TEXT NOT NULL DEFAULT 'pending'
+                  CHECK (state IN ('pending','answered','refused','failed','blocked')),
+  code            TEXT,
+  confirmed_model TEXT,
+  findings        JSONB,
+  score           JSONB,
+  duration_ms     BIGINT,
+  attempts        SMALLINT NOT NULL DEFAULT 0,
+  finished_at     TIMESTAMPTZ,
+  PRIMARY KEY (run_id, position),
+  UNIQUE (run_id, case_id, slot, repeat),
+  CONSTRAINT evaluation_trials_answer CHECK ((state = 'answered') = (findings IS NOT NULL))
+);
+
+-- The current judgement of a person on one finding. The audit log keeps earlier ones.
+CREATE TABLE IF NOT EXISTS evaluation_marks (
+  run_id    UUID NOT NULL,
+  position  INTEGER NOT NULL,
+  finding   SMALLINT NOT NULL CHECK (finding > 0),
+  verdict   TEXT NOT NULL CHECK (verdict IN ('correct','false')),
+  marked_by TEXT NOT NULL,
+  marked_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (run_id, position, finding),
+  FOREIGN KEY (run_id, position) REFERENCES evaluation_trials (run_id, position) ON DELETE CASCADE
+);
+
+-- Terminology of one workspace. A version is stored once, and a published one never changes.
+-- The playground of the Evaluate page is no tenant, so no foreign key names tenant_policies.
+CREATE TABLE IF NOT EXISTS glossary_versions (
+  tenant_id    TEXT NOT NULL CHECK (tenant_id ~ '\S'),
+  glossary_id  TEXT NOT NULL CHECK (glossary_id ~ '^[A-Za-z0-9_-]{1,48}$'),
+  version      INT NOT NULL CHECK (version > 0),
+  language     TEXT NOT NULL CHECK (language IN ('tr','en')),
+  entries      JSONB NOT NULL CHECK (jsonb_typeof(entries) = 'array'),
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  published_at TIMESTAMPTZ,
+  PRIMARY KEY (tenant_id, glossary_id, version)
+);
+
+-- Publishing is the only change a stored version allows.
+CREATE OR REPLACE FUNCTION keep_glossary_version()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.published_at IS NOT NULL OR (to_jsonb(NEW)-'published_at') <> (to_jsonb(OLD)-'published_at') THEN
+    RAISE EXCEPTION 'A glossary version cannot change';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE OR REPLACE TRIGGER glossary_versions_keep BEFORE UPDATE ON glossary_versions
+  FOR EACH ROW EXECUTE FUNCTION keep_glossary_version();
+
+-- One row per workspace, so at most one version is active.
+CREATE TABLE IF NOT EXISTS glossary_selection (
+  tenant_id   TEXT PRIMARY KEY CHECK (tenant_id ~ '\S'),
+  glossary_id TEXT,
+  version     INT,
+  required    BOOLEAN NOT NULL,
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT glossary_selection_pair CHECK ((glossary_id IS NULL) = (version IS NULL)),
+  FOREIGN KEY (tenant_id, glossary_id, version) REFERENCES glossary_versions
+);
+
+-- The version that was active when a job was accepted. Without a row there was none.
+CREATE TABLE IF NOT EXISTS job_glossaries (
+  job_id      TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
+  tenant_id   TEXT NOT NULL,
+  glossary_id TEXT NOT NULL,
+  version     INT NOT NULL,
+  FOREIGN KEY (tenant_id, glossary_id, version) REFERENCES glossary_versions
+);
+
 CREATE TABLE IF NOT EXISTS schema_migrations (
   version    INTEGER PRIMARY KEY CHECK (version > 0),
   filename   TEXT NOT NULL,
@@ -437,5 +604,8 @@ INSERT INTO schema_migrations (version, filename, checksum) VALUES
   (13, '013_run_outcomes.sql', '34ccf282ce176fe9bc32c2fe4c7d5924465ecf62a3ce6b37fd1bc2b72a8081b4'),
   (14, '014_retention.sql', '29a4fe0b4b18e0058fc3eb965d9b3191ebb5bcef3abe07290675a5fec36f77fc'),
   (15, '015_model_catalog.sql', '3af6f6aa376a569fb3864deaf3ecdef3f3d7874d977bb31ff5f6baa1b8de76b2'),
-  (16, '016_console_identity.sql', '62e87d8dd2468ab94a1c4cc800ec82bd95b27a04f9dcd33ed69ec2c731a6f1ac')
+  (16, '016_console_identity.sql', '62e87d8dd2468ab94a1c4cc800ec82bd95b27a04f9dcd33ed69ec2c731a6f1ac'),
+  (17, '017_applications.sql', 'f10c3c471de904e53a94e8a4b4389ba4bfb43a704962d1a4e80ce9b17104f083'),
+  (18, '018_evaluation_runs.sql', '34507a0a5ba6deec4095a5e3808dc13076151934f683ec39d82b5ba2f65be231'),
+  (19, '019_glossary.sql', '1c7c1dea07da9fe1bb01c93a724cab93a8b7899effd889d720efd2cbf63cf1ab')
 ON CONFLICT (version) DO NOTHING;

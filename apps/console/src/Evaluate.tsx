@@ -15,42 +15,73 @@ import {
   FieldError,
   FieldLabel,
   Input,
+  RadioGroup,
+  RadioGroupItem,
   Textarea,
 } from "@publikit/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Eye, Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { ApiError, previewProofread, runProofread, type Preview, type Text } from "./api";
+import { ApiError, previewProofread, runProofread, VERSIONS, type Preview, type Session, type Text } from "./api";
 import { explain, FormError } from "./auth-form";
+import { Comparisons } from "./Comparisons";
 import { examples } from "./examples";
 import { points, type Letter } from "./findings";
+import { FAILED, reason } from "./reasons";
 import { Results, type Outcome, type Run } from "./Results";
 
 const MAX_TITLE = 512;
 const MAX_BODY = 16384;
 const LETTERS: Letter[] = ["A", "B"];
 
-const REFUSED: Record<string, string> = {
-  NOT_APPROVED: "The operator has not approved this model for capabilities.",
-  TASK_NOT_APPROVED: "The operator has not approved this model for text generation, which this capability needs.",
-  STRUCTURED_OUTPUT_REQUIRED: "The operator has not confirmed that this model can return structured output.",
-  TOOLS_NOT_ALLOWED: "This model is set up with tools, and this capability allows none.",
-  NOT_REGISTERED: "This model is not in the registry as a text model.",
-};
+/** The part of the fragment after `#evaluate/`. It holds a view name and a run ID, never a text. */
+const currentView = () => window.location.hash.match(/^#evaluate\/(comparisons)(?:\/([\w-]+))?$/);
 
-const FAILED: Record<string, string> = {
-  INFERENCE_FAILED: "The model did not return an answer.",
-  INVALID_REQUEST: "The gateway refused this text. Check the title and body.",
-  MODEL_MISMATCH: "The gateway could not confirm that this model answered, so the answer was dropped.",
-  MODEL_UNAVAILABLE: "This model is paused after repeated failures. Try again in a few minutes.",
-  SCHEMA_VALIDATION_FAILED: "The model answered, but the answer broke the rules of the capability and was refused.",
-  TARGET_NOT_ALLOWED: "The operator no longer allows this model. Nothing was sent to it.",
-  TIMEOUT: "The model did not answer in time.",
-};
+const VIEWS = [
+  { href: "#evaluate", label: "Single text" },
+  { href: "#evaluate/comparisons", label: "Comparisons" },
+];
 
-export function Evaluate({ csrf }: { csrf: string }) {
+export function Evaluate({ session }: { session: Session }) {
+  const [view, setView] = useState(currentView);
+  const [, stored, run] = view ?? [];
+
+  useEffect(() => {
+    const follow = () => setView(currentView());
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
+  }, []);
+
+  return (
+    <>
+      <div className="grid gap-3">
+        <h2 className="text-lg font-semibold">Evaluate</h2>
+        <nav aria-label="Evaluate" className="flex flex-wrap gap-4 text-sm">
+          {VIEWS.map(({ href, label }, index) => (
+            <a
+              key={href}
+              href={href}
+              aria-current={(index === 1) === Boolean(stored) ? "page" : undefined}
+              className="rounded-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring aria-[current=page]:font-semibold aria-[current=page]:underline"
+            >
+              {label}
+            </a>
+          ))}
+        </nav>
+      </div>
+      {/* Stays mounted, because a look at the stored runs must not discard a text or its marks. */}
+      <div hidden={Boolean(stored)} className={stored ? undefined : "flex flex-col gap-6"}>
+        <SingleText csrf={session.csrf_token} />
+      </div>
+      {stored && <Comparisons session={session} runId={run} />}
+    </>
+  );
+}
+
+function SingleText({ csrf }: { csrf: string }) {
   const [text, setText] = useState<Text>({ title: "", body: "" });
+  const [version, setVersion] = useState(VERSIONS[0]!);
   // Undefined until someone changes the selection. The device's own model is chosen first.
   const [picked, setPicked] = useState<string[]>();
   const [plan, setPlan] = useState<Preview>();
@@ -58,8 +89,8 @@ export function Evaluate({ csrf }: { csrf: string }) {
   const [running, setRunning] = useState(false);
   const stop = useRef<AbortController>(undefined);
   const targets = useQuery({
-    queryKey: ["evaluate"],
-    queryFn: ({ signal }) => previewProofread(signal),
+    queryKey: ["evaluate", version],
+    queryFn: ({ signal }) => previewProofread(version, signal),
     retry: false,
     refetchOnWindowFocus: false,
   });
@@ -116,8 +147,16 @@ export function Evaluate({ csrf }: { csrf: string }) {
       };
       settle({ model, state: "running" });
       try {
-        const { result, duration_ms } = await runProofread(model, text, csrf, controller.signal);
-        settle({ model, state: "done", version: result.version, findings: result.output.findings, duration_ms });
+        const { result, duration_ms } = await runProofread(
+          current.version,
+          model,
+          text,
+          csrf,
+          controller.signal,
+        );
+        const { findings, glossary = null, checks } = result.output;
+        const terms = checks?.terminology && { glossary, status: checks.terminology.status };
+        settle({ model, state: "done", version: result.version, findings, terms, duration_ms });
       } catch (error) {
         const code = error instanceof ApiError ? error.code : undefined;
         settle({ model, state: "failed", code, message: explain(error as Error, FAILED) });
@@ -129,13 +168,10 @@ export function Evaluate({ csrf }: { csrf: string }) {
 
   return (
     <>
-      <div className="grid gap-1">
-        <h2 className="text-lg font-semibold">Evaluate</h2>
-        <p className="text-sm text-muted-foreground">
-          See which contradictions <code>publishing.proofread</code> finds in one Turkish text, with one or two local
-          models. Results and marks stay on this page and are lost when you reload or sign out.
-        </p>
-      </div>
+      <p className="text-sm text-muted-foreground">
+        See which contradictions <code>publishing.proofread</code> finds in one Turkish text, with one or two local
+        models. The text, results and marks are never stored. They are lost when you reload or sign out.
+      </p>
 
       <Card>
         <CardHeader>
@@ -188,10 +224,34 @@ export function Evaluate({ csrf }: { csrf: string }) {
 
       <Card>
         <CardHeader>
-          <CardTitle>Models</CardTitle>
+          <CardTitle>Version and models</CardTitle>
           <CardDescription>Choose one or two local models. Both receive the same text.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
+          <div className="grid gap-2">
+            <h4 id="version" className="text-sm font-medium">
+              Version
+            </h4>
+            <RadioGroup
+              aria-labelledby="version"
+              value={version}
+              disabled={running}
+              onValueChange={(next) => {
+                setVersion(String(next));
+                setPlan(undefined);
+              }}
+            >
+              {VERSIONS.map((value) => (
+                <Field key={value} className="grid-cols-[auto_1fr] items-center gap-x-3">
+                  <RadioGroupItem value={value} className="border-muted-foreground" />
+                  <FieldLabel>
+                    {value}
+                    {value === "0.2.0" && " with terminology"}
+                  </FieldLabel>
+                </Field>
+              ))}
+            </RadioGroup>
+          </div>
           {targets.isPending && <p role="status">Loading the local models…</p>}
           {targets.isError && <FormError>The models could not be loaded. {explain(targets.error)}</FormError>}
           {targets.isLoadingError && (
@@ -239,8 +299,6 @@ export function Evaluate({ csrf }: { csrf: string }) {
     </>
   );
 }
-
-const reason = (code = "") => REFUSED[code] ?? "The operator has not approved this model.";
 
 function Plan({ plan, chosen, onRun }: { plan: Preview; chosen: string[]; onRun: () => void }) {
   const rows = chosen.map((model) => plan.targets.find((target) => target.model === model) ?? { model, allowed: false, reason: "" });

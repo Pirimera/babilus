@@ -126,7 +126,7 @@ async fn embed(
     headers: HeaderMap,
     body: Result<Json<Input>, JsonRejection>,
 ) -> Result<Json<Value>, Error> {
-    let policy = app.stores.authenticate(&headers).await?;
+    let policy = app.stores.authenticate_app(&headers).await?;
     let Json(req) = body.map_err(|_| Error::invalid())?;
     let tenant = app
         .stores

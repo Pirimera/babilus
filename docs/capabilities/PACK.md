@@ -2,7 +2,7 @@
 
 [Katalog](README.md) · [Ürün yol haritası](../roadmap/README.md)
 
-**Deneysel dosya biçimi.** [Örnek paketler](../../capabilities/README.md) [bildirim şeması](../../contracts/schemas/evidence-pack.v1.json) ile çevrimdışı doğrulanır. [Paketleri çevrimdışı deneyin](../../examples/quickstart/README.md). B06 okuyucusu bir geliştirme aracıdır. Geçitler bu dizini taramaz. Çalışan `legal.clauses` 0.1.0, [`publishing.brief` 0.1.0](../development/capability-api.md#kaynaklı-editoryal-özet) ve [`publishing.proofread` 0.1.0](../development/capability-api.md#metin-içi-tutarlılık-denetimi) için sürüm, içerik özeti ve çalışma biçimleri sabittir. Bu metin [mevcut yapılandırma yükleyicisini](../../config/README.md) veya [API sözleşmesini](../../contracts/openapi.yaml) değiştirmez. Aşağıdaki örneği doğrudan çalışan yapılandırmaya eklemeyin.
+**Deneysel dosya biçimi.** [Örnek paketler](../../capabilities/README.md) [bildirim şeması](../../contracts/schemas/evidence-pack.v1.json) ile çevrimdışı doğrulanır. [Paketleri çevrimdışı deneyin](../../examples/quickstart/README.md). B06 okuyucusu bir geliştirme aracıdır. Geçitler bu dizini taramaz. Çalışan `legal.clauses` 0.1.0, [`publishing.brief` 0.1.0](../development/capability-api.md#kaynaklı-editoryal-özet) ve [`publishing.proofread` 0.1.0](../development/capability-api.md#metin-içi-tutarlılık-denetimi) ile [0.2.0](../development/capability-api.md#terim-denetimi) için sürüm, içerik özeti ve çalışma biçimleri sabittir. Bu metin [mevcut yapılandırma yükleyicisini](../../config/README.md) veya [API sözleşmesini](../../contracts/openapi.yaml) değiştirmez. Aşağıdaki örneği doğrudan çalışan yapılandırmaya eklemeyin.
 
 ### Çalışan sürümü doğrulama
 
@@ -22,7 +22,7 @@ Paket, çalışma ortamının desteklediği bir sonuç davranışını kullanıy
 3. `tools/.venv/bin/python -m tools.lib.runtime_packs --write` komutunu çalıştırın ve kayıt dosyasındaki farkı inceleyin. Her girdi `entry_sha256` ile mühürlenir. Komut dışında değiştirilen veya desteklenmeyen davranış isteyen girdi çalışmaz.
 4. Geçidi ve tüketiciyi birlikte yeniden paketleyin. Operatör, kurum politikasında `capability.<kimlik>@<sürüm>` iznini açar. Kuyruk için alıcı izni de gerekir.
 
-Paketi kopyalamak, sabitlemek veya imaja eklemek hiçbir kuruma izin vermez. Yeni bir sonuç davranışı bu yolla eklenemez. İncelenmiş Rust kodu gerektirir. `terminology` denetim adı, sözlük kaynağı desteklenene kadar bildirimde reddedilir.
+Paketi kopyalamak, sabitlemek veya imaja eklemek hiçbir kuruma izin vermez. Yeni bir sonuç davranışı bu yolla eklenemez. İncelenmiş Rust kodu gerektirir. `terminology` denetimini geçit yürütür. Paket bunu `glossary_findings` davranışıyla seçer ve `checks` içinde yazmaz.
 
 Paket şemasında 64 kaynağa kadar izin vardır. [HTTP sınırı](../development/capability-api.md#kaynaklı-editoryal-özet) sekiz kaynaktır. Bildirimdeki `job` kipi tek başına kuyruğu açmaz. Sürüm iznini geri almak için kurumun tam politikasını eşitleyin.
 
@@ -89,15 +89,15 @@ Bu talimat, erişim ve çıktı denetimlerinin yerine geçmez. Kurumun izin verm
 | Denetim | Kabul edilen biçim |
 | --- | --- |
 | Bildirim | `format_version` tam sayı 1. Paket sürümü üç sayısal bileşen içerir. Deneysel 0.x ve ilk ana sürüm 1.x desteklenir. Örneğin `0.1.0` geçerlidir. Başında gereksiz sıfır olan bileşenler reddedilir. |
-| Yerleşim | Depoda `capabilities/alan/görev` yolu `alan.görev` kimliğine karşılık gelir. [Örnek dizindeki](../../capabilities/publishing/brief/) 11 dosya gereklidir. Her dosya boş olmayan UTF-8 metin olmalıdır. Dosya başına üst sınır 1 MiB. Ek dosya, simgesel bağlantı, yinelenen JSON veya YAML anahtarı ve YAML takma adı reddedilir. |
+| Yerleşim | Depoda `capabilities/alan/görev` yolu `alan.görev` kimliğine karşılık gelir. Aynı görevin sonraki sürümü `alan/görev-sürüm` dizininde durur, örneğin `publishing/proofread-0.2.0`. [Örnek dizindeki](../../capabilities/publishing/brief/) 11 dosya gereklidir. Her dosya boş olmayan UTF-8 metin olmalıdır. Dosya başına üst sınır 1 MiB. Ek dosya, simgesel bağlantı, yinelenen JSON veya YAML anahtarı ve YAML takma adı reddedilir. |
 | Dil | `tr` ve `en` anahtarları sırasıyla `prompts/tr.md` ve `prompts/en.md` dosyalarına bağlıdır. `pack.prompt("en")` yüklenen metni verir. Tanımsız dilde hata döner. Çeviri kalitesini alan inceleyicisi değerlendirir. |
-| Şema | Girdi ve çıktı birer kapalı JSON nesnesidir. Okuyucu JSON Schema 2020-12 kullanır. `$schema` verilirse yalnızca kökteki standart taslak tanımlayıcısı kabul edilir. Bu adresten indirme yapılmaz. Düzenli ifadeler mevcut boş olmayan metin, sürümlü kaynak ve belge sürümü biçimleriyle sınırlıdır. |
-| Bulgular | `document_findings` vakalarında `sources` yerine `input` bulunur. Beklenen her konum belgedeki metinle birebir eşleşmelidir. |
+| Şema | Girdi ve çıktı birer kapalı JSON nesnesidir. Okuyucu JSON Schema 2020-12 kullanır. `$schema` verilirse yalnızca kökteki standart taslak tanımlayıcısı kabul edilir. Bu adresten indirme yapılmaz. Düzenli ifadeler mevcut boş olmayan metin, sürümlü kaynak, belge sürümü ve sözlük maddesi biçimleriyle sınırlıdır. |
+| Bulgular | `document_findings` vakalarında `sources` yerine `input` bulunur. Beklenen her konum belgedeki metinle birebir eşleşmelidir. `glossary_findings` vakaları ayrıca sentetik bir `glossary` taşır. Terim bulguları bu sözlükteki maddelerle eşleşmelidir. `null`, sözlüğü olmayan çalışma alanını gösterir. |
 | İçerik | Gösterim örneği ile JSONL vakaları çözümlenmiş şemalardan geçmelidir. Her vaka kimliği ve vaka içindeki kaynak sürümleri tekildir. Çıktı yalnızca ilgili girdideki kaynakları gösterebilir. |
 
 Başvuru, tek anahtarlı bir nesne olmalıdır. Örneğin `{"$ref":"#/$defs/source"}` aynı belgedeki tanımı, `{"$ref":"input.json#/$defs/source/properties/ref"}` komşu girdi şemasındaki sürümlü referans biçimini kullanır. Yalnızca `input.json` ve `output.json` içindeki nesne alanlarına gidilebilir. Her iki dosya bellekte çözülür. Eksik, uzak, döngüsel veya paket dışı başvurular ile `$id` ve dinamik başvurular reddedilir. Bir işaretçi en çok 512 karakter olabilir. Çözülen her şema için sınırlar 40 iç içe adım, 4.096 düğüm ve metin alanları ile anahtarlarında toplam 1.048.576 karakterdir.
 
-İçerik özeti [kaynak envanteri](../development/public-release.md) ile aynı yolları kullanır. Satır sonları CRLF’den LF’ye çevrilir. Sıralı her dosya için UTF-8 olarak kodlanmış `capabilities/alan/görev/dosya` yolu, bir sıfır baytı ve dosyanın 32 baytlık SHA-256 özeti birleştirilir. Bu dizinin SHA-256 değeri katalogda `sha256` olarak gösterilir. İstemler, şemalar, değerlendirme verisi ve belgeler bu hesaba dahildir. Özet bir yayın onayı veya çalışma izni sağlamaz.
+İçerik özeti [kaynak envanteri](../development/public-release.md) ile aynı yolları kullanır. Satır sonları CRLF’den LF’ye çevrilir. Sıralı her dosya için UTF-8 olarak kodlanmış `capabilities/alan/görev/dosya` yolu (sürümlü dizinde `görev-sürüm`), bir sıfır baytı ve dosyanın 32 baytlık SHA-256 özeti birleştirilir. Bu dizinin SHA-256 değeri katalogda `sha256` olarak gösterilir. İstemler, şemalar, değerlendirme verisi ve belgeler bu hesaba dahildir. Özet bir yayın onayı veya çalışma izni sağlamaz.
 
 ## 3. Örnek ve çıktı sözleşmesi
 

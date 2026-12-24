@@ -131,8 +131,8 @@ struct Completion {
     usage: Value,
     slot: Option<&'static str>,
     attempts: Vec<Value>,
-    /// The local engine named the requested model. Only pinned runs depend on it.
-    confirmed: bool,
+    /// The local engine's own name for the requested model. Only pinned runs depend on it.
+    confirmed: Option<String>,
 }
 
 fn usage(raw: &Value) -> Value {
@@ -220,7 +220,7 @@ async fn cache_hit(app: &Gateway, plan: &Plan, key: &str) -> Option<Completion> 
         attempts: vec![
             json!({"tier":"cache","model":model,"status":"ok","provider":"result_cache"}),
         ],
-        confirmed: false,
+        confirmed: None,
     })
 }
 
@@ -229,7 +229,7 @@ async fn infer(
     plan: &Plan,
     target: &Target,
     permit: &mut crate::gpu::Permit,
-) -> Option<(String, Value, bool)> {
+) -> Option<(String, Value, Option<String>)> {
     let _provider = crate::operations::provider_span();
     if !target.local() {
         let input = crate::cloud::Text {
@@ -249,7 +249,7 @@ async fn infer(
         )
         .await
         .ok()?;
-        return Some((response.output, usage(&response.usage), false));
+        return Some((response.output, usage(&response.usage), None));
     }
     if let Some(mode) = app.direct_text {
         let input = crate::local::Input {
@@ -302,8 +302,8 @@ async fn infer(
         return None;
     }
     let output = data["output"].as_str().filter(|s| !s.is_empty())?;
-    let confirmed = crate::local::Engine::from_worker(&data["engine"]).is_some_and(|engine| {
-        engine.answered_as(
+    let confirmed = crate::local::Engine::from_worker(&data["engine"]).and_then(|engine| {
+        engine.confirm(
             &target.model,
             target.ollama_model.as_deref(),
             &data["engine_model"],
@@ -463,13 +463,19 @@ async fn run_plan(
         crate::tenants::require_current(app, policy).await?;
     }
     let mut answer = run_chain(app, &plan, attempts).await?;
-    if plan.pinned && !answer.confirmed {
-        return Err(Error::new(
-            StatusCode::BAD_GATEWAY,
-            "MODEL_MISMATCH",
-            "The engine did not confirm that the chosen model answered",
-        )
-        .into());
+    if plan.pinned {
+        if let Some(name) = answer.confirmed.take() {
+            if let Some(last) = attempts.last_mut() {
+                last["engine_model"] = json!(name);
+            }
+        } else {
+            return Err(Error::new(
+                StatusCode::BAD_GATEWAY,
+                "MODEL_MISMATCH",
+                "The engine did not confirm that the chosen model answered",
+            )
+            .into());
+        }
     }
     if answer.usage["meter"] == "provider"
         && let Some(last) = attempts.last_mut()

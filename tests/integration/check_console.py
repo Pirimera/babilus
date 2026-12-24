@@ -176,7 +176,13 @@ class Console:
         """Everything a refused request must leave alone. Audit records are expected."""
         rows = [
             await self.db.fetch(f"SELECT * FROM {table} ORDER BY 1")
-            for table in ("tenant_policies", "console_users", "jobs", "model_installs")
+            for table in (
+                "tenant_policies",
+                "console_users",
+                "jobs",
+                "model_installs",
+                "evaluation_runs",
+            )
         ]
         return rows, await self.redis.get("platform:maintenance_mode")
 
@@ -328,7 +334,7 @@ async def roles(c, sessions):
         if any("consoleSession" in item for item in spec.get("security") or [])
         and name not in ("deleteConsoleSession", "streamServiceLogs")
     ]
-    assert len(operations) == 48 + 8 - 2
+    assert len(operations) == 67 + 8 - 2
     before = await c.state()
     for name, method, path, spec in operations:
         required = spec.get("x-required-role", "viewer")

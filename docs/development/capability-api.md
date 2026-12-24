@@ -1,6 +1,6 @@
 # Yetenek API’siyle alıntı denetimi ve yerel özetler
 
-**Sürüm koşulu.** 014 veya sonraki şema gerekir. Güncel imajlar 016 ister. 010'dan yükseltirken
+**Sürüm koşulu.** 014 veya sonraki şema gerekir. Güncel imajlar 019 ister. 010'dan yükseltirken
 [011–014 geçişlerini birlikte uygulayın](../deployment/README.md#schema-014-compatibility-rehearsal).
 Tek bir yeteneğin iznini açmak veya kaldırmak ek şema değişikliği gerektirmez.
 
@@ -219,7 +219,7 @@ JSON
 
 **Model isteği.** Kurumun `text_generate` istem düzenlemesi bu denetime eklenmez. Model yalnızca paketin istemini, yanıt kurallarını ve belgeyi alır. Ollama yanıtı paketin yanıt şemasına göre kısıtlar. Geçit her yanıtı yine de denetler.
 
-**Boş liste.** `checks` yalnızca tamamlanan denetimleri ve karşılaştırılan alanları listeler. Başlık yoksa `fields` yalnızca `body` içerir. HTTP 200 ile gelen boş `findings`, bu denetimlerde bulgu çıkmadığını belirtir. Metnin hatasız olduğunu göstermez. Terim sözlüğü denetimi bu sürümde yoktur.
+**Boş liste.** `checks` yalnızca tamamlanan denetimleri ve karşılaştırılan alanları listeler. Başlık yoksa `fields` yalnızca `body` içerir. HTTP 200 ile gelen boş `findings`, bu denetimlerde bulgu çıkmadığını belirtir. Metnin hatasız olduğunu göstermez. Terim denetimi [0.2.0](#terim-denetimi) ile gelir.
 
 | Sonuç | Senkron | Kuyruk |
 | --- | --- | --- |
@@ -232,11 +232,81 @@ Bu sürümde kısmi sonuç yoktur. Tek bir bulgu bile geçersizse rapor ve kulla
 
 [Karşılaştırma testi](../../tests/parity/check_proofread.py) · [Kuyruk testi](../../tests/e2e/check_proofread_jobs.py)
 
+### Terim denetimi
+
+`publishing.proofread` 0.2.0 aynı isteği alır ve kurumun etkin sözlüğünü de uygular. İzni ayrıdır: `"capability.publishing.proofread@0.2.0": true`. 0.1.0 değişmeden çalışır. Terimleri geçit bulur, sözlük modele gönderilmez. Rapordaki terim bulgusu şöyledir.
+
+```json
+{
+  "kind": "terminology", "severity": "minor", "action": "suggest",
+  "spans": [{"field": "body", "start": 43, "end": 47, "text": "link"}],
+  "replacement": "bağlantı", "preferred": "bağlantı",
+  "reason": "Sentetik örnek: okurla konuşurken Türkçe karşılığı kullanılır.",
+  "source": "yayin-tr@4/T01", "review_reason": null
+}
+```
+
+`glossary` kullanılan sürümü, `checks` her denetimin durumunu verir.
+
+| Durum | Sonuç |
+| --- | --- |
+| İki denetim de bitti | `status: complete`, `FINDINGS_REPORTED` veya `NO_FINDINGS` |
+| Sözlük yok ve zorunlu değil | `glossary: null`, `checks.terminology.status: not_configured` |
+| Sözlük zorunlu, bu dilde etkin sürüm yok | 409 `GLOSSARY_REQUIRED`, model çağrılmaz, iş oluşmaz |
+| Sözlük denetimi bitti, model yanıt vermedi | 200, `status: partial`, `PARTIAL_RESULT`. `checks.consistency.status` alanı `timeout`, `failed` veya `invalid_reply` olur |
+| 200’den fazla terim bulgusu | `status: partial`, `checks.terminology.status: limit_reached` |
+
+Kısmi raporu “bulgu yok” diye göstermeyin. Boş liste yalnızca biten denetimi anlatır. Kısmi sonuç da bir kullanım sayılır.
+
+`action: review` öneri taşımaz. `review_reason` nedeni gösterir: `inflected_form` ek almış biçim, `possible_name` olası özel ad, `possible_quotation` sınırı belirsiz alıntı, `overlapping_terms` aynı yerde iki madde. Alıntılar, adresler ve istisnalar bulgu üretmez. Türkçe sözlükte `İ` ile `i`, `I` ile `ı` eşleşir. `LINK` yazımını da yakalamak için onu ayrı bir biçim olarak ekleyin.
+
+**Ünsüz yumuşaması.** `kitap`, `ağaç`, `kanat`, `çocuk` ve `renk` maddeleri `kitabı`, `ağacı`, `kanadı`, `çocuğu` ve `rengi` biçimlerini de bulur. Bunlar `inflected_form` nedeniyle önerisiz gösterilir. Kural maddenin son ünsüzüne ve ünlüyle başlayan çekim ekine bakar, sözcüğün anlamını bilmez. Şunlar bulgu üretmez, bu yüzden boş liste bu biçimlerin geçmediğini göstermez.
+
+- Tek heceli maddeler. `at` için `adı`, `kap` için `kabı` gösterilmez. Yalnızca `renk` gibi `nk` ile bitenler yumuşar.
+- Yaygın başka bir sözcükle aynı yazılan biçimler. Örneğin `araç` için `aracı`, `kasap` için `kasaba`, `kanat` için `kanada`. [Liste](../../packages/babilus-runtime/src/glossary/matching.rs) kısadır. Listede olmayan seyrek bir eşleşme `review` olarak görünebilir.
+- `katalog` ve `kataloğu` gibi g–ğ değişimi, `burun` ve `burnu` gibi ünlü düşmesi, `saat` ve `saati` gibi ünlü uyumuna uymayan ekler ve `kitapçı` gibi yapım ekleri.
+
+Kaçan bir biçimi kendi karşılığıyla ayrı madde yapın. Yanlış eşleşen bir biçimi `exceptions` listesine yazın.
+
+Kuyruktaki iş, kabul edildiği andaki sürümü korur. Model hatasında önce denemeler tükenir, son denemede kısmi rapor oluşur.
+
+### Kurum sözlüğü
+
+Sözlük tek bir kuruma aittir. Sürümler numaralıdır ve saklanan içerik değişmez. Düzeltme, sonraki numarayla yeni taslaktır. Aşağıdaki terim sentetiktir.
+
+```bash
+cat > sozluk.json <<'JSON'
+{
+  "glossary_id": "yayin-tr",
+  "language": "tr",
+  "entries": [
+    {"id": "T01", "variants": ["link"], "preferred": "bağlantı",
+     "reason": "Sentetik örnek gerekçe.", "exceptions": ["Link Teknoloji"]}
+  ]
+}
+JSON
+base="$BABILUS_URL/v1/admin/tenants/demo/glossary"
+admin=(-fsS -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json')
+
+curl "${admin[@]}" "$base/versions" --data-binary @sozluk.json
+curl "${admin[@]}" -X POST "$base/versions/yayin-tr@1/publish"
+curl "${admin[@]}" -X PUT "$base/active" -d '{"glossary":"yayin-tr@1","required":true}'
+curl "${admin[@]}" "$base"
+```
+
+İlk yanıt sürüm numarasını ve `conflicts` listesini verir. Listede çelişki varsa yayımlama 409 `GLOSSARY_CONFLICT` döner. Dosyayı düzeltip yeniden yükleyin. Önceki sürüme dönmek için onu `active` ile seçin. `"glossary": null` seçimi kaldırır. `required` her istekte açıkça verilir.
+
+Konsol oturumunda listeyi görüntüleyici, taslağı ve maddeleri operatör, yayımlama ile seçimi yönetici açar. Denetim kaydı yalnızca sözlük kimliği ve sürümünü tutar. Sözlük başına en çok 500 madde, madde başına 20 biçim ve 20 istisna vardır.
+
+Evaluate çalıştırmaları kurum sözlüklerini kullanmaz. Aynı komutlarda kurum yerine `__platform_playground__` yazarak değerlendirme için ayrı bir sözlük yükleyin. Orada model hatası kısmi rapor değil hata olarak döner.
+
+[Sözlük testi](../../tests/parity/check_glossary.py) · [Kuyruk testi](../../tests/e2e/check_glossary_jobs.py)
+
 ### Yöneticinin model karşılaştırması
 
-Konsoldaki [Evaluate sayfası](../../apps/console/README.md#evaluate) aynı metni bir veya iki onaylı yerel modele ayrı ayrı gönderir. `GET /v1/admin/playground/capabilities/{capability_id}/versions/{version}` modelleri ve ret nedenlerini gösterir, model çağırmaz. `POST /v1/admin/playground/capabilities/{capability_id}/run` tek bir modeli sabitler. Yedek model ve sonuç önbelleği kullanılmaz. Yanıtı başka bir model verdiyse sonuç `MODEL_MISMATCH` ile reddedilir. Metin ve yanıt saklanmaz.
+Konsoldaki [Evaluate sayfası](../../apps/console/README.md#evaluate) aynı metni bir veya iki onaylı yerel modele ayrı ayrı gönderir. `GET /v1/admin/playground/capabilities/{capability_id}/versions/{version}` modelleri ve ret nedenlerini gösterir, model çağırmaz. `POST /v1/admin/playground/capabilities/{capability_id}/run` tek bir modeli sabitler. Yedek model ve sonuç önbelleği kullanılmaz. Yanıtı başka bir model verdiyse sonuç `MODEL_MISMATCH` ile reddedilir. Metin ve yanıt saklanmaz. Aynı sayfadaki [Comparisons görünümü](../../apps/console/README.md#comparisons) ise yalnız depodaki [sentetik seti](../../contracts/evaluation-sets/README.md) çalıştırır ve sonuçlarını `/v1/admin/evaluations` altında saklar.
 
-Bu işlemler kurum politikası yerine platform varsayılanlarını kullanır ve bir kurum anahtarının aynı işi yapabileceğini göstermez. Uygulamaların kullandığı yetenek API'si model seçimini reddetmeye devam eder.
+Bu işlemler kurum politikası yerine platform varsayılanlarını kullanır ve bir kurum veya uygulama anahtarının aynı işi yapabileceğini göstermez. İkisi de bu işlemlerde 401 alır. Uygulamaların kullandığı yetenek API'si model seçimini reddetmeye devam eder.
 
 ## Hata durumları
 
@@ -244,6 +314,7 @@ Bu işlemler kurum politikası yerine platform varsayılanlarını kullanır ve 
 | --- | --- |
 | 401 / 403 | Kurum anahtarını, kurumun etkinliğini ve varsa `tenant_id` değerini kontrol edin. |
 | 404 | Bilinmeyen ve izinsiz sürümler aynı `CAPABILITY_NOT_FOUND` hatasını verir. Kataloğu yenileyin. |
+| 409 | `GLOSSARY_REQUIRED` için kurumun bu dilde etkin bir [sözlüğü](#kurum-sözlüğü) olmalıdır. |
 | 422 | Girdiyi sürüm şemasına göre düzeltin. Tekrarlanan kaynak kimlikleri, sağlayıcı seçimi ve callback alanları reddedilir. |
 | 429 | Hız sınırı veya günlük kota dolmuştur. Yanıtta varsa `Retry-After` değerini izleyin. |
 | 502 | `INFERENCE_FAILED` için süre bütçesini ve işçiyi, `SCHEMA_VALIDATION_FAILED` için modelin çıktı biçimini inceleyin. |
@@ -302,7 +373,7 @@ mevcut iş saklama kurallarına tabidir. Senkron kayıt anahtarı bu işleri etk
 
 ### Kuyrukta paket çalıştırma
 
-Katalogdaki `modes` alanında `job` bulunan paketler aynı yolla kuyruğa alınır. Şu anda yalnızca `publishing.proofread` 0.1.0 bu kapsamdadır. `publishing.brief` ve `legal.clauses` eşzamanlı kalır, kuyrukta 400 döner. Politikada paketin kendi sürüm izni ve alıcı izni gerekir. `evidence.quote` izni yerine geçmez.
+Katalogdaki `modes` alanında `job` bulunan paketler aynı yolla kuyruğa alınır. Şu anda `publishing.proofread` 0.1.0 ve 0.2.0 bu kapsamdadır. `publishing.brief` ve `legal.clauses` eşzamanlı kalır, kuyrukta 400 döner. Politikada paketin kendi sürüm izni ve alıcı izni gerekir. `evidence.quote` izni yerine geçmez.
 
 ```json
 {"job_type":"capability.run","input_urls":[],"options":{"capability_id":"publishing.proofread","run":{"version":"0.1.0","locale":"tr","input":{"document_revision":"7","language":"tr","body":"Kayıtlar açıldı."}}}}

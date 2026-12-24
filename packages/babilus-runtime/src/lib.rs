@@ -11,6 +11,7 @@ mod dispatch;
 mod embedding;
 mod feedback;
 mod findings;
+mod glossary;
 mod gpu;
 mod hub;
 mod jobs;
@@ -297,7 +298,7 @@ async fn complete(
     body: Result<Json<Chat>, JsonRejection>,
 ) -> Result<Response, Error> {
     let (request, plan) = timeout(Duration::from_secs(3), async {
-        let policy = app.stores.authenticate(&headers).await?;
+        let policy = app.stores.authenticate_app(&headers).await?;
         let Json(chat) = body.map_err(|_| Error::invalid())?;
         if !chat.valid() {
             return Err(Error::invalid());
@@ -337,6 +338,7 @@ fn routes() -> Router<Gateway> {
         .merge(vision::routes())
         .merge(prompt_catalog::routes())
         .merge(tenants::routes())
+        .merge(glossary::routes())
         .merge(jobs::routes())
         .merge(voice_catalog::routes())
         .merge(platform::routes())
@@ -395,19 +397,23 @@ async fn serve(state: Gateway) -> Result<(), StartupError> {
         }
         None => None,
     };
+    capabilities::schedule(state.clone(), stop.clone());
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
         .map_err(|_| StartupError("signal"))?;
+    let signalled = stop.clone();
     tokio::spawn(async move {
         tokio::select! { _=term.recv()=>(), _=tokio::signal::ctrl_c()=>() }
-        stop.cancel();
+        signalled.cancel();
     });
-    tokio::try_join!(public, async {
+    let result = tokio::try_join!(public, async {
         match console {
             Some(server) => server.await,
             None => Ok(()),
         }
-    })
-    .map(|_| ())
+    });
+    // A failed listener must also end the background work.
+    stop.cancel();
+    result.map(|_| ())
 }
 
 #[cfg(test)]

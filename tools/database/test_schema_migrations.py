@@ -576,7 +576,11 @@ async def test_run_upgrade(postgres_pool: asyncpg.Pool, tmp_path: Path) -> None:
         before = await _snapshot(conn)
         await conn.execute("""
            DROP FUNCTION finish_capability, delivery_allowed, record_run_outcome,
-                         evaluation_events, purge_capability_history;
+                         evaluation_events, purge_capability_history, app_access_allows;
+           ALTER TABLE jobs DROP COLUMN access_idempotency_key,
+               DROP COLUMN access_secret_id, DROP COLUMN access_id;
+           DROP TABLE app_access_secrets, app_access;
+           DROP TABLE evaluation_marks, evaluation_trials, evaluation_runs, evaluation_sets;
            DROP TABLE capability_attempts, capability_runs, run_outcomes,
                       model_catalog, model_catalog_sources,
                       model_favorites, model_installs,
@@ -598,6 +602,172 @@ async def test_run_upgrade(postgres_pool: asyncpg.Pool, tmp_path: Path) -> None:
             await conn.fetchval("SELECT training_until FROM feedback WHERE id='f'")
             is None
         )
+
+
+async def test_017_keeps_old_jobs_and_writes_outside_application_records(
+    postgres_pool: asyncpg.Pool, tmp_path: Path
+) -> None:
+    # The statement releases before 017 use to accept a job.
+    accept = """
+        INSERT INTO jobs(id, tenant_id, job_type, payload_json, idempotency_key)
+        VALUES ($1, 'first', 'recognize', '{}', 'same')
+        ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL
+        DO NOTHING RETURNING id
+    """
+    record = "00000000-0000-4000-8000-000000000001"
+    async with _isolated(postgres_pool) as conn:
+        await migrate(conn, apply=True)
+        after = await _snapshot(conn)
+        await conn.execute("""
+           DROP TABLE job_glossaries, glossary_selection, glossary_versions;
+           DROP FUNCTION keep_glossary_version;
+           DROP FUNCTION app_access_allows;
+           ALTER TABLE jobs DROP COLUMN access_idempotency_key,
+               DROP COLUMN access_secret_id, DROP COLUMN access_id;
+           DROP TABLE app_access_secrets, app_access;
+           DROP TABLE evaluation_marks, evaluation_trials, evaluation_runs, evaluation_sets;
+           DELETE FROM schema_migrations WHERE version>=17;
+        """)
+        await _insert(conn, "first", DIGEST)
+        assert await conn.fetchval(accept, "old") == "old"
+        before = await _snapshot(conn)
+        shutil.copytree(DEPLOY_DIR / "migrations", tmp_path / "migrations")
+        with (tmp_path / "migrations/017_applications.sql").open("a") as migration:
+            migration.write("SELECT 1/0;")
+        with pytest.raises(asyncpg.DivisionByZeroError):
+            await migrate(conn, apply=True, deploy_dir=tmp_path)
+        assert await _snapshot(conn) == before
+
+        assert await migrate(conn, apply=True) == VERSIONS[16:]
+        upgraded = await _snapshot(conn)
+        for label in ("columns", "indexes", "constraints", "triggers", "history"):
+            assert upgraded[label] == after[label], label
+        assert await conn.fetchval("SELECT access_id IS NULL FROM jobs WHERE id='old'")
+        assert await conn.fetchval(accept, "repeat") is None
+        await conn.execute(
+            """INSERT INTO app_access(id, tenant_id, name, permissions)
+               VALUES ($1::text::uuid, 'first', 'example', '{content_enrich}')""",
+            record,
+        )
+        # An application may use the same idempotency key without meeting the old job.
+        application = """
+            INSERT INTO jobs(id, tenant_id, job_type, payload_json, access_id,
+                             access_idempotency_key, idempotency_key)
+            VALUES ($1, 'first', 'recognize', '{}', $2::text::uuid, 'same', $3)
+        """
+        await conn.execute(application, "app", record, None)
+        with pytest.raises(asyncpg.UniqueViolationError):
+            await conn.execute(application, "again", record, None)
+        for owner, key in ((None, None), (record, "both")):
+            with pytest.raises(asyncpg.CheckViolationError):
+                await conn.execute(application, "invalid", owner, key)
+
+
+async def test_018_stores_synthetic_sets_only(
+    postgres_pool: asyncpg.Pool, tmp_path: Path
+) -> None:
+    run = "00000000-0000-4000-8000-00000000000"
+    insert = """
+        INSERT INTO evaluation_sets(sha256, set_id, version, title, capability_id, synthetic, cases)
+        VALUES (repeat($1, 64), 'set', $1, 'Set', 'publishing.proofread', $2, '[]')
+    """
+    start = """
+        INSERT INTO evaluation_runs(id, set_sha256, capability_version, capability_sha256,
+                                    targets, repeats, created_by)
+        VALUES ($1::text::uuid, repeat('a', 64), '0.1.0', 'x', '[{}]', $2, 'user:ada')
+    """
+    async with _isolated(postgres_pool) as conn:
+        await migrate(conn, apply=True)
+        after = await _snapshot(conn)
+        await conn.execute("""
+           DROP TABLE job_glossaries, glossary_selection, glossary_versions;
+           DROP FUNCTION keep_glossary_version;
+           DROP TABLE evaluation_marks, evaluation_trials, evaluation_runs, evaluation_sets;
+           DELETE FROM schema_migrations WHERE version>=18;
+        """)
+        before = await _snapshot(conn)
+        shutil.copytree(DEPLOY_DIR / "migrations", tmp_path / "migrations")
+        with (tmp_path / "migrations/018_evaluation_runs.sql").open("a") as migration:
+            migration.write("SELECT 1/0;")
+        with pytest.raises(asyncpg.DivisionByZeroError):
+            await migrate(conn, apply=True, deploy_dir=tmp_path)
+        assert await _snapshot(conn) == before
+        assert await migrate(conn, apply=True) == VERSIONS[17:]
+        assert await _snapshot(conn) == after
+
+        await conn.execute(insert, "a", True)
+        with pytest.raises(asyncpg.CheckViolationError):
+            await conn.execute(insert, "b", False)
+        await conn.execute(start, run + "1", 3)
+        with pytest.raises(asyncpg.UniqueViolationError):
+            await conn.execute(start, run + "2", 1)
+        await conn.execute(
+            "UPDATE evaluation_runs SET state='cancelled', finished_at=now()"
+        )
+        with pytest.raises(asyncpg.CheckViolationError):
+            await conn.execute(start, run + "2", 4)
+        await conn.execute(start, run + "2", 1)
+        await conn.execute(f"""
+            INSERT INTO evaluation_trials(run_id, position, case_id, slot, repeat, state, findings)
+            VALUES ('{run}1', 1, 'a', 'A', 1, 'answered', '[]');
+            INSERT INTO evaluation_marks(run_id, position, finding, verdict, marked_by)
+            VALUES ('{run}1', 1, 1, 'false', 'user:ada');
+            DELETE FROM evaluation_runs WHERE id='{run}1';
+        """)
+        assert not await conn.fetchval("SELECT count(*) FROM evaluation_marks")
+
+
+async def test_019_keeps_published_versions_and_rolls_back_as_one(
+    postgres_pool: asyncpg.Pool, tmp_path: Path
+) -> None:
+    async with _isolated(postgres_pool) as conn:
+        await migrate(conn, apply=True)
+        await conn.execute("""
+           DROP TABLE job_glossaries, glossary_selection, glossary_versions;
+           DROP FUNCTION keep_glossary_version;
+           DELETE FROM schema_migrations WHERE version=19;
+        """)
+        await _insert(conn, "first", DIGEST)
+        before = await _snapshot(conn)
+        shutil.copytree(DEPLOY_DIR / "migrations", tmp_path / "migrations")
+        with (tmp_path / "migrations/019_glossary.sql").open("a") as migration:
+            migration.write("SELECT 1/0;")
+        with pytest.raises(asyncpg.DivisionByZeroError):
+            await migrate(conn, apply=True, deploy_dir=tmp_path)
+        assert await _snapshot(conn) == before
+        assert await migrate(conn, apply=True) == [19]
+
+        await conn.execute("""
+           INSERT INTO glossary_versions(tenant_id,glossary_id,version,language,entries)
+           SELECT 'first','yayin-tr',n,'tr','[{"id":"T01"}]' FROM generate_series(1,2) n
+        """)
+        for column, value in (("entries", "[]"), ("language", "en"), ("version", "9")):
+            with pytest.raises(asyncpg.RaiseError):
+                await conn.execute(
+                    f"UPDATE glossary_versions SET {column}='{value}' WHERE version=1"
+                )
+        publish = "UPDATE glossary_versions SET published_at=now() WHERE version=1"
+        assert await conn.execute(publish) == "UPDATE 1"
+        for change in (publish, publish.replace("now()", "NULL")):
+            with pytest.raises(asyncpg.RaiseError):
+                await conn.execute(change)
+
+        select = """INSERT INTO glossary_selection(tenant_id,glossary_id,version,required)
+                    VALUES ($1,$2,$3,true)"""
+        for owner, name, number in (
+            ("second", "yayin-tr", 1),
+            ("first", "yayin-tr", 3),
+        ):
+            with pytest.raises(asyncpg.ForeignKeyViolationError):
+                await conn.execute(select, owner, name, number)
+        with pytest.raises(asyncpg.CheckViolationError):
+            await conn.execute(select, "first", "yayin-tr", None)
+        await conn.execute(select, "first", "yayin-tr", 1)
+        with pytest.raises(asyncpg.UniqueViolationError):
+            await conn.execute(select, "first", "yayin-tr", 2)
+        # A version that a workspace or a job uses stays.
+        with pytest.raises(asyncpg.ForeignKeyViolationError):
+            await conn.execute("DELETE FROM glossary_versions WHERE version=1")
 
 
 async def test_evaluation_tenant_and_retention(postgres_pool: asyncpg.Pool) -> None:

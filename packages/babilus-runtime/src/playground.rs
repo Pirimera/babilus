@@ -12,20 +12,25 @@ pub enum Access {
     Playground,
 }
 
+/// Platform defaults instead of a tenant policy. No provider outside this site is allowed.
+pub(crate) fn defaults(app: &Gateway) -> Value {
+    json!({
+        "tenant_id": PLAYGROUND, "enabled": true,
+        "quota": {"daily_requests": app.config.playground_daily_requests},
+        "features": {"text": true, "vision": true},
+        "cloud_fallback": {"enabled": false},
+        "latency_policy": {"max_wait_seconds": 45}
+    })
+}
+
 impl Access {
     pub async fn policy(self, app: &Gateway, headers: &HeaderMap) -> Result<Value, Error> {
         match self {
-            Self::Tenant => app.stores.authenticate(headers).await,
+            Self::Tenant => app.stores.authenticate_app(headers).await,
             Self::Playground => {
                 app.admin(headers)?;
                 app.stores.enforce_rate(PLAYGROUND).await?;
-                Ok(json!({
-                    "tenant_id": PLAYGROUND, "enabled": true,
-                    "quota": {"daily_requests": app.config.playground_daily_requests},
-                    "features": {"text": true, "vision": true},
-                    "cloud_fallback": {"enabled": false},
-                    "latency_policy": {"max_wait_seconds": 45}
-                }))
+                Ok(defaults(app))
             }
         }
     }

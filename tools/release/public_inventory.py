@@ -29,6 +29,7 @@ PACKS = {
     "capabilities/marketing/claim_check": "3c5478ba64a47de2c1668270ea736d083b4b0c14cdc543bb0b179f697252ca80",
     "capabilities/publishing/brief": "b74aa864b6f598ed098dd88dcc11624cf5de5e621888a5f9aaa274930f2e963e",
     "capabilities/publishing/proofread": "afa96b36d51c738193f4655bdb823c5c90688b1ea0020202017901c2d82ca43d",
+    "capabilities/publishing/proofread-0.2.0": "3fb22bfaaf2df47d7509a50b7e877aa8d92bf8a35d5356e00463adc09806b404",
     "capabilities/sales/follow_up": "feb501eb31fc2dc1df1e23454f8b25bb1f23c001d46202cab65088cdfcc3ab52",
 }
 PACK_FILES = (
@@ -173,6 +174,7 @@ def category(path: str, entry: Entry) -> str:
             "config/voices/",
             "config/prompts/",
             "contracts/test-vectors/",
+            "contracts/evaluation-sets/",
             "tests/fixtures/",
         )
     ):

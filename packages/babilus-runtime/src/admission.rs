@@ -151,7 +151,29 @@ impl Stores {
         Self::connection(&self.redis_client).await
     }
 
+    /// Operations on tenant-wide data. Application keys are refused, because these
+    /// records do not name the application that wrote them.
     pub async fn authenticate(&self, headers: &HeaderMap) -> Result<Value, Error> {
+        let policy = self.authenticate_app(headers).await?;
+        Self::tenant_only(&policy)?;
+        Ok(policy)
+    }
+
+    /// Refuse an application key where a request reaches tenant-wide data.
+    pub fn tenant_only(policy: &Value) -> Result<(), Error> {
+        if policy.get("_access").is_some() {
+            return Err(Error::new(
+                StatusCode::FORBIDDEN,
+                "FEATURE_DISABLED",
+                "Not available to application keys",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Accept the tenant key or an application key. The caller must check `guard` or a
+    /// capability grant before inference, and `_access` before returning stored work.
+    pub async fn authenticate_app(&self, headers: &HeaderMap) -> Result<Value, Error> {
         let credential = headers
             .get("authorization")
             .and_then(|h| h.to_str().ok())
@@ -171,17 +193,26 @@ impl Stores {
             write!(digest, "{byte:02x}").unwrap();
         }
         let db = self.pg.get().await.map_err(|_| Error::auth())?;
-        let lookup = db
-            .prepare_cached("SELECT policy_json, policy_version FROM tenant_policies WHERE api_key_hash=$1 AND tenant_id = policy_json->>'tenant_id'")
-            .await
-            .map_err(|_| Error::auth())?;
-        let row = db
-            .query_opt(&lookup, &[&digest])
-            .await
-            .map_err(|_| Error::auth())?
-            .ok_or_else(|| {
-                Error::new(StatusCode::UNAUTHORIZED, "UNAUTHORIZED", "Invalid API key")
-            })?;
+        // The narrower credential wins if a tenant policy repeats its digest.
+        let access = if credential.starts_with(crate::tenants::access::PREFIX) {
+            crate::tenants::access::find(&db, credential).await?
+        } else {
+            None
+        };
+        let row = if let Some((row, _)) = &access {
+            row
+        } else {
+            let lookup = db
+                .prepare_cached("SELECT policy_json, policy_version FROM tenant_policies WHERE api_key_hash=$1 AND tenant_id = policy_json->>'tenant_id'")
+                .await
+                .map_err(|_| Error::auth())?;
+            &db.query_opt(&lookup, &[&digest])
+                .await
+                .map_err(|_| Error::auth())?
+                .ok_or_else(|| {
+                    Error::new(StatusCode::UNAUTHORIZED, "UNAUTHORIZED", "Invalid API key")
+                })?
+        };
         let mut policy =
             crate::tenants::policy::normalize(row.try_get(0).map_err(|_| Error::auth())?)
                 .ok_or_else(Error::auth)?;
@@ -189,7 +220,7 @@ impl Stores {
         policy["_revision"] = Value::from(row.try_get::<_, i64>(1).map_err(|_| Error::auth())?);
         drop(db);
         let tenant = policy["tenant_id"].as_str().ok_or_else(Error::auth)?;
-        if policy["auth"]["api_key_hash"] != digest {
+        if access.is_none() && policy["auth"]["api_key_hash"] != digest {
             return Err(Error::auth());
         }
         if policy.get("enabled").is_some_and(|v| v != true) {
@@ -200,6 +231,9 @@ impl Stores {
             ));
         }
         self.enforce_rate(tenant).await?;
+        if let Some((_, record)) = access {
+            policy["_access"] = record;
+        }
         Ok(policy)
     }
 
@@ -255,7 +289,7 @@ impl Stores {
         if let Some(id) = requested {
             crate::require_tenant_match(policy, id)?;
         }
-        if !babilus_core::permitted(policy, features) {
+        if !babilus_core::permitted(policy, features) || !babilus_core::granted(policy, features) {
             return Err(Error::new(
                 StatusCode::FORBIDDEN,
                 "FEATURE_DISABLED",

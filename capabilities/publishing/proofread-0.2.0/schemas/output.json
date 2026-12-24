@@ -1,0 +1,448 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "description": "The gateway checks terminology and the model compares the document with itself. A\npartial report has an unfinished check. Its findings are only those of the finished\nparts, and an empty list then says nothing about the rest. glossary names the\nversion that was used. It is null when the workspace has none for this language.\n",
+  "additionalProperties": false,
+  "required": [
+    "document_revision",
+    "status",
+    "glossary",
+    "checks",
+    "findings"
+  ],
+  "properties": {
+    "document_revision": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-zA-Z0-9_.-]+$"
+    },
+    "status": {
+      "enum": [
+        "complete",
+        "partial"
+      ]
+    },
+    "glossary": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[a-zA-Z0-9_.-]+@[1-9][0-9]*$"
+    },
+    "checks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "consistency",
+        "terminology"
+      ],
+      "properties": {
+        "consistency": {
+          "type": "object",
+          "description": "An unfinished comparison has no fields and no findings.",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "fields"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "complete",
+                "timeout",
+                "failed",
+                "invalid_reply"
+              ]
+            },
+            "fields": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "title",
+                  "body"
+                ]
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "status": {
+                "const": "complete"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "fields": {
+                "minItems": 1
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "fields": {
+                "maxItems": 0
+              }
+            }
+          }
+        },
+        "terminology": {
+          "type": "object",
+          "description": "limit_reached means that only the first 200 terminology findings are listed.\nnot_configured means that no glossary was used.\n",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "fields"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "complete",
+                "limit_reached",
+                "not_configured"
+              ]
+            },
+            "fields": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "title",
+                  "body"
+                ]
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "status": {
+                "const": "not_configured"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "fields": {
+                "maxItems": 0
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "fields": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "maxItems": 250,
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "A proposal for an editor. review never carries a replacement.",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "severity",
+              "action",
+              "spans",
+              "replacement",
+              "reason"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "meaning_conflict"
+                ]
+              },
+              "severity": {
+                "enum": [
+                  "major",
+                  "minor"
+                ]
+              },
+              "action": {
+                "enum": [
+                  "review"
+                ]
+              },
+              "spans": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 8,
+                "uniqueItems": true,
+                "items": {
+                  "type": "object",
+                  "description": "An exact range of one submitted field. Offsets count Unicode code points\nfrom zero in the unmodified text. start is inclusive and end is exclusive.\n",
+                  "additionalProperties": false,
+                  "required": [
+                    "field",
+                    "start",
+                    "end",
+                    "text"
+                  ],
+                  "properties": {
+                    "field": {
+                      "enum": [
+                        "title",
+                        "body"
+                      ]
+                    },
+                    "start": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "end": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512
+                    }
+                  }
+                }
+              },
+              "replacement": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 512
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "pattern": "\\S"
+              }
+            },
+            "if": {
+              "properties": {
+                "action": {
+                  "const": "suggest"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "replacement": {
+                  "type": "string"
+                },
+                "spans": {
+                  "maxItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "replacement": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "One unwanted form from the glossary. suggest carries text that can replace the span.\nreview carries none and review_reason names what an editor has to decide.\n",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "severity",
+              "action",
+              "spans",
+              "replacement",
+              "preferred",
+              "reason",
+              "source",
+              "review_reason"
+            ],
+            "properties": {
+              "kind": {
+                "const": "terminology"
+              },
+              "severity": {
+                "const": "minor"
+              },
+              "action": {
+                "enum": [
+                  "review",
+                  "suggest"
+                ]
+              },
+              "spans": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 1,
+                "items": {
+                  "type": "object",
+                  "description": "An exact range of one submitted field. Offsets count Unicode code points\nfrom zero in the unmodified text. start is inclusive and end is exclusive.\n",
+                  "additionalProperties": false,
+                  "required": [
+                    "field",
+                    "start",
+                    "end",
+                    "text"
+                  ],
+                  "properties": {
+                    "field": {
+                      "enum": [
+                        "title",
+                        "body"
+                      ]
+                    },
+                    "start": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "end": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512
+                    }
+                  }
+                }
+              },
+              "replacement": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 512
+              },
+              "preferred": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "pattern": "\\S"
+              },
+              "source": {
+                "type": "string",
+                "description": "Glossary version and entry.",
+                "pattern": "^[a-zA-Z0-9_-]+@[1-9][0-9]*/[a-zA-Z0-9_-]+$"
+              },
+              "review_reason": {
+                "enum": [
+                  "possible_quotation",
+                  "overlapping_terms",
+                  "inflected_form",
+                  "possible_name",
+                  null
+                ]
+              }
+            },
+            "if": {
+              "properties": {
+                "action": {
+                  "const": "suggest"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "replacement": {
+                  "type": "string"
+                },
+                "review_reason": {
+                  "type": "null"
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "replacement": {
+                  "type": "null"
+                },
+                "review_reason": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "status": {
+        "const": "complete"
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "checks": {
+        "properties": {
+          "consistency": {
+            "properties": {
+              "status": {
+                "const": "complete"
+              }
+            }
+          },
+          "terminology": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "complete",
+                  "not_configured"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "checks": {
+        "anyOf": [
+          {
+            "properties": {
+              "consistency": {
+                "properties": {
+                  "status": {
+                    "enum": [
+                      "timeout",
+                      "failed",
+                      "invalid_reply"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "properties": {
+              "terminology": {
+                "properties": {
+                  "status": {
+                    "const": "limit_reached"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

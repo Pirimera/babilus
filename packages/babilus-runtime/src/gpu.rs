@@ -175,7 +175,11 @@ pub(crate) async fn active(app: &Gateway) -> Value {
 /// Dropping the last receiver notifies the independent cleanup task, even when a
 /// caller times out while Redis is answering SET or a browser closes an SSE stream.
 #[derive(Default)]
-pub(crate) struct Permit(Option<watch::Receiver<bool>>, Option<Arc<Open>>);
+pub(crate) struct Permit(
+    Option<watch::Receiver<bool>>,
+    Option<Arc<Open>>,
+    Option<Demand>,
+);
 impl Permit {
     pub(crate) fn lost(&self) -> bool {
         self.0
@@ -185,7 +189,7 @@ impl Permit {
 
     /// Move the lease to the producer when it takes over a running stream.
     pub(crate) fn transfer(&mut self) -> Self {
-        Self(self.0.take(), self.1.take())
+        Self(self.0.take(), self.1.take(), self.2.take())
     }
 
     /// Hold the device for the lifetime of a producer, interrupting on ownership loss.
@@ -218,6 +222,31 @@ const SHARED: &str = "vlm-service";
 /// A steady stream of vision requests must let other groups compete for the device.
 const JOIN: Duration = Duration::from_secs(20);
 
+tokio::task_local! {
+    static BACKGROUND: ();
+}
+
+/// Run work that yields the text device to every other request.
+pub(crate) async fn background<F: Future>(work: F) -> F::Output {
+    BACKGROUND.scope((), work).await
+}
+
+/// One request of this process that waits for the text device or holds it.
+struct Demand(watch::Sender<usize>);
+
+impl Demand {
+    fn new(count: &watch::Sender<usize>) -> Self {
+        count.send_modify(|n| *n += 1);
+        Self(count.clone())
+    }
+}
+
+impl Drop for Demand {
+    fn drop(&mut self) {
+        self.0.send_modify(|n| *n -= 1);
+    }
+}
+
 struct Open {
     device: i32,
     since: Instant,
@@ -228,6 +257,7 @@ struct Open {
 pub(crate) struct Shared {
     limit: usize,
     open: Mutex<Weak<Open>>,
+    demand: watch::Sender<usize>,
 }
 
 impl Shared {
@@ -235,7 +265,20 @@ impl Shared {
         Self {
             limit,
             open: Mutex::default(),
+            demand: watch::Sender::new(0),
         }
+    }
+
+    /// The number of requests in the foreground that need the text device now.
+    pub(crate) fn demand(&self) -> watch::Receiver<usize> {
+        self.demand.subscribe()
+    }
+
+    fn join_queue(&self) -> Option<Demand> {
+        BACKGROUND
+            .try_with(|()| ())
+            .is_err()
+            .then(|| Demand::new(&self.demand))
     }
 
     fn publish(&self, device: i32, lost: watch::Receiver<bool>) -> Permit {
@@ -245,7 +288,7 @@ impl Shared {
             lost: lost.clone(),
         });
         *self.open.lock().unwrap() = Arc::downgrade(&open);
-        Permit(Some(lost), Some(open))
+        Permit(Some(lost), Some(open), None)
     }
 
     /// The lease ends when its last request ends, so a joined request extends it.
@@ -256,14 +299,18 @@ impl Shared {
             return None;
         }
         let open = slot.upgrade()?;
-        let permit = Permit(Some(open.lost.clone()), Some(open.clone()));
+        let permit = Permit(Some(open.lost.clone()), Some(open.clone()), None);
         (open.device == device && now.duration_since(open.since) < JOIN && !permit.lost())
             .then_some(permit)
     }
 }
 
+fn text(service: &str) -> bool {
+    matches!(service, "llm-service" | "vllm-llm")
+}
+
 fn budget(service: &str, remaining: Duration) -> Duration {
-    if matches!(service, "llm-service" | "vllm-llm") {
+    if text(service) {
         remaining.min((remaining / 4).clamp(Duration::from_secs(5), Duration::from_secs(15)))
     } else {
         remaining.min(Duration::from_secs(30))
@@ -278,7 +325,8 @@ pub(crate) async fn acquire(
     let start = Instant::now();
     let assignments = devices(app).await?;
     if assignments.is_empty() {
-        return Ok(Permit(None, None));
+        let demand = text(service).then(|| app.gpu_shared.join_queue()).flatten();
+        return Ok(Permit(None, None, demand));
     }
     let groups = app
         .config
@@ -287,9 +335,13 @@ pub(crate) async fn acquire(
         .map_err(|_| ())?;
     let name = group(&groups["gpu_mutex_groups"], service)?;
     if name == "light" {
-        return Ok(Permit(None, None));
+        return Ok(Permit::default());
     }
     let device = assignments[name];
+    // Counted from here, so a waiting request already interrupts background work.
+    let shares_text = group(&groups["gpu_mutex_groups"], "llm-service")
+        .is_ok_and(|text| assignments.get(text) == Some(&device));
+    let demand = shares_text.then(|| app.gpu_shared.join_queue()).flatten();
     let mut wait = Wait {
         group: name,
         status: "cancelled",
@@ -306,7 +358,9 @@ pub(crate) async fn acquire(
         Ok(Err(())) => "error",
         Ok(Ok(_)) => "acquired",
     };
-    result.map_err(|_| ())?
+    let mut permit = result.map_err(|_| ())??;
+    permit.2 = demand;
+    Ok(permit)
 }
 
 #[cfg(test)]
@@ -405,9 +459,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn background_work_sees_waiting_and_running_requests_but_not_itself() {
+        let shared = Shared::new(1);
+        let count = shared.demand();
+        assert!(background(async { shared.join_queue() }).await.is_none());
+        assert_eq!(*count.borrow(), 0);
+        let waiting = shared.join_queue();
+        assert_eq!(*count.borrow(), 1);
+        // The producer of a stream keeps the request counted until it ends.
+        let mut permit = Permit(None, None, waiting);
+        let producer = permit.transfer();
+        drop(permit);
+        assert_eq!(*count.borrow(), 1);
+        drop(producer);
+        assert_eq!(*count.borrow(), 0);
+    }
+
+    #[tokio::test]
     async fn revocation_survives_multiple_reads_and_early_disconnect() {
         let (state, rx) = watch::channel(false);
-        let mut permit = Permit(Some(rx), None);
+        let mut permit = Permit(Some(rx), None, None);
         assert_eq!(permit.run(async { 1 }).await, Ok(1));
         assert!(!permit.lost());
         state.send(true).unwrap();

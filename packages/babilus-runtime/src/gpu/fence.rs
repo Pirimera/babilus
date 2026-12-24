@@ -208,7 +208,7 @@ pub(super) async fn admit(
                 return Ok(if shared {
                     app.gpu_shared.publish(device, lost)
                 } else {
-                    Permit(Some(lost), None)
+                    Permit(Some(lost), None, None)
                 });
             }
         }
