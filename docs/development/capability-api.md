@@ -258,7 +258,15 @@ Bu sürümde kısmi sonuç yoktur. Tek bir bulgu bile geçersizse rapor ve kulla
 
 Kısmi raporu “bulgu yok” diye göstermeyin. Boş liste yalnızca biten denetimi anlatır. Kısmi sonuç da bir kullanım sayılır.
 
-`action: review` öneri taşımaz. `review_reason` nedeni gösterir: `inflected_form` ek almış biçim, `possible_name` olası özel ad, `possible_quotation` sınırı belirsiz alıntı, `overlapping_terms` aynı yerde iki madde. Alıntılar, adresler ve istisnalar bulgu üretmez. Türkçe sözlükte `İ` ile `i`, `I` ile `ı` eşleşir. `LINK` yazımını da yakalamak için onu ayrı bir biçim olarak ekleyin. Ünsüz yumuşaması gibi tanınmayan çekimler kaçabilir. Gerekirse o biçimi kendi karşılığıyla ayrı madde yapın.
+`action: review` öneri taşımaz. `review_reason` nedeni gösterir: `inflected_form` ek almış biçim, `possible_name` olası özel ad, `possible_quotation` sınırı belirsiz alıntı, `overlapping_terms` aynı yerde iki madde. Alıntılar, adresler ve istisnalar bulgu üretmez. Türkçe sözlükte `İ` ile `i`, `I` ile `ı` eşleşir. `LINK` yazımını da yakalamak için onu ayrı bir biçim olarak ekleyin.
+
+**Ünsüz yumuşaması.** `kitap`, `ağaç`, `kanat`, `çocuk` ve `renk` maddeleri `kitabı`, `ağacı`, `kanadı`, `çocuğu` ve `rengi` biçimlerini de bulur. Bunlar `inflected_form` nedeniyle önerisiz gösterilir. Kural maddenin son ünsüzüne ve ünlüyle başlayan çekim ekine bakar, sözcüğün anlamını bilmez. Şunlar bulgu üretmez, bu yüzden boş liste bu biçimlerin geçmediğini göstermez.
+
+- Tek heceli maddeler. `at` için `adı`, `kap` için `kabı` gösterilmez. Yalnızca `renk` gibi `nk` ile bitenler yumuşar.
+- Yaygın başka bir sözcükle aynı yazılan biçimler. Örneğin `araç` için `aracı`, `kasap` için `kasaba`, `kanat` için `kanada`. [Liste](../../packages/babilus-runtime/src/glossary/matching.rs) kısadır. Listede olmayan seyrek bir eşleşme `review` olarak görünebilir.
+- `katalog` ve `kataloğu` gibi g–ğ değişimi, `burun` ve `burnu` gibi ünlü düşmesi, `saat` ve `saati` gibi ünlü uyumuna uymayan ekler ve `kitapçı` gibi yapım ekleri.
+
+Kaçan bir biçimi kendi karşılığıyla ayrı madde yapın. Yanlış eşleşen bir biçimi `exceptions` listesine yazın.
 
 Kuyruktaki iş, kabul edildiği andaki sürümü korur. Model hatasında önce denemeler tükenir, son denemede kısmi rapor oluşur.
 

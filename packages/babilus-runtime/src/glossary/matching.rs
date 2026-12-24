@@ -227,6 +227,25 @@ fn tail(text: &[Letter], start: usize, end: usize, turkish: bool) -> Tail {
     Tail::Whole
 }
 
+/// Common words that a softened term would spell by chance, such as `kasaba` for `kasap`. Their
+/// own endings are covered too, because the text gives no way to tell the two apart.
+const OTHER_WORDS: [&str; 14] = [
+    "araba",
+    "aracı",
+    "başladı",
+    "denedi",
+    "denge",
+    "frengi",
+    "kanada",
+    "kapadı",
+    "kasaba",
+    "kulübe",
+    "okudu",
+    "talebe",
+    "tanıdığı",
+    "taşıdı",
+];
+
 /// False inside a word, a hyphenated compound, a mention or a tag.
 fn begins(text: &[Letter], at: usize) -> bool {
     let Some(before) = at.checked_sub(1).map(|i| text[i]) else {
@@ -394,6 +413,91 @@ impl Term {
                 .all(|(a, b)| a.ch == b.ch && (!exact_case || a.upper == b.upper))
         })
     }
+
+    /// The last consonant as it is written before a vowel. Words of one syllable mostly keep
+    /// theirs (`at` and `adı` are two words), so only `nk` counts there.
+    fn softened(&self) -> Option<char> {
+        let size = self.letters.len();
+        let last = self.letters.last()?.ch;
+        let before = self.letters[size.checked_sub(2)?].ch;
+        let syllables = self
+            .letters
+            .iter()
+            .rev()
+            .take_while(|l| l.word())
+            .filter(|l| vowel(l.ch))
+            .count();
+        match (last, before) {
+            ('k', 'n') if syllables > 0 => Some('g'),
+            _ if syllables < 2 => None,
+            ('k', v) if vowel(v) => Some('ğ'),
+            ('p', _) => Some('b'),
+            ('ç', _) => Some('c'),
+            ('t', _) => Some('d'),
+            _ => None,
+        }
+    }
+
+    /// The end of the word when the text has this term with a softened consonant and a Turkish
+    /// ending, as in `kitabı` for `kitap`.
+    fn softened_end(&self, text: &[Letter], at: usize, exact_case: bool) -> Option<usize> {
+        let end = at + self.letters.len();
+        let soft = self.softened()?;
+        let same = text
+            .get(at..end)?
+            .iter()
+            .zip(&self.letters)
+            .enumerate()
+            .all(|(i, (found, own))| {
+                let ch = if at + i + 1 == end { soft } else { own.ch };
+                found.ch == ch && (!exact_case || found.upper == own.upper)
+            });
+        if !same || !text.get(end).is_some_and(|next| vowel(next.ch)) {
+            return None;
+        }
+        let stop = end + text[end..].iter().take_while(|l| l.word()).count();
+        // A name keeps its last consonant before an apostrophe, so this is another word.
+        if text
+            .get(stop)
+            .is_some_and(|l| apostrophe(l.ch) || l.ch == '-')
+            && text.get(stop + 1).is_some_and(Letter::word)
+        {
+            return None;
+        }
+        let phrase: Vec<char> = text[at..stop].iter().map(|l| l.ch).collect();
+        let start = text[at..stop]
+            .iter()
+            .rposition(|l| !l.word())
+            .map_or(0, |i| i + 1);
+        let word: String = phrase[start..].iter().collect();
+        (!OTHER_WORDS.iter().any(|other| word.starts_with(other))
+            && inflected(&phrase, end - at, 0))
+        .then_some(stop)
+    }
+
+    /// The matched stem and the end of the word, if the text has this term here in any form.
+    fn occurs(
+        &self,
+        text: &[Letter],
+        at: usize,
+        exact_case: bool,
+        turkish: bool,
+    ) -> Option<(usize, usize)> {
+        let stem = self.letters.len();
+        if self.at(text, at, exact_case) {
+            return match tail(text, at, at + stem, turkish) {
+                Tail::Whole => Some((stem, at + stem)),
+                Tail::Inflected(end) => Some((stem, end)),
+                Tail::Other => None,
+            };
+        }
+        if !turkish {
+            return None;
+        }
+        // One letter differs, so a term that is written exactly like the text ranks higher.
+        self.softened_end(text, at, exact_case)
+            .map(|end| (stem - 1, end))
+    }
 }
 
 /// Terms by first letter, so each word start looks at a few of them.
@@ -415,13 +519,10 @@ fn index<'a>(terms: impl Iterator<Item = (usize, &'a String)>, turkish: bool) ->
 fn preferred_here(text: &[Letter], preferred: &Term, found: &Range<usize>, turkish: bool) -> bool {
     let size = preferred.letters.len();
     (found.end.saturating_sub(size + MAX_SUFFIX)..=found.start).any(|start| {
-        preferred.at(text, start, false)
-            && begins(text, start)
-            && match tail(text, start, start + size, turkish) {
-                Tail::Whole => found.end <= start + size,
-                Tail::Inflected(end) => found.end <= end,
-                Tail::Other => false,
-            }
+        begins(text, start)
+            && preferred
+                .occurs(text, start, false, turkish)
+                .is_some_and(|(_, end)| found.end <= end)
     })
 }
 
@@ -514,13 +615,8 @@ pub(crate) fn find(source: &str, entries: &[Entry], language: &str) -> Vec<Hit> 
     let exceptions = index(each(|entry| &entry.exceptions), turkish);
     for &at in &starts {
         for term in exceptions.get(&text[at].ch).into_iter().flatten() {
-            let end = at + term.letters.len();
-            if term.at(&text, at, true) {
-                match tail(&text, at, end, turkish) {
-                    Tail::Whole => raise(&mut zones, at..end, Zone::Protected),
-                    Tail::Inflected(end) => raise(&mut zones, at..end, Zone::Protected),
-                    Tail::Other => {}
-                }
+            if let Some((_, end)) = term.occurs(&text, at, true, turkish) {
+                raise(&mut zones, at..end, Zone::Protected);
             }
         }
     }
@@ -534,14 +630,8 @@ pub(crate) fn find(source: &str, entries: &[Entry], language: &str) -> Vec<Hit> 
     let mut candidates = Vec::new();
     for &at in &starts {
         for term in variants.get(&text[at].ch).into_iter().flatten() {
-            let stem = term.letters.len();
-            if !term.at(&text, at, false) {
+            let Some((stem, end)) = term.occurs(&text, at, false, turkish) else {
                 continue;
-            }
-            let end = match tail(&text, at, at + stem, turkish) {
-                Tail::Whole => at + stem,
-                Tail::Inflected(end) => end,
-                Tail::Other => continue,
             };
             let range = at..end;
             if zones[range.clone()].contains(&Zone::Protected)
@@ -725,6 +815,88 @@ mod tests {
             run("linki ve linke", &entries),
             ["linki=bağlantıyı", "linke?inflected_form"]
         );
+    }
+
+    #[test]
+    fn softened_consonants_are_shown_for_review() {
+        let one = |term: &str, text: &str| run(text, &[entry("T01", &[term], "karşılık", &[])]);
+        for (term, forms) in [
+            (
+                "kitap",
+                "kitabı kitaba kitabın kitabını kitabımızda Kitabı KİTABI",
+            ),
+            ("ağaç", "ağacı ağaca ağacın ağacından"),
+            ("renk", "rengi renge rengin renginde"),
+            ("kanat", "kanadı kanadın kanadından"),
+            ("çocuk", "çocuğu çocuğa çocuğunun"),
+            ("ana renk", "rengi"),
+        ] {
+            for form in forms.split(" ") {
+                let text = if term == "ana renk" {
+                    format!("ana {form}")
+                } else {
+                    form.into()
+                };
+                assert_eq!(
+                    one(term, &text),
+                    [format!("{text}?inflected_form")],
+                    "{term}"
+                );
+            }
+        }
+        // The hard form before a vowel, as in "sepeti", is still found.
+        assert_eq!(one("sepet", "sepeti"), ["sepeti?inflected_form"]);
+        for (term, text) in [
+            // Not before a vowel, not an ending, or against vowel harmony.
+            (
+                "kitap",
+                "kitab kitabdan kitablar kitabe kitabi kitabevi kitabımsı",
+            ),
+            ("renk", "reng renga rengarenk"),
+            ("çocuk", "çocuğumsu çocuğ"),
+            // Inside a longer word or before an apostrophe.
+            ("kitap", "elkitabı el-kitabı kitabı-link Kitabı’nın #kitabı"),
+            // One syllable: ad, kad, od, ac and eğ are other words.
+            ("at", "adı ada adın"),
+            ("kat", "kadı kadın"),
+            ("ot", "odu oda"),
+            ("saç", "sacı"),
+            ("ek", "eği"),
+            ("link", "ling lingi’den"),
+            // A k after another consonant never softens.
+            ("ahenk park", "ahenk parğı"),
+            // Another common word has the same letters.
+            ("kanat", "Kanada kanada Kanada’nın"),
+            ("arap", "araba arabada"),
+            ("araç", "aracı aracının"),
+            ("kasap", "kasaba kasabada"),
+            ("talep", "talebe"),
+            ("kulüp", "kulübe"),
+            ("denk", "denge"),
+            ("taşıt", "taşıdı"),
+        ] {
+            assert!(one(term, text).is_empty(), "{term}: {:?}", one(term, text));
+        }
+        // The exact spelling of another entry wins, and so does an entry for the form.
+        let entries = [
+            entry("T01", &["kitap"], "eser", &[]),
+            entry("T02", &["kitab"], "eser", &[]),
+            entry("T03", &["ağaç", "ağac"], "bitki", &[]),
+            entry("T04", &["rengi"], "tonu", &[]),
+            entry("T05", &["renk"], "ton", &[]),
+        ];
+        let hits = find("kitabı ağacı rengi", &entries, "tr");
+        let found: Vec<_> = hits.iter().map(|h| (h.entry, h.action.is_ok())).collect();
+        assert_eq!(found, [(1, false), (2, false), (3, true)]);
+        // Exceptions, quotations and the preferred form cover the softened form as well.
+        let entries = [entry("T01", &["kitap"], "başvuru kitap", &["Mavi Kitap"])];
+        for text in ["Mavi Kitabı açtı", "“kitabı” dedi", "başvuru kitabı"] {
+            assert!(run(text, &entries).is_empty(), "{text}");
+        }
+        assert_eq!(run("“kitabı aldı", &entries), ["kitabı?possible_quotation"]);
+        // The rule is Turkish.
+        let english = [entry("E1", &["ticket"], "pass", &[])];
+        assert!(find("tickedi", &english, "en").is_empty());
     }
 
     #[test]
