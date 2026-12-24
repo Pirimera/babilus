@@ -47,7 +47,7 @@ A failed attempt lets the gateway try the next authorized route. It never select
 - For Ollama, join the trimmed messages with a blank line. Without messages use the prompt. Send `think: false` and `num_predict`.
 - For vLLM, send the messages, `max_tokens`, `temperature` and `enable_thinking: false`. Request usage in streams.
 - Default to 1024 tokens and temperature 0.7. Chat sends its own limit of 4096.
-- In JSON mode send `format: json` to Ollama and `response_format` to vLLM.
+- In JSON mode send `format: json` to Ollama and `response_format` to vLLM. A `document_findings` pack adds its reply schema outside the client options. Ollama then receives that schema as `format`. vLLM still receives `json_object`.
 - Accept `stop` and `length` as stream endings. Reject error frames, a different model, invalid UTF-8, lines over 1 MiB and streams without an end marker. Ollama may add `:latest` to the name.
 - Return static errors only. Engine error text can repeat the prompt.
 

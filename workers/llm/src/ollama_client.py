@@ -33,7 +33,7 @@ def _payload(request: Generation, *, stream: bool) -> dict[str, object]:
         "options": {"num_predict": request.max_tokens},
     }
     if request.json_mode:
-        payload["format"] = "json"
+        payload["format"] = request.response_schema or "json"
     return payload
 
 

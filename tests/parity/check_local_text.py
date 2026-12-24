@@ -52,6 +52,14 @@ BOTH = ("chat", "stream")
 # Interrupted requests must release the engine within this time.
 RELEASE_SECONDS = 1
 MODES = ("unset", "ollama", "vllm", "auto")
+PACKS = {
+    "publishing.brief": {
+        "status": "insufficient_evidence",
+        "items": [],
+        "missing": ["Tarih"],
+    },
+    "publishing.proofread": {"findings": []},
+}
 ENRICHED = {
     "primary_topic": "Gündem",
     "summary": "Haber",
@@ -189,6 +197,10 @@ def protocol(engine):
     yield from case("reasoning-only", answer(*HIDDEN_PARTS), apis=("text",))
     enriched = json.dumps(ENRICHED, ensure_ascii=False)
     yield from case("enrich", answer(enriched), enriched, ("job",))
+    # Only the review of one document sends its own reply schema to Ollama.
+    for name, reply in PACKS.items():
+        output = json.dumps(reply)
+        yield from case(name, answer(output), output, ("pack",), body={"pack": name})
 
 
 def selection(mode):
@@ -338,6 +350,18 @@ async def text(client, auth, case):
     return result, data["output"], False
 
 
+async def pack(client, auth, case):
+    """A pinned pack with its shipped example."""
+    name = case.body["pack"]
+    path = f"/v1/capabilities/{name}"
+    detail = (await client.get(path + "/versions/0.1.0", headers=auth)).json()
+    response = await client.post(path + "/run", headers=auth, json=detail["example"])
+    assert HIDDEN not in response.text
+    data = response.json()
+    data.pop("run_id", None)
+    return {"status": response.status_code, **data}, case.shown, False
+
+
 async def job(client, auth, case, receiver):
     """Queued enrichment, from admission to the signed delivery."""
     body = {
@@ -388,6 +412,7 @@ async def run_case(case, client, auth, db, redis, engines, receiver):
             key: {"instruction": "Yaz ({locale})."}
             for key in ("text_generate", "content_enrich")
         },
+        features={f"capability.{name}@0.1.0": True for name in PACKS},
     )
     if circuits := [key async for key in redis.scan_iter("provider_circuit:*")]:
         await redis.delete(*circuits)
@@ -396,7 +421,7 @@ async def run_case(case, client, auth, db, redis, engines, receiver):
     if case.api == "job":
         call = job(client, auth, case, receiver)
     else:
-        call = (text if case.api == "text" else chat)(client, auth, case)
+        call = {"text": text, "pack": pack}.get(case.api, chat)(client, auth, case)
     entry = {}
     if case.leave:
         await leave(call, scenario)

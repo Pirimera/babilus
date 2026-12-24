@@ -8,7 +8,8 @@ from typing import Any
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from src import main
+from src import main, ollama_client
+from src.generation import Generation
 
 
 class Chunks(httpx.AsyncByteStream):
@@ -153,6 +154,21 @@ def test_stream_uses_real_deltas_and_one_http_pool(
         assert sync["temperature"] == 0.25
         assert sync["messages"] == body["options"]["messages"]
     assert sync == streamed
+
+
+def test_only_a_gateway_schema_replaces_the_json_format() -> None:
+    schema = {"type": "object", "required": ["findings"]}
+
+    def sent(**payload: Any) -> object:
+        request = Generation.from_payload({"model": "m", "prompt": "p", **payload})
+        return ollama_client._payload(request, stream=False).get("format")
+
+    json_mode = {"response_format": "json"}
+    assert sent(options=json_mode, response_schema=schema) == schema
+    assert sent(options=json_mode) == "json"
+    # Clients of the text routes fill in options.
+    assert sent(options={**json_mode, "response_schema": schema}) == "json"
+    assert sent(options={"response_format": schema}) is None
 
 
 @pytest.mark.parametrize(

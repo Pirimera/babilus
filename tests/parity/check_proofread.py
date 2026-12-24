@@ -59,7 +59,10 @@ class ProofreadWorker(Worker):
         assert payload["options"] == {"response_format": "json"}
         payload.pop("timeout_seconds")
         system, user = payload["messages"]
-        assert PACK.prompt(payload["locale"]).strip() in system["content"]
+        # The general prompt of the task asks for a new text and must not lead.
+        prompt, _, schema = system["content"].rpartition("\n")
+        assert prompt.startswith(PACK.prompt(payload["locale"]).strip())
+        assert json.loads(schema) == payload["response_schema"]
         assert user["content"].endswith(payload["input"])
         self.payloads.append(payload)
         if self.mode == "stall":

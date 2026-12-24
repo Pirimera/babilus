@@ -477,11 +477,46 @@ impl Cache<'_> {
     }
 }
 
+/// The engine request, without the target that is chosen later.
+fn request(
+    catalog: &Value,
+    policy: &Value,
+    task: &str,
+    key: &str,
+    mut body: TextRequest,
+    capability: Option<&LocalCapability<'_>>,
+) -> Value {
+    let [mut system, user] = render(catalog, policy, key, &body);
+    let schema = capability.and_then(|run| run.reply_schema.as_ref());
+    if let Some(run) = capability {
+        if schema.is_some() {
+            // The general prompt asks for a new text and contradicts a review.
+            system.clear();
+        } else {
+            system.push('\n');
+        }
+        system.push_str(run.instruction);
+    }
+    if capability.is_some() || schema::structured(key) {
+        body.options.insert("response_format".into(), json!("json"));
+    }
+    let mut payload = json!({
+        "task":task, "input":body.input, "locale":body.locale,
+        "prompt":format!("{}\n\n{}",system.trim(),user.trim()), "options":body.options,
+        "messages":[{"role":"system","content":system},{"role":"user","content":user}],
+    });
+    // Outside options, because clients of the text routes control those.
+    if let Some(schema) = schema {
+        payload["response_schema"] = schema.clone();
+    }
+    payload
+}
+
 impl Plan {
     pub async fn load(
         app: &Gateway,
         task: &str,
-        mut body: TextRequest,
+        body: TextRequest,
         policy: &Value,
         tenant: &str,
         capability: Option<&LocalCapability<'_>>,
@@ -492,23 +527,11 @@ impl Plan {
             Routing::resolve(app, task, policy),
         )?;
         let key = body.prompt_key(task).to_owned();
-        let [mut system, user] = render(&catalog, policy, &key, &body);
-        let scope = if let Some(run) = capability {
-            let scope = run.restrict(app, &mut route, policy).await?;
-            system.push('\n');
-            system.push_str(run.instruction);
-            Some(scope)
-        } else {
-            None
+        let scope = match capability {
+            Some(run) => Some(run.restrict(app, &mut route, policy).await?),
+            None => None,
         };
-        if capability.is_some() || schema::structured(&key) {
-            body.options.insert("response_format".into(), json!("json"));
-        }
-        let payload = json!({
-            "task":task, "input":body.input, "locale":body.locale,
-            "prompt":format!("{}\n\n{}",system.trim(),user.trim()), "options":body.options,
-            "messages":[{"role":"system","content":system},{"role":"user","content":user}],
-        });
+        let payload = request(&catalog, policy, task, &key, body, capability);
         let cache_key = Cache {
             revision: &policy["_revision"],
             scope,
@@ -590,6 +613,50 @@ mod tests {
         let [system, user] = render(&json!({}), &policy, "headline", &body);
         assert_eq!(system, "tenant tr Ek Tone: net.");
         assert_eq!(user, "Text:\n  Merhaba  ");
+    }
+
+    #[test]
+    fn only_a_reply_schema_replaces_the_general_prompt() {
+        let catalog =
+            json!({"default":{"tasks":{"text_generate":{"instruction":"Write in {locale}."}}}});
+        let build = |options: Value, instruction: Option<(&str, Option<Value>)>| {
+            let body = serde_json::from_value(
+                json!({"tenant_id":"t","input":"a","locale":"tr","options":options}),
+            )
+            .unwrap();
+            let run = instruction.map(|(instruction, reply_schema)| LocalCapability {
+                task: "text_generate",
+                instruction,
+                reply_schema,
+                decode: &|_| None,
+                references: &[],
+                grant: "",
+                detail: &Value::Null,
+                data_class: "public",
+            });
+            request(
+                &catalog,
+                &Value::Null,
+                "text_generate",
+                "text_generate",
+                body,
+                run.as_ref(),
+            )
+            .to_string()
+        };
+        // Exact bytes. A client cannot supply a schema through its options.
+        assert_eq!(
+            build(json!({"response_schema":{"a":1}}), None),
+            r#"{"input":"a","locale":"tr","messages":[{"content":"Write in tr.","role":"system"},{"content":"Text:\na","role":"user"}],"options":{"response_schema":{"a":1}},"prompt":"Write in tr.\n\nText:\na","task":"text_generate"}"#
+        );
+        assert_eq!(
+            build(json!({}), Some(("Cite.", None))),
+            r#"{"input":"a","locale":"tr","messages":[{"content":"Write in tr.\nCite.","role":"system"},{"content":"Text:\na","role":"user"}],"options":{"response_format":"json"},"prompt":"Write in tr.\nCite.\n\nText:\na","task":"text_generate"}"#
+        );
+        assert_eq!(
+            build(json!({}), Some(("Review.", Some(json!({"type":"object"}))))),
+            r#"{"input":"a","locale":"tr","messages":[{"content":"Review.","role":"system"},{"content":"Text:\na","role":"user"}],"options":{"response_format":"json"},"prompt":"Review.\n\nText:\na","response_schema":{"type":"object"},"task":"text_generate"}"#
+        );
     }
 
     #[test]

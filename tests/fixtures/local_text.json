@@ -2795,6 +2795,173 @@
    }
   }
  },
+ "ollama/publishing.brief/pack": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "format": "json",
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 1024
+     },
+     "prompt": "1613 characters, sha256:9b75344ff1660a6b09bf163795feebfdf4cc0d02b746b532730dfe052a2ee62e",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "capability_id": "publishing.brief",
+   "decision": {
+    "code": "INSUFFICIENT_EVIDENCE",
+    "execution": "local",
+    "external_actions": false
+   },
+   "locale": "tr",
+   "output": {
+    "items": [],
+    "missing": [
+     "Tarih"
+    ],
+    "status": "insufficient_evidence"
+   },
+   "review_status": "required",
+   "status": 200,
+   "version": "0.1.0"
+  }
+ },
+ "ollama/publishing.proofread/pack": {
+  "charged": 1,
+  "requests": [
+   [
+    "ollama",
+    "/api/generate",
+    {
+     "format": {
+      "additionalProperties": false,
+      "properties": {
+       "findings": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "action": {
+           "enum": [
+            "review"
+           ]
+          },
+          "kind": {
+           "enum": [
+            "meaning_conflict"
+           ]
+          },
+          "reason": {
+           "maxLength": 512,
+           "minLength": 1,
+           "type": "string"
+          },
+          "replacement": {
+           "maxLength": 512,
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "severity": {
+           "enum": [
+            "major",
+            "minor"
+           ]
+          },
+          "spans": {
+           "items": {
+            "additionalProperties": false,
+            "properties": {
+             "field": {
+              "enum": [
+               "title",
+               "body"
+              ]
+             },
+             "occurrence": {
+              "minimum": 1,
+              "type": "integer"
+             },
+             "text": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+             }
+            },
+            "required": [
+             "field",
+             "text"
+            ],
+            "type": "object"
+           },
+           "maxItems": 8,
+           "minItems": 2,
+           "type": "array"
+          }
+         },
+         "required": [
+          "kind",
+          "severity",
+          "action",
+          "spans",
+          "replacement",
+          "reason"
+         ],
+         "type": "object"
+        },
+        "maxItems": 50,
+        "type": "array"
+       }
+      },
+      "required": [
+       "findings"
+      ],
+      "type": "object"
+     },
+     "model": "qwen3:30b-a3b",
+     "options": {
+      "num_predict": 1024
+     },
+     "prompt": "2119 characters, sha256:718ca3f39a0d293a73dd36d4921ffe187db85e1fe33c1341b9e4186fb719c659",
+     "stream": false,
+     "think": false
+    }
+   ]
+  ],
+  "result": {
+   "capability_id": "publishing.proofread",
+   "decision": {
+    "code": "NO_FINDINGS",
+    "execution": "local",
+    "external_actions": false
+   },
+   "locale": "tr",
+   "output": {
+    "checks": {
+     "consistency": {
+      "fields": [
+       "title",
+       "body"
+      ],
+      "status": "complete"
+     }
+    },
+    "document_revision": "7",
+    "findings": [],
+    "status": "complete"
+   },
+   "review_status": "required",
+   "status": 200,
+   "version": "0.1.0"
+  }
+ },
  "ollama/reasoning-only/chat": {
   "charged": 0,
   "requests": [
@@ -5766,6 +5933,113 @@
     "prompt_tokens": 11,
     "total_tokens": 16
    }
+  }
+ },
+ "vllm/publishing.brief/pack": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 1024,
+     "messages": [
+      {
+       "content": "1444 characters, sha256:8e430b3f29ae0392399df52d16a9e2d9f39e6e8c5c1fd1fbe86bf3aa676c9cdd",
+       "role": "system"
+      },
+      {
+       "content": "Text:\n{\"sources\":[{\"ref\":\"duyuru@1\",\"text\":\"Atölye 8 Mayıs'ta açılacak.\"},{\"ref\":\"duzeltme@2\",\"text\":\"Önceki duyurudaki tarih değişti. Atölye 10 Mayıs'ta açılacak.\"}]}",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "response_format": {
+      "type": "json_object"
+     },
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "capability_id": "publishing.brief",
+   "decision": {
+    "code": "INSUFFICIENT_EVIDENCE",
+    "execution": "local",
+    "external_actions": false
+   },
+   "locale": "tr",
+   "output": {
+    "items": [],
+    "missing": [
+     "Tarih"
+    ],
+    "status": "insufficient_evidence"
+   },
+   "review_status": "required",
+   "status": 200,
+   "version": "0.1.0"
+  }
+ },
+ "vllm/publishing.proofread/pack": {
+  "charged": 1,
+  "requests": [
+   [
+    "vllm",
+    "/v1/chat/completions",
+    {
+     "chat_template_kwargs": {
+      "enable_thinking": false
+     },
+     "max_tokens": 1024,
+     "messages": [
+      {
+       "content": "1986 characters, sha256:be3e6ca0934c0a5d8641d2424c6e3d7f340e208cbc161f3eea3c1a080012cafe",
+       "role": "system"
+      },
+      {
+       "content": "Text:\n{\"document\":{\"body\":\"Zirve 13 Mayıs’ta başlayacak. Kayıtlar açıldı.\",\"language\":\"tr\",\"title\":\"Zirve 12 Mayıs’ta başlayacak\"}}",
+       "role": "user"
+      }
+     ],
+     "model": "qwen3-30b-a3b",
+     "response_format": {
+      "type": "json_object"
+     },
+     "stream": false,
+     "temperature": 0.7
+    }
+   ]
+  ],
+  "result": {
+   "capability_id": "publishing.proofread",
+   "decision": {
+    "code": "NO_FINDINGS",
+    "execution": "local",
+    "external_actions": false
+   },
+   "locale": "tr",
+   "output": {
+    "checks": {
+     "consistency": {
+      "fields": [
+       "title",
+       "body"
+      ],
+      "status": "complete"
+     }
+    },
+    "document_revision": "7",
+    "findings": [],
+    "status": "complete"
+   },
+   "review_status": "required",
+   "status": 200,
+   "version": "0.1.0"
   }
  },
  "vllm/reasoning-only/chat": {
