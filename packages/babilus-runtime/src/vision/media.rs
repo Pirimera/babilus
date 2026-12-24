@@ -2,7 +2,8 @@
 //! before opening a connection. Fixture traffic stays entirely on loopback.
 use super::Failure;
 use crate::Gateway;
-use crate::worker::bounded;
+use crate::operations::Rejection;
+use crate::worker::{bounded, encoded};
 use axum::http::header;
 use babilus_jobs::outbound::Blocked;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -22,6 +23,28 @@ static SLOTS: LazyLock<Semaphore> = LazyLock::new(|| {
     let running = crate::runtime::vision_concurrency().unwrap_or(1);
     Semaphore::new(running + 1)
 });
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Error {
+    Unavailable,
+    Rejected(Rejection),
+}
+
+impl From<Rejection> for Error {
+    fn from(reason: Rejection) -> Self {
+        Self::Rejected(reason)
+    }
+}
+
+// The synchronous vision API keeps its three provider outcomes.
+impl From<Error> for Failure {
+    fn from(error: Error) -> Self {
+        match error {
+            Error::Unavailable => Self::Unavailable,
+            Error::Rejected(_) => Self::Failed,
+        }
+    }
+}
 
 pub(crate) struct Image {
     pub data: String,
@@ -46,131 +69,155 @@ pub(super) async fn validate(app: &Gateway, value: &str) -> Result<Url, &'static
         })
 }
 
-async fn download(
-    policy: &babilus_jobs::outbound::Policy,
-    mut url: Url,
-) -> Result<Vec<u8>, Failure> {
+async fn download(policy: &babilus_jobs::outbound::Policy, mut url: Url) -> Result<Vec<u8>, Error> {
     for _ in 0..=5 {
         let response = policy
             .get_media(&url)
             .await
             .map_err(|err| match err {
-                Blocked::Transport | Blocked::Unresolved => Failure::Unavailable,
-                _ => Failure::Failed,
+                Blocked::Transport | Blocked::Unresolved => Error::Unavailable,
+                _ => Rejection::SourceUrl.into(),
             })?
             .header(header::ACCEPT_ENCODING, "identity")
             .send()
             .await
-            .map_err(|_| Failure::Unavailable)?;
+            .map_err(|_| Error::Unavailable)?;
         let status = response.status();
         if matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308) {
             let location = response
                 .headers()
                 .get(header::LOCATION)
                 .and_then(|s| s.to_str().ok())
-                .ok_or(Failure::Failed)?;
+                .ok_or(Rejection::SourceUrl)?;
             if location.contains('\\') || location.chars().any(char::is_control) {
-                return Err(Failure::Failed);
+                return Err(Rejection::SourceUrl.into());
             }
-            let next = url.join(location).map_err(|_| Failure::Failed)?;
+            let next = url.join(location).map_err(|_| Rejection::SourceUrl)?;
             if url.scheme() == "https" && next.scheme() == "http" {
-                return Err(Failure::Failed);
+                return Err(Rejection::SourceUrl.into());
             }
             url = next;
             continue;
         }
         if status.is_server_error() || matches!(status.as_u16(), 408 | 429) {
-            return Err(Failure::Unavailable);
+            return Err(Error::Unavailable);
         }
         if !status.is_success() {
-            return Err(Failure::Failed);
-        }
-        return bounded(response, MAX_IMAGE_BYTES).await.map_err(|error| {
-            if error == Failure::Invalid {
-                Failure::Failed
-            } else {
-                error
+            return Err(match status.as_u16() {
+                401 | 403 => Rejection::SourceForbidden,
+                404 | 410 => Rejection::SourceNotFound,
+                _ => Rejection::SourceHttp,
             }
-        });
+            .into());
+        }
+        if encoded(&response) {
+            return Err(Rejection::MediaInvalid.into());
+        }
+        return bounded(response, MAX_IMAGE_BYTES)
+            .await
+            .map_err(|error| match error {
+                Failure::Unavailable => Error::Unavailable,
+                _ => Rejection::MediaSize.into(),
+            });
     }
-    Err(Failure::Failed)
+    Err(Rejection::SourceUrl.into())
 }
 
-fn charge(remaining: &mut u64, dimensions: (u32, u32)) -> Option<()> {
+fn charge(remaining: &mut u64, dimensions: (u32, u32)) -> Result<(), Rejection> {
     let area = u64::from(dimensions.0) * u64::from(dimensions.1);
     if area == 0 {
-        return None;
+        return Err(Rejection::MediaInvalid);
     }
-    *remaining = remaining.checked_sub(area)?;
-    Some(())
+    *remaining = remaining.checked_sub(area).ok_or(Rejection::MediaPixels)?;
+    Ok(())
 }
 
-fn frames(frames: image::Frames<'_>, dimensions: (u32, u32)) -> Option<()> {
+fn unreadable(error: image::ImageError) -> Rejection {
+    match error {
+        image::ImageError::Unsupported(_) => Rejection::MediaType,
+        image::ImageError::Limits(_) => Rejection::MediaPixels,
+        _ => Rejection::MediaInvalid,
+    }
+}
+
+fn frames(frames: image::Frames<'_>, dimensions: (u32, u32)) -> Result<(), Rejection> {
     let mut budget = MAX_PIXELS;
     for frame in frames {
         charge(&mut budget, dimensions)?;
-        frame.ok()?;
+        frame.map_err(unreadable)?;
     }
-    (budget < MAX_PIXELS).then_some(())
+    if budget == MAX_PIXELS {
+        return Err(Rejection::MediaInvalid);
+    }
+    Ok(())
 }
 
-fn raster(bytes: &[u8]) -> Option<&'static str> {
+fn raster(bytes: &[u8]) -> Result<&'static str, Rejection> {
+    // MP4, QuickTime and HEIF share this container with AVIF.
     if bytes.get(4..8) == Some(b"ftyp") {
         avif::validate(bytes)?;
-        return Some("image/avif");
+        return Ok("image/avif");
+    }
+    if bytes.is_empty() {
+        return Err(Rejection::MediaInvalid);
     }
     let cursor = || Cursor::new(bytes);
-    let format = image::guess_format(bytes).ok()?;
+    let format = image::guess_format(bytes).map_err(|_| Rejection::MediaType)?;
     // Inspect declared dimensions before decoding any frame.
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(MAX_PIXELS * 8);
     let mut reader = ImageReader::with_format(cursor(), format);
     reader.limits(limits.clone());
-    let dimensions = reader.into_dimensions().ok()?;
+    let dimensions = reader.into_dimensions().map_err(unreadable)?;
     let mut remaining = MAX_PIXELS;
     charge(&mut remaining, dimensions)?;
     match format {
         ImageFormat::Tiff => {
-            let mut decoder = tiff::decoder::Decoder::new(cursor()).ok()?;
+            let invalid = |_| Rejection::MediaInvalid;
+            let mut decoder = tiff::decoder::Decoder::new(cursor()).map_err(invalid)?;
             while decoder.more_images() {
-                decoder.next_image().ok()?;
-                charge(&mut remaining, decoder.dimensions().ok()?)?;
+                decoder.next_image().map_err(invalid)?;
+                charge(&mut remaining, decoder.dimensions().map_err(invalid)?)?;
             }
-            return Some(format.to_mime_type());
+            return Ok(format.to_mime_type());
         }
         ImageFormat::Gif => {
-            let mut decoder = image::codecs::gif::GifDecoder::new(cursor()).ok()?;
-            decoder.set_limits(limits).ok()?;
+            let mut decoder = image::codecs::gif::GifDecoder::new(cursor()).map_err(unreadable)?;
+            decoder.set_limits(limits).map_err(unreadable)?;
             frames(decoder.into_frames(), dimensions)?;
-            return Some(format.to_mime_type());
+            return Ok(format.to_mime_type());
         }
         ImageFormat::WebP => {
-            let mut decoder = image::codecs::webp::WebPDecoder::new(cursor()).ok()?;
+            let mut decoder =
+                image::codecs::webp::WebPDecoder::new(cursor()).map_err(unreadable)?;
             if decoder.has_animation() {
-                decoder.set_limits(limits).ok()?;
+                decoder.set_limits(limits).map_err(unreadable)?;
                 frames(decoder.into_frames(), dimensions)?;
-                return Some(format.to_mime_type());
+                return Ok(format.to_mime_type());
             }
         }
         ImageFormat::Png => {
-            let mut decoder = image::codecs::png::PngDecoder::new(cursor()).ok()?;
-            if decoder.is_apng().ok()? {
-                decoder.set_limits(limits).ok()?;
-                frames(decoder.apng().ok()?.into_frames(), dimensions)?;
-                return Some(format.to_mime_type());
+            let mut decoder = image::codecs::png::PngDecoder::new(cursor()).map_err(unreadable)?;
+            if decoder.is_apng().map_err(unreadable)? {
+                decoder.set_limits(limits).map_err(unreadable)?;
+                frames(
+                    decoder.apng().map_err(unreadable)?.into_frames(),
+                    dimensions,
+                )?;
+                return Ok(format.to_mime_type());
             }
         }
         ImageFormat::Bmp | ImageFormat::Jpeg => {}
-        _ => return None,
+        _ => return Err(Rejection::MediaType),
     }
     let mut reader = ImageReader::with_format(cursor(), format);
     reader.limits(limits);
-    reader.decode().ok()?;
-    Some(format.to_mime_type())
+    reader.decode().map_err(unreadable)?;
+    Ok(format.to_mime_type())
 }
 
-pub(crate) async fn prepare(app: &Gateway, url: Url, allow_pdf: bool) -> Result<Image, Failure> {
-    let slot = SLOTS.acquire().await.map_err(|_| Failure::Unavailable)?;
+pub(crate) async fn prepare(app: &Gateway, url: Url, allow_pdf: bool) -> Result<Image, Error> {
+    let slot = SLOTS.acquire().await.map_err(|_| Error::Unavailable)?;
     let bytes = download(&app.outbound, url).await?;
     // A cancelled request cannot release admission while its decoder still owns the bytes.
     tokio::task::spawn_blocking(move || {
@@ -179,7 +226,7 @@ pub(crate) async fn prepare(app: &Gateway, url: Url, allow_pdf: bool) -> Result<
         let mime_type = if pdf {
             "application/pdf"
         } else {
-            raster(&bytes).ok_or(Failure::Failed)?
+            raster(&bytes)?
         };
         Ok(Image {
             data: STANDARD.encode(bytes),
@@ -189,7 +236,7 @@ pub(crate) async fn prepare(app: &Gateway, url: Url, allow_pdf: bool) -> Result<
         })
     })
     .await
-    .map_err(|_| Failure::Unavailable)?
+    .map_err(|_| Error::Unavailable)?
 }
 
 pub(crate) async fn frame(encoded: &str) -> Result<Image, Failure> {
@@ -203,7 +250,7 @@ pub(crate) async fn frame(encoded: &str) -> Result<Image, Failure> {
         if bytes.len() > MAX_IMAGE_BYTES {
             return Err(Failure::Invalid);
         }
-        let mime_type = raster(&bytes).ok_or(Failure::Invalid)?;
+        let mime_type = raster(&bytes).map_err(|_| Failure::Invalid)?;
         Ok(Image {
             data,
             pdf: false,
@@ -226,7 +273,7 @@ mod tests {
         time::timeout,
     };
 
-    async fn fetch(responses: &[(&str, &str)]) -> Result<Vec<u8>, Failure> {
+    async fn fetch(responses: &[(&str, &str)]) -> Result<Vec<u8>, Error> {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = Url::parse(&format!("http://{}/start", listener.local_addr().unwrap())).unwrap();
         let policy = Policy::service("127.0.0.1").unwrap();
@@ -283,7 +330,57 @@ mod tests {
             let response = format!(
                 "HTTP/1.1 307 Temporary Redirect\r\nLocation: {dest}\r\nContent-Length: 0\r\n\r\n"
             );
-            assert_eq!(fetch(&[("/start", &response)]).await, Err(Failure::Failed));
+            assert_eq!(
+                fetch(&[("/start", &response)]).await,
+                Err(Rejection::SourceUrl.into())
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn source_statuses_have_separate_reasons_and_keep_their_retries() {
+        for (status, expected) in [
+            (400, Rejection::SourceHttp.into()),
+            (401, Rejection::SourceForbidden.into()),
+            (403, Rejection::SourceForbidden.into()),
+            (404, Rejection::SourceNotFound.into()),
+            (410, Rejection::SourceNotFound.into()),
+            (408, Error::Unavailable),
+            (429, Error::Unavailable),
+            (503, Error::Unavailable),
+        ] {
+            let response = format!("HTTP/1.1 {status} Test\r\nContent-Length: 7\r\n\r\nprivate");
+            assert_eq!(fetch(&[("/start", &response)]).await, Err(expected));
+        }
+    }
+
+    #[test]
+    fn unsupported_and_damaged_files_have_separate_reasons() {
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new(&mut jpeg)
+            .encode(&[128; 64 * 64], 64, 64, image::ExtendedColorType::L8)
+            .unwrap();
+        assert_eq!(raster(&jpeg), Ok("image/jpeg"));
+        for (bytes, reason) in [
+            (
+                &b"\0\0\0\x18ftypisom\0\0\x02\0isommp42"[..],
+                Rejection::MediaType,
+            ),
+            (b"\0\0\0\x14ftypqt  \0\0\0\0qt  ", Rejection::MediaType),
+            (b"\0\0\0\x18ftypheic\0\0\0\0mif1heic", Rejection::MediaType),
+            (b"\0\0\0\x18ftypmif1\0\0\0\0mif1heic", Rejection::MediaType),
+            (b"\x1a\x45\xdf\xa3webm", Rejection::MediaType),
+            (b"%PDF-1.7", Rejection::MediaType),
+            (b"<!doctype html>", Rejection::MediaType),
+            (b"", Rejection::MediaInvalid),
+            (b"\0\0\0\x18ftypav", Rejection::MediaInvalid),
+            (
+                b"\0\0\0\x18ftypavif\0\0\0\0avifmif1",
+                Rejection::MediaInvalid,
+            ),
+            (&jpeg[..20], Rejection::MediaInvalid),
+        ] {
+            assert_eq!(raster(bytes), Err(reason), "{bytes:?}");
         }
     }
 
@@ -299,15 +396,15 @@ mod tests {
                 image::ExtendedColorType::L8,
             )
             .unwrap();
-        assert_eq!(raster(&photo), Some("image/jpeg"));
+        assert_eq!(raster(&photo), Ok("image/jpeg"));
         // Raise the declared height in the frame header above the limit.
         let header = photo.windows(2).position(|s| s == b"\xff\xc0").unwrap();
         assert_eq!(photo[header + 5..header + 7], 5504_u16.to_be_bytes());
         photo[header + 5..header + 7].copy_from_slice(&6057_u16.to_be_bytes());
-        assert!(raster(&photo).is_none());
+        assert_eq!(raster(&photo), Err(Rejection::MediaPixels));
         for (dimensions, fits) in [((10_000, 5000), true), ((10_001, 5000), false)] {
             let mut remaining = MAX_PIXELS;
-            assert_eq!(charge(&mut remaining, dimensions).is_some(), fits);
+            assert_eq!(charge(&mut remaining, dimensions).is_ok(), fits);
         }
     }
 
@@ -317,11 +414,17 @@ mod tests {
         let response = format!("HTTP/1.1 200 OK\r\nContent-Length: 33554432\r\n\r\n{largest}");
         let body = fetch(&[("/start", &response)]).await.unwrap();
         assert_eq!(body.len(), 32 * 1024 * 1024);
-        for response in [
-            "HTTP/1.1 200 OK\r\nContent-Length: 33554433\r\n\r\n",
-            "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 3\r\n\r\nimg",
+        for (response, reason) in [
+            (
+                "HTTP/1.1 200 OK\r\nContent-Length: 33554433\r\n\r\n",
+                Rejection::MediaSize,
+            ),
+            (
+                "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 3\r\n\r\nimg",
+                Rejection::MediaInvalid,
+            ),
         ] {
-            assert_eq!(fetch(&[("/start", response)]).await, Err(Failure::Failed));
+            assert_eq!(fetch(&[("/start", response)]).await, Err(reason.into()));
         }
     }
 }

@@ -1,6 +1,6 @@
 //! Consumer metrics share the gateway's buckets. Job types come from a closed
 //! set. No tenant identifier, queue payload or callback address is a label.
-use super::{Category, Histogram, failures::Counters};
+use super::{Category, Histogram, Rejection, failures::Counters};
 use babilus_jobs::outbox::{Attempt, Status};
 use std::{collections::BTreeMap, fmt::Write, sync::Mutex, time::Duration};
 
@@ -24,8 +24,14 @@ fn kind(name: &str) -> String {
 }
 
 impl JobMetrics {
-    pub(crate) fn failure(&self, phase: &'static str, category: Category) {
-        self.0.lock().unwrap().failures.record(phase, category);
+    pub(crate) fn failure(
+        &self,
+        phase: &'static str,
+        category: Category,
+        rejection: Option<Rejection>,
+    ) {
+        let mut data = self.0.lock().unwrap();
+        data.failures.record(phase, category, rejection);
     }
 
     pub(crate) fn queue(&self, name: &str, ms: Option<f64>) {
@@ -59,7 +65,7 @@ impl JobMetrics {
         };
         *data.callbacks.entry(status).or_default() += 1;
         if !matches!(attempt.status, Status::Success) {
-            data.failures.record("callback", Category::Delivery);
+            data.failures.record("callback", Category::Delivery, None);
         }
         if attempt.exhausted {
             *data.callbacks.entry("exhausted").or_default() += 1;
@@ -149,14 +155,24 @@ mod tests {
     #[test]
     fn execution_failures_distinguish_retries_from_final_failures() {
         let metrics = JobMetrics::default();
-        metrics.failure("retry", Category::Model);
-        metrics.failure("failed", Category::Schema);
+        metrics.failure("retry", Category::Model, None);
+        metrics.failure("failed", Category::Schema, None);
+        metrics.failure("failed", Category::Input, None);
+        for _ in 0..2 {
+            metrics.failure("failed", Category::Input, Some(Rejection::MediaType));
+        }
         let body = metrics.render();
         assert!(body.contains(
             "babilus_job_failures_total{component=\"job_consumer\",category=\"model\",phase=\"retry\"} 1\n"
         ));
         assert!(body.contains(
             "babilus_job_failures_total{component=\"job_consumer\",category=\"schema\",phase=\"failed\"} 1\n"
+        ));
+        assert!(body.contains(
+            "babilus_job_failures_total{component=\"job_consumer\",category=\"input\",phase=\"failed\"} 1\n"
+        ));
+        assert!(body.contains(
+            "babilus_job_failures_total{component=\"job_consumer\",category=\"input\",phase=\"failed\",error_code=\"MEDIA_TYPE_UNSUPPORTED\"} 2\n"
         ));
     }
 

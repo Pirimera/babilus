@@ -161,7 +161,7 @@ impl Metrics {
 
 pub(crate) mod chat;
 mod failures;
-pub(crate) use failures::Category;
+pub(crate) use failures::{Category, Rejection};
 mod jobs;
 pub(crate) use jobs::JobMetrics;
 
@@ -334,12 +334,11 @@ async fn time_request(
     let mut timing = RequestTime::start(metrics, operation);
     let response = CURRENT.scope(timing.clock.clone(), next.run(request)).await;
     if operation == "submitJob" && response.status().as_u16() >= 400 {
-        timing
-            .metrics
-            .failures
-            .lock()
-            .unwrap()
-            .record("submit", Category::submission(response.status().as_u16()));
+        timing.metrics.failures.lock().unwrap().record(
+            "submit",
+            Category::submission(response.status().as_u16()),
+            None,
+        );
     }
     let status = match response.status().as_u16() / 100 {
         1 => "1xx",

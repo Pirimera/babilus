@@ -2,7 +2,7 @@
 //! A worker error string or input URL must never be copied into a failure message.
 use crate::{
     Gateway,
-    operations::Category,
+    operations::{Category, Rejection},
     text,
     vision::{self, media},
 };
@@ -16,6 +16,7 @@ use yaml_serde::Value as Yaml;
 #[derive(Debug)]
 pub struct Failure {
     pub(crate) category: Category,
+    pub(crate) rejection: Option<Rejection>,
     pub measured_cloud_tokens: i64,
     pub error: &'static str,
     pub retryable: bool,
@@ -29,6 +30,7 @@ impl Failure {
     pub(crate) fn permanent(error: &'static str, category: Category) -> Self {
         Self {
             category,
+            rejection: None,
             error,
             retryable: false,
             result: None,
@@ -44,6 +46,15 @@ impl Failure {
         Self::rejected(Category::Input)
     }
 
+    // The stored document carries the code to polling and the signed callback.
+    fn refused(rejection: Rejection) -> Self {
+        Self {
+            rejection: Some(rejection),
+            result: Some(json!({"error_code":rejection.code()})),
+            ..Self::reject()
+        }
+    }
+
     fn invalid_output() -> Self {
         Self::rejected(Category::Schema)
     }
@@ -51,6 +62,7 @@ impl Failure {
     pub(crate) fn retry(error: &'static str, category: Category) -> Self {
         Self {
             category,
+            rejection: None,
             error,
             retryable: true,
             result: None,
@@ -176,7 +188,7 @@ impl Job<'_> {
         }
         let source = vision::source(self.app, self.url)
             .await
-            .map_err(|_| Failure::reject())?;
+            .map_err(|_| Failure::refused(Rejection::SourceUrl))?;
         let ocr = selected.iter().any(|(task, _)| *task == "text");
         let image = timeout(
             Duration::from_secs(60),
@@ -185,13 +197,11 @@ impl Job<'_> {
         .await
         .map_err(|_| Failure::retry("Provider unavailable", Category::Input))?
         .map_err(|error| match error {
-            crate::worker::Failure::Unavailable => {
-                Failure::retry("Provider unavailable", Category::Input)
-            }
-            _ => Failure::reject(),
+            media::Error::Unavailable => Failure::retry("Provider unavailable", Category::Input),
+            media::Error::Rejected(reason) => Failure::refused(reason),
         })?;
         if image.pdf && selected.iter().any(|(task, _)| *task != "text") {
-            return Err(Failure::reject());
+            return Err(Failure::refused(Rejection::MediaType));
         }
         let locale = options["locale"]
             .as_str()
@@ -364,7 +374,7 @@ pub(crate) async fn execute(
             .ok_or_else(Failure::reject)?;
         vision::source(app, url)
             .await
-            .map_err(|_| Failure::reject())?;
+            .map_err(|_| Failure::refused(Rejection::SourceUrl))?;
         primary.get_or_insert(url);
     }
     let url = primary.ok_or_else(Failure::reject)?;
@@ -372,7 +382,9 @@ pub(crate) async fn execute(
         let report = vision::job_analysis(app, policy, tenant, url, options)
             .await
             .map_err(|error| {
-                if error.status.is_client_error() {
+                if error.code == "INVALID_URL" {
+                    Failure::refused(Rejection::SourceUrl)
+                } else if error.status.is_client_error() {
                     Failure::reject()
                 } else {
                     Failure::unavailable()

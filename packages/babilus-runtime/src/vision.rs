@@ -316,7 +316,8 @@ async fn analyze(
             media::prepare(app, url, tasks.contains(&Task::Text)),
         )
         .await
-        .unwrap_or(Err(Failure::Unavailable))
+        .unwrap_or(Err(media::Error::Unavailable))
+        .map_err(Failure::from)
     } else {
         Err(Failure::Unavailable)
     };
