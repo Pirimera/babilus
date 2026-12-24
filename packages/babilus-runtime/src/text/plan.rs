@@ -796,6 +796,27 @@ mod tests {
         assert_eq!(check("other", plain), (None, Ok(None)));
     }
 
+    /// A broken entry would only show as refused in the preview on the device.
+    #[test]
+    fn the_shipped_thinking_target_is_ready_to_run() {
+        let read = |path: &str| -> Value {
+            let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../config/");
+            yaml_serde::from_slice(&std::fs::read(format!("{root}{path}")).unwrap()).unwrap()
+        };
+        let (devices, registry) = (read("devices/profiles.yaml"), read("models/registry.yaml"));
+        let (device, name) = ("dgx-spark-gb10", "qwen3-30b-a3b-thinking");
+        assert_eq!(
+            refusal(&devices, &registry, device, name, "text_generate"),
+            None
+        );
+        let settings = thinking(&devices, &registry, device, name)
+            .unwrap()
+            .unwrap();
+        // The same model as the device's own, so only thinking differs.
+        assert_eq!(devices["profiles"][device]["models"]["llm"], settings.model);
+        assert_eq!((settings.max_tokens, settings.max_seconds), (8192, 300));
+    }
+
     #[test]
     fn escaped_braces_and_unknown_placeholders() {
         assert_eq!(format_locale("{{{locale}}}", "tr"), "{tr}");

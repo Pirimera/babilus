@@ -281,8 +281,8 @@ See also: `docs/deployment/fresh-install.md`, `docs/deployment/README.md`, `AGEN
 ## Optional second local capability model
 
 On a device already serving both registered LLMs, the operator can add this
-mapping under the applicable profile in `devices/profiles.yaml`. No alternative
-is enabled in the shipped profiles. Verify that the worker actually serves the
+mapping under the applicable profile in `devices/profiles.yaml`. No second model
+is approved in the shipped profiles. Verify that the worker actually serves the
 requested model and that environment overrides do not force a different model.
 
 ```yaml
@@ -307,7 +307,8 @@ then remove the device approval when no tenant depends on it.
 ### The same model with thinking
 
 Local requests run with thinking off. To compare one model with and without
-thinking on the Evaluate page, approve it again under a name of its own:
+thinking on the Evaluate page, approve it again under a name of its own. The
+`dgx-spark-gb10` profile ships with this entry:
 
 ```yaml
 capability_models:

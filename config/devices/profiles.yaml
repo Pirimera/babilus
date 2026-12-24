@@ -33,6 +33,16 @@ profiles:
       image_gen_quality: flux2-klein-4b
       tts: qwen3-tts-1.7b
       face: auraface-v1-tr-celeb
+    # Only evaluations can use this target. See config/README.md.
+    capability_models:
+      qwen3-30b-a3b-thinking:
+        model: qwen3-30b-a3b
+        thinking: true
+        max_tokens: 8192
+        max_seconds: 300
+        structured_output: true
+        tools: []
+        tasks: [text_generate]
     gpu_mutex:
       mode: single_heavy
       notes: One heavy group (A/B/C) at a time
