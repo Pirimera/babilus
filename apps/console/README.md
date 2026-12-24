@@ -20,6 +20,8 @@ A setup link has the form `/#setup=TOKEN`. The page removes the token from the a
 
 An `operator` or `admin` can run `publishing.proofread` on one Turkish text with one or two local models and mark each finding as correct or false. The page lists the device's own model and the models the operator [approved for capabilities](../../config/README.md#optional-second-local-capability-model). A second model needs `text_generate` in its `tasks`.
 
+Version 0.1.0 is selected first. 0.2.0 adds the [terminology check](../../docs/development/capability-api.md#terim-denetimi) with the glossary of `__platform_playground__`. The result says when no glossary was active. Stored comparisons run 0.1.0 only.
+
 A preview calls no model. A run sends the text to each allowed model once, one after the other, without fallback or result cache. A failed model does not hide the result of the other one. The gateway drops an answer when the engine names another model. This check needs an `llm-service` image from the same release as the gateway.
 
 Texts, answers and marks of this view stay in the open page and are never saved. The gateway counts successful requests and writes an audit record with the capability and model, without the text. A run changes neither tenant policy nor live routing. The examples come from the [capability package](../../capabilities/publishing/proofread/README.md) and are synthetic.

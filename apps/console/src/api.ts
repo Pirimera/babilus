@@ -23,7 +23,7 @@ export type Field = "title" | "body";
 /** Zero-based Unicode code points, start inclusive and end exclusive. */
 export type Span = { field: Field; start: number; end: number; text: string };
 
-/** Finding. */
+/** Finding, or TerminologyFinding with a source and a review reason. */
 export type Finding = {
   kind: string;
   severity: "major" | "minor";
@@ -31,6 +31,8 @@ export type Finding = {
   spans: Span[];
   replacement: string | null;
   reason: string;
+  source?: string;
+  review_reason?: string | null;
 };
 
 /** PlaygroundCapabilityPreview. */
@@ -43,11 +45,21 @@ export type Preview = {
   targets: { model: string; default: boolean; allowed: boolean; reason: string }[];
 };
 
+/** The terminology check of GlossaryFindingReport. */
+export type Terms = { glossary: string | null; status: "complete" | "limit_reached" | "not_configured" };
+
 /** PlaygroundCapabilityResult for a document capability. */
 export type Evaluation = {
   model: string;
   duration_ms: number;
-  result: { capability_id: string; version: string; output: { findings: Finding[] } };
+  result: { capability_id: string; version: string; output: Output };
+};
+
+/** FindingReport or GlossaryFindingReport. Only the second one has a glossary. */
+type Output = {
+  findings: Finding[];
+  glossary?: string | null;
+  checks?: { terminology?: { status: Terms["status"] } };
 };
 
 /** EvaluationSet. */
@@ -201,21 +213,23 @@ export async function completeSetup(body: { setup_token: string; password: strin
 }
 
 const PROOFREAD = "/v1/admin/playground/capabilities/publishing.proofread";
-const VERSION = "0.1.0";
+/** 0.2.0 adds the terminology check. Stored comparisons have their own versions. */
+export const VERSIONS = ["0.1.0", "0.2.0"];
 
 /** Reads configuration only. It calls no model. */
-export async function previewProofread(signal?: AbortSignal): Promise<Preview> {
-  return (await request("GET", `${PROOFREAD}/versions/${VERSION}`, { signal })).json();
+export async function previewProofread(version: string, signal?: AbortSignal): Promise<Preview> {
+  return (await request("GET", `${PROOFREAD}/versions/${version}`, { signal })).json();
 }
 
 export async function runProofread(
+  version: string,
   model: string,
   { title, body }: Text,
   csrf: string,
   signal: AbortSignal,
 ): Promise<Evaluation> {
   const input = { document_revision: "console", language: "tr", ...(title.trim() && { title }), body };
-  const run = { version: VERSION, locale: "tr", input };
+  const run = { version, locale: "tr", input };
   const answer: Evaluation = await (
     await request("POST", `${PROOFREAD}/run`, { body: { model, run }, csrf, signal })
   ).json();

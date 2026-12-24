@@ -15,13 +15,15 @@ import {
   FieldError,
   FieldLabel,
   Input,
+  RadioGroup,
+  RadioGroupItem,
   Textarea,
 } from "@publikit/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Eye, Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { ApiError, previewProofread, runProofread, type Preview, type Session, type Text } from "./api";
+import { ApiError, previewProofread, runProofread, VERSIONS, type Preview, type Session, type Text } from "./api";
 import { explain, FormError } from "./auth-form";
 import { Comparisons } from "./Comparisons";
 import { examples } from "./examples";
@@ -79,6 +81,7 @@ export function Evaluate({ session }: { session: Session }) {
 
 function SingleText({ csrf }: { csrf: string }) {
   const [text, setText] = useState<Text>({ title: "", body: "" });
+  const [version, setVersion] = useState(VERSIONS[0]!);
   // Undefined until someone changes the selection. The device's own model is chosen first.
   const [picked, setPicked] = useState<string[]>();
   const [plan, setPlan] = useState<Preview>();
@@ -86,8 +89,8 @@ function SingleText({ csrf }: { csrf: string }) {
   const [running, setRunning] = useState(false);
   const stop = useRef<AbortController>(undefined);
   const targets = useQuery({
-    queryKey: ["evaluate"],
-    queryFn: ({ signal }) => previewProofread(signal),
+    queryKey: ["evaluate", version],
+    queryFn: ({ signal }) => previewProofread(version, signal),
     retry: false,
     refetchOnWindowFocus: false,
   });
@@ -144,8 +147,16 @@ function SingleText({ csrf }: { csrf: string }) {
       };
       settle({ model, state: "running" });
       try {
-        const { result, duration_ms } = await runProofread(model, text, csrf, controller.signal);
-        settle({ model, state: "done", version: result.version, findings: result.output.findings, duration_ms });
+        const { result, duration_ms } = await runProofread(
+          current.version,
+          model,
+          text,
+          csrf,
+          controller.signal,
+        );
+        const { findings, glossary = null, checks } = result.output;
+        const terms = checks?.terminology && { glossary, status: checks.terminology.status };
+        settle({ model, state: "done", version: result.version, findings, terms, duration_ms });
       } catch (error) {
         const code = error instanceof ApiError ? error.code : undefined;
         settle({ model, state: "failed", code, message: explain(error as Error, FAILED) });
@@ -213,10 +224,34 @@ function SingleText({ csrf }: { csrf: string }) {
 
       <Card>
         <CardHeader>
-          <CardTitle>Models</CardTitle>
+          <CardTitle>Version and models</CardTitle>
           <CardDescription>Choose one or two local models. Both receive the same text.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
+          <div className="grid gap-2">
+            <h4 id="version" className="text-sm font-medium">
+              Version
+            </h4>
+            <RadioGroup
+              aria-labelledby="version"
+              value={version}
+              disabled={running}
+              onValueChange={(next) => {
+                setVersion(String(next));
+                setPlan(undefined);
+              }}
+            >
+              {VERSIONS.map((value) => (
+                <Field key={value} className="grid-cols-[auto_1fr] items-center gap-x-3">
+                  <RadioGroupItem value={value} className="border-muted-foreground" />
+                  <FieldLabel>
+                    {value}
+                    {value === "0.2.0" && " with terminology"}
+                  </FieldLabel>
+                </Field>
+              ))}
+            </RadioGroup>
+          </div>
           {targets.isPending && <p role="status">Loading the local models…</p>}
           {targets.isError && <FormError>The models could not be loaded. {explain(targets.error)}</FormError>}
           {targets.isLoadingError && (

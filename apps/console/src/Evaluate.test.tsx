@@ -37,8 +37,8 @@ const wrong: Finding = {
   reason: "Yanlış uyarı.",
 };
 
-type Reply = Finding[] | { status: number; code: string } | { answeredBy: string };
-type Call = { method: string; path: string; csrf?: string; body?: { model: string; run: { input: object } } };
+type Reply = Finding[] | { output: object } | { status: number; code: string } | { answeredBy: string };
+type Call = { method: string; path: string; csrf?: string; body?: { model: string; run: { version: string; input: object } } };
 
 const refuse = (status: number, code: string) =>
   Response.json({ detail: { error: { code, message: `raw ${code}` } } }, { status });
@@ -58,10 +58,10 @@ function open(targets: object[], replies: Record<string, Reply> = {}, role: Role
     if (path === "/ready") {
       return Response.json({ ready: true, device_profile: "x", maintenance_mode: false, dependencies: {} });
     }
-    if (path === `${BASE}/versions/0.1.0`) {
+    if (path.startsWith(`${BASE}/versions/`)) {
       return Response.json({
         capability_id: "publishing.proofread",
-        version: "0.1.0",
+        version: path.split("/").at(-1),
         execution: "local",
         external_allowed: false,
         limitations: ["Sentetik sınır"],
@@ -76,8 +76,8 @@ function open(targets: object[], replies: Record<string, Reply> = {}, role: Role
       duration_ms: 1234,
       result: {
         capability_id: "publishing.proofread",
-        version: "0.1.0",
-        output: { findings: Array.isArray(reply) ? reply : [conflict] },
+        version: body.run.version,
+        output: "output" in reply ? reply.output : { findings: Array.isArray(reply) ? reply : [conflict] },
       },
     });
   });
@@ -128,6 +128,7 @@ it("previews without a model call, then sends one text to each model", async () 
   await finished();
   const sent = runs(calls);
   expect(sent.map((call) => call.body?.model)).toEqual([FIRST, SECOND]);
+  expect(sent[0]!.body!.run.version).toBe("0.1.0");
   expect(sent[0]!.body!.run).toEqual(sent[1]!.body!.run);
   expect(sent.every((call) => call.csrf === "synthetic-csrf")).toBe(true);
 
@@ -138,6 +139,37 @@ it("previews without a model call, then sends one text to each model", async () 
   expect(screen.getByText("1 (A1 and B2)")).toBeTruthy();
   expect(screen.getByText("1 (B1)")).toBeTruthy();
   expect(cells("B")).toEqual(["2", "0", "0", "2", "1.2 s"]);
+});
+
+it("runs the version with terminology and names what was checked", async () => {
+  const term: Finding = {
+    kind: "terminology",
+    severity: "minor",
+    action: "review",
+    spans: [{ field: "body", start: 2, end: 7, text: "Çocuk" }],
+    replacement: null,
+    reason: "Sentetik gerekçe.",
+    source: "yayin-tr@4/T01",
+    review_reason: "possible_name",
+  };
+  const output = (status: string, glossary: string | null, findings: Finding[]) => ({
+    output: { findings, glossary, checks: { terminology: { status } } },
+  });
+  const calls = open([target(FIRST), target(SECOND)], {
+    [FIRST]: output("complete", "yayin-tr@4", [term]),
+    [SECOND]: output("not_configured", null, []),
+  });
+  fireEvent.click(await screen.findByRole("radio", { name: "0.2.0 with terminology" }));
+  await preview(SECOND);
+  expect(screen.getByText(/^Preview of/).textContent).toContain("0.2.0");
+  press("Run both models");
+  await finished();
+  expect(runs(calls).map((call) => call.body?.run.version)).toEqual(["0.2.0", "0.2.0"]);
+  const a = await result("A");
+  expect(a.textContent).toContain("Terms were checked with glossary yayin-tr@4.");
+  expect(a.textContent).toContain("yayin-tr@4/T01");
+  expect(a.textContent).toContain("an editor has to decide: possible name");
+  expect((await result("B")).textContent).toContain("Terms were not checked");
 });
 
 it("counts marks per model and keeps them in the page only", async () => {

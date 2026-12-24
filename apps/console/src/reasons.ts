@@ -7,6 +7,7 @@ const REFUSED: Record<string, string> = {
 };
 
 export const FAILED: Record<string, string> = {
+  GLOSSARY_REQUIRED: "Evaluation needs a glossary, and none is active. Nothing was sent to the model.",
   INFERENCE_FAILED: "The model did not return an answer.",
   INVALID_REQUEST: "The gateway refused this text. Check the title and body.",
   MODEL_MISMATCH: "The gateway could not confirm that this model answered, so the answer was dropped.",

@@ -2,7 +2,7 @@ import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitl
 import { Check, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import type { Field, Finding, Text } from "./api";
+import type { Field, Finding, Terms, Text } from "./api";
 import { FormError } from "./auth-form";
 import { compare, segments, type Letter } from "./findings";
 
@@ -10,7 +10,7 @@ export type Outcome = { model: string } & (
   | { state: "waiting" | "running" }
   | { state: "refused"; message: string }
   | { state: "failed"; code?: string; message: string }
-  | { state: "done"; version: string; findings: Finding[]; duration_ms: number }
+  | { state: "done"; version: string; findings: Finding[]; terms?: Terms; duration_ms: number }
 );
 
 export type Run = { id: number; text: Text; version: string; outcomes: Outcome[] };
@@ -202,6 +202,7 @@ function Answer({
               <Marked name="Title" field="title" text={text.title} letter={letter} findings={outcome.findings} />
             )}
             <Marked name="Body" field="body" text={text.body} letter={letter} findings={outcome.findings} />
+            {outcome.terms && <p className="text-sm">{checked(outcome.terms)}</p>}
             {outcome.findings.length === 0 ? (
               <p>No findings. This does not prove that the text is free of errors.</p>
             ) : (
@@ -217,6 +218,12 @@ function Answer({
       </CardContent>
     </Card>
   );
+}
+
+function checked({ glossary, status }: Terms) {
+  if (status === "not_configured") return "Terms were not checked, because no glossary is active for Evaluate.";
+  const name = `Terms were checked with glossary ${glossary}.`;
+  return status === "complete" ? name : `${name} The list is incomplete, because the text has too many of them.`;
 }
 
 export function Marked({
@@ -290,6 +297,7 @@ export function Item({
         </Badge>
         <span className="text-sm">
           {words(finding.kind)}, {finding.severity}
+          {finding.source && `, ${finding.source}`}
         </span>
       </div>
       <p lang="tr" className="wrap-anywhere text-sm font-medium">
@@ -302,6 +310,9 @@ export function Item({
         <p className="wrap-anywhere text-sm">
           Suggested: <span lang="tr">{finding.replacement || "remove this text"}</span>
         </p>
+      )}
+      {finding.review_reason && (
+        <p className="text-sm">No suggestion, an editor has to decide: {words(finding.review_reason)}.</p>
       )}
       {children}
       <div role="group" aria-label={`Mark finding ${id}`} className="flex flex-wrap gap-2">

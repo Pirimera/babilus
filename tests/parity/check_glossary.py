@@ -372,6 +372,21 @@ async def evaluation(service, keys, worker):
             assert response.status_code == status, response.text[:300]
             return response.json(), len(worker.payloads) - before
 
+        # Stored comparisons expect answers without terms and stay on the first version.
+        sets = (await client.get("/v1/admin/evaluations/sets")).json()["sets"]
+        assert [item["capability_versions"] for item in sets] == [["0.1.0"]]
+        started = await client.post(
+            "/v1/admin/evaluations/runs",
+            json={
+                "set_id": sets[0]["id"],
+                "set_version": sets[0]["version"],
+                "capability_version": VERSION,
+                "models": [MODEL],
+                "repeats": 1,
+            },
+        )
+        assert started.status_code == 404, started.text[:300]
+
         answer = completed(MODEL)
         answer["output"] = json.dumps(reply(case["expected"]), ensure_ascii=False)
         value, calls = await run(200, answer)

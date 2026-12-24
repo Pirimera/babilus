@@ -21,6 +21,7 @@ import {
   getEvaluationRuns,
   getEvaluationSets,
   previewProofread,
+  VERSIONS,
   type Session,
 } from "./api";
 import { explain, FormError } from "./auth-form";
@@ -53,7 +54,12 @@ function Start({ session }: { session: Session }) {
     queryFn: ({ signal }) => getEvaluationSets(signal),
     retry: false,
   });
-  const targets = useQuery({ queryKey: ["evaluate"], queryFn: ({ signal }) => previewProofread(signal), retry: false });
+  // Every version has the same approved models. Shared with the view of a single text.
+  const targets = useQuery({
+    queryKey: ["evaluate", VERSIONS[0]],
+    queryFn: ({ signal }) => previewProofread(VERSIONS[0]!, signal),
+    retry: false,
+  });
   const start = useStart(session);
 
   const key = (item: { id: string; version: string }) => `${item.id}@${item.version}`;
