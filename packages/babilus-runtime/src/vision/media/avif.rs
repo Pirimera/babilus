@@ -13,6 +13,17 @@ const MAX_TABLE_ENTRIES: usize = 6 * 2 * MAX_FRAMES as usize;
 type Dimensions = (u32, u32);
 type Checked<T = ()> = Result<T, Rejection>;
 
+// The parser applies the same pixel limit, rounded to whole megapixels, and can
+// reach it first.
+fn parsed<T>(result: zenavif_parse::Result<T>) -> Checked<T> {
+    result.map_err(|error| match error.error() {
+        zenavif_parse::Error::ResourceLimitExceeded("total megapixels limit exceeded") => {
+            MediaPixels
+        }
+        _ => MediaInvalid,
+    })
+}
+
 fn budget((width, height): Dimensions, count: usize) -> Checked {
     let area = u64::from(width) * u64::from(height);
     match area.saturating_mul(count as u64) {
@@ -131,8 +142,11 @@ impl Container {
     }
 
     fn animation(&self, bytes: &[u8], config: &DecodeConfig) -> Checked {
-        let mut parser = SeekableAnimationParser::new(Cursor::new(bytes), config, &Unstoppable)
-            .map_err(|_| MediaInvalid)?;
+        let mut parser = parsed(SeekableAnimationParser::new(
+            Cursor::new(bytes),
+            config,
+            &Unstoppable,
+        ))?;
         let info = parser.animation_info();
         if self.track_area == 0 {
             return Err(MediaInvalid);
@@ -171,8 +185,13 @@ impl Container {
         let ftyp = word(bytes, 0)
             .and_then(|end| bytes.get(8..end as usize))
             .ok_or(MediaInvalid)?;
-        let mut meta = SparseAvifMeta::parse(ftyp, payload, start as u64, config, &Unstoppable)
-            .map_err(|_| MediaInvalid)?;
+        let mut meta = parsed(SparseAvifMeta::parse(
+            ftyp,
+            payload,
+            start as u64,
+            config,
+            &Unstoppable,
+        ))?;
         let size = meta.spatial_extents().ok_or(MediaInvalid)?;
         budget((size.width, size.height), 1)?;
         let idat = meta
@@ -209,7 +228,7 @@ impl Container {
         };
         let primary = prefix(meta.primary_extents()).ok_or(MediaInvalid)?;
         if meta.is_grid() {
-            let grid = meta.resolve_grid(&primary).map_err(|_| MediaInvalid)?;
+            let grid = parsed(meta.resolve_grid(&primary))?;
             budget((grid.output_width, grid.output_height), 1)?;
             for i in 0..meta.grid_tile_count() {
                 let tile = meta.tile_extents(i).and_then(&mut prefix);
@@ -270,6 +289,14 @@ mod tests {
         let mut bytes = STANDARD.decode(encoded).unwrap();
         for end in 0..bytes.len() {
             assert!(raster(&bytes[..end]).is_err());
+        }
+        // The first size passes the parser's rounded limit, the second does not.
+        let size = bytes.windows(4).position(|s| s == b"ispe").unwrap() + 8;
+        for width in [10_001_u32, 20_000] {
+            let mut large = bytes.clone();
+            large[size..size + 4].copy_from_slice(&width.to_be_bytes());
+            large[size + 4..size + 8].copy_from_slice(&5000_u32.to_be_bytes());
+            assert_eq!(raster(&large), Err(MediaPixels), "{width}");
         }
         let payload = bytes.windows(4).position(|s| s == b"mdat").unwrap() + 4;
         bytes[payload..].fill(0);
