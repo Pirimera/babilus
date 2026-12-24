@@ -7,6 +7,8 @@
 !contracts/schemas/evidence-quote.v1.json
 !contracts/schemas/text-summarize.v1.json
 !contracts/schemas/runtime-packs.v1.json
+!contracts/evaluation-sets/*/*.json
+!contracts/evaluation-sets/*/*.jsonl
 !database/migrations/*.sql
 !Cargo.toml
 !Cargo.lock

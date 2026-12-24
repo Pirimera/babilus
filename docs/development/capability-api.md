@@ -1,6 +1,6 @@
 # Yetenek API’siyle alıntı denetimi ve yerel özetler
 
-**Sürüm koşulu.** 014 veya sonraki şema gerekir. Güncel imajlar 017 ister. 010'dan yükseltirken
+**Sürüm koşulu.** 014 veya sonraki şema gerekir. Güncel imajlar 018 ister. 010'dan yükseltirken
 [011–014 geçişlerini birlikte uygulayın](../deployment/README.md#schema-014-compatibility-rehearsal).
 Tek bir yeteneğin iznini açmak veya kaldırmak ek şema değişikliği gerektirmez.
 
@@ -234,7 +234,7 @@ Bu sürümde kısmi sonuç yoktur. Tek bir bulgu bile geçersizse rapor ve kulla
 
 ### Yöneticinin model karşılaştırması
 
-Konsoldaki [Evaluate sayfası](../../apps/console/README.md#evaluate) aynı metni bir veya iki onaylı yerel modele ayrı ayrı gönderir. `GET /v1/admin/playground/capabilities/{capability_id}/versions/{version}` modelleri ve ret nedenlerini gösterir, model çağırmaz. `POST /v1/admin/playground/capabilities/{capability_id}/run` tek bir modeli sabitler. Yedek model ve sonuç önbelleği kullanılmaz. Yanıtı başka bir model verdiyse sonuç `MODEL_MISMATCH` ile reddedilir. Metin ve yanıt saklanmaz.
+Konsoldaki [Evaluate sayfası](../../apps/console/README.md#evaluate) aynı metni bir veya iki onaylı yerel modele ayrı ayrı gönderir. `GET /v1/admin/playground/capabilities/{capability_id}/versions/{version}` modelleri ve ret nedenlerini gösterir, model çağırmaz. `POST /v1/admin/playground/capabilities/{capability_id}/run` tek bir modeli sabitler. Yedek model ve sonuç önbelleği kullanılmaz. Yanıtı başka bir model verdiyse sonuç `MODEL_MISMATCH` ile reddedilir. Metin ve yanıt saklanmaz. Aynı sayfadaki [Comparisons görünümü](../../apps/console/README.md#comparisons) ise yalnız depodaki [sentetik seti](../../contracts/evaluation-sets/README.md) çalıştırır ve sonuçlarını `/v1/admin/evaluations` altında saklar.
 
 Bu işlemler kurum politikası yerine platform varsayılanlarını kullanır ve bir kurum veya uygulama anahtarının aynı işi yapabileceğini göstermez. İkisi de bu işlemlerde 401 alır. Uygulamaların kullandığı yetenek API'si model seçimini reddetmeye devam eder.
 

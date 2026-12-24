@@ -395,19 +395,23 @@ async fn serve(state: Gateway) -> Result<(), StartupError> {
         }
         None => None,
     };
+    capabilities::schedule(state.clone(), stop.clone());
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
         .map_err(|_| StartupError("signal"))?;
+    let signalled = stop.clone();
     tokio::spawn(async move {
         tokio::select! { _=term.recv()=>(), _=tokio::signal::ctrl_c()=>() }
-        stop.cancel();
+        signalled.cancel();
     });
-    tokio::try_join!(public, async {
+    let result = tokio::try_join!(public, async {
         match console {
             Some(server) => server.await,
             None => Ok(()),
         }
-    })
-    .map(|_| ())
+    });
+    // A failed listener must also end the background work.
+    stop.cancel();
+    result.map(|_| ())
 }
 
 #[cfg(test)]

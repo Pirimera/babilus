@@ -1,6 +1,6 @@
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@publikit/ui";
 import { Check, X } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import type { Field, Finding, Text } from "./api";
 import { FormError } from "./auth-form";
@@ -15,17 +15,17 @@ export type Outcome = { model: string } & (
 
 export type Run = { id: number; text: Text; version: string; outcomes: Outcome[] };
 
-type Verdict = "correct" | "false";
+export type Verdict = "correct" | "false";
 type Marks = Record<string, Verdict | undefined>;
 
-const LETTERS: Letter[] = ["A", "B"];
+export const LETTERS: Letter[] = ["A", "B"];
 /** A and B differ by letter and line style as well, never by colour alone. */
 const LINE: Record<Letter, string> = {
   A: "decoration-solid bg-primary/15",
   B: "decoration-dotted bg-warning/25",
 };
 const NOT_MEASURED = "Not measured";
-const seconds = (ms: number) => `${(ms / 1000).toLocaleString("en", { maximumFractionDigits: 1 })} s`;
+export const seconds = (ms: number) => `${(ms / 1000).toLocaleString("en", { maximumFractionDigits: 1 })} s`;
 
 export function Results({ run }: { run: Run }) {
   const [marks, setMarks] = useState<Marks>({});
@@ -219,7 +219,7 @@ function Answer({
   );
 }
 
-function Marked({
+export function Marked({
   name,
   field,
   text,
@@ -262,15 +262,20 @@ function Marked({
 
 const words = (value: string) => value.replaceAll("_", " ");
 
-function Item({
+export function Item({
   id,
   finding,
   verdict,
+  disabled,
+  children,
   onMark,
 }: {
   id: string;
   finding: Finding;
   verdict?: Verdict;
+  disabled?: boolean;
+  /** Notes on this finding, shown above the marks. */
+  children?: ReactNode;
   onMark: (id: string, verdict: Verdict) => void;
 }) {
   const choices = [
@@ -298,6 +303,7 @@ function Item({
           Suggested: <span lang="tr">{finding.replacement || "remove this text"}</span>
         </p>
       )}
+      {children}
       <div role="group" aria-label={`Mark finding ${id}`} className="flex flex-wrap gap-2">
         {choices.map(([value, label, Icon]) => (
           <Button
@@ -305,6 +311,7 @@ function Item({
             size="sm"
             variant={verdict === value ? "default" : "outline"}
             aria-pressed={verdict === value}
+            disabled={disabled}
             onClick={() => onMark(id, value)}
           >
             <Icon aria-hidden /> {label}

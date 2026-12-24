@@ -1,6 +1,6 @@
 # Console
 
-React successor to the [ops console](../ops-console/). It signs people in with their own [console account](../../docs/operations/runbook.md#console-accounts), sets up new accounts, shows gateway readiness and compares local models on one text. Keep using the ops console for administration.
+React successor to the [ops console](../ops-console/). It signs people in with their own [console account](../../docs/operations/runbook.md#console-accounts), sets up new accounts, shows gateway readiness and compares local models on one text or on a stored example set. Keep using the ops console for administration.
 
 The [image](Dockerfile) serves the built files with Nginx and forwards `/v1/admin`, `/v1/console` and `/ready` to the gateway's console listener. It holds no credentials. Follow [Console accounts](../../docs/operations/runbook.md#console-accounts) to run it.
 
@@ -22,7 +22,15 @@ An `operator` or `admin` can run `publishing.proofread` on one Turkish text with
 
 A preview calls no model. A run sends the text to each allowed model once, one after the other, without fallback or result cache. A failed model does not hide the result of the other one. The gateway drops an answer when the engine names another model. This check needs an `llm-service` image from the same release as the gateway.
 
-Texts, answers and marks stay in the open page and are never saved. The gateway counts successful requests and writes an audit record with the capability and model, without the text. A run changes neither tenant policy nor live routing. The examples come from the [capability package](../../capabilities/publishing/proofread/README.md) and are synthetic.
+Texts, answers and marks of this view stay in the open page and are never saved. The gateway counts successful requests and writes an audit record with the capability and model, without the text. A run changes neither tenant policy nor live routing. The examples come from the [capability package](../../capabilities/publishing/proofread/README.md) and are synthetic.
+
+### Comparisons
+
+This view runs a fixed [synthetic set](../../contracts/evaluation-sets/README.md) with one or two approved models and one to three repeats. It shows the number of calls before the start. The gateway then works through the plan in the background, one call at a time, and continues after the tab closes or the gateway restarts. Queued jobs and local text requests go first. The page says why a run waits.
+
+The report shows counts next to rates, and each number opens the texts behind it. People can mark findings, with their name and the time. These marks do not change the automatic result. The address `#evaluate/comparisons/RUN_ID` always opens the same report. An `operator` can start, cancel and mark. Only an `admin` can delete a run, and the audit record of the deletion has no content.
+
+Only the synthetic set, the answers and the marks are stored. Own texts cannot be added. The view cannot compare one model with and without thinking, because local requests always turn thinking off.
 
 ## Interface parts
 

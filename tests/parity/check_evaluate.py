@@ -81,6 +81,9 @@ async def untouched(db, redis):
     """Nothing that belongs to a tenant or to live routing may change."""
     assert not await db.fetchval("SELECT count(*) FROM capability_runs")
     assert not await db.fetchval("SELECT count(*) FROM jobs")
+    # Only a stored comparison writes results. A single text never does.
+    assert not await db.fetchval("SELECT count(*) FROM evaluation_sets")
+    assert not await db.fetchval("SELECT count(*) FROM evaluation_trials")
     assert not await cache_snapshot(redis)
     assert not await redis.keys("provider_circuit:*")
     return await db.fetch("SELECT * FROM tenant_policies ORDER BY tenant_id")

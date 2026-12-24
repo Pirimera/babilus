@@ -2726,6 +2726,334 @@ paths:
         "422":
           $ref: "#/components/responses/InvalidRequest"
 
+  /v1/admin/evaluations/sets:
+    get:
+      tags: [admin]
+      summary: List the example sets for stored comparisons
+      operationId: listEvaluationSets
+      x-required-role: operator
+      description: |
+        Returns the fixed synthetic sets of this gateway without their texts.
+      security:
+        - adminAuth: []
+        - consoleSession: []
+      responses:
+        "200":
+          description: Sets
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvaluationSetList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
+
+  /v1/admin/evaluations/runs:
+    get:
+      tags: [admin]
+      summary: List stored comparisons
+      operationId: listEvaluationRuns
+      x-required-role: operator
+      description: |
+        Returns the latest 100 runs, newest first.
+      security:
+        - adminAuth: []
+        - consoleSession: []
+      responses:
+        "200":
+          description: Runs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvaluationRunList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
+        "503":
+          description: The store is unavailable (BACKEND_UNAVAILABLE).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+    post:
+      tags: [admin]
+      summary: Start a stored comparison over one example set
+      operationId: startEvaluationRun
+      x-required-role: operator
+      description: |
+        Fixes the plan and starts it in the background. The number of model calls is the number
+        of cases times the models times the repeats. The run continues without the caller and
+        after a gateway restart. One call runs at a time. Queued jobs and waiting local text
+        requests go first, and a call in progress is given up for them and repeated later.
+        Every call uses the checks of adminPlaygroundCapabilityRun: one pinned local model that
+        the engine must confirm, no fallback and no result cache. The expected results never
+        enter a model request. A run changes neither tenant policy nor live routing. Starting
+        the same plan again creates a new report.
+      security:
+        - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EvaluationRunRequest"
+      responses:
+        "202":
+          description: Run started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvaluationRun"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: TARGET_NOT_ALLOWED, or the console role or CSRF token was refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "404":
+          description: Unknown set or capability version (EVALUATION_SET_NOT_FOUND, CAPABILITY_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "409":
+          description: Another run is active (EVALUATION_RUNNING).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "503":
+          description: The store is unavailable (BACKEND_UNAVAILABLE).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+
+  /v1/admin/evaluations/runs/{run_id}:
+    get:
+      tags: [admin]
+      summary: Read the report of one stored comparison
+      operationId: getEvaluationRun
+      x-required-role: operator
+      description: |
+        Returns the plan, every planned call with its outcome, and the automatic and human marks.
+        The texts and findings are in getEvaluationCase.
+      security:
+        - adminAuth: []
+        - consoleSession: []
+      parameters:
+        - $ref: "#/components/parameters/EvaluationRunId"
+      responses:
+        "200":
+          description: Report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvaluationReport"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
+        "404":
+          description: Unknown run, case or finding (EVALUATION_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "503":
+          description: The store is unavailable (BACKEND_UNAVAILABLE).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+    delete:
+      tags: [admin]
+      summary: Delete a stored comparison
+      operationId: deleteEvaluationRun
+      x-required-role: admin
+      description: |
+        Deletes the run with its results and marks. An audit record without content remains.
+      security:
+        - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/EvaluationRunId"
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
+        "404":
+          description: Unknown run, case or finding (EVALUATION_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "409":
+          description: Cancel the run first (EVALUATION_RUNNING).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "503":
+          description: The store is unavailable (BACKEND_UNAVAILABLE).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+
+  /v1/admin/evaluations/runs/{run_id}/cancel:
+    post:
+      tags: [admin]
+      summary: Cancel an active comparison
+      operationId: cancelEvaluationRun
+      x-required-role: operator
+      description: |
+        Stops the run and the call in progress. Finished results stay readable. A run that is
+        no longer active is left as it is.
+      security:
+        - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/EvaluationRunId"
+      responses:
+        "200":
+          description: The run after the request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvaluationRun"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
+        "404":
+          description: Unknown run, case or finding (EVALUATION_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "503":
+          description: The store is unavailable (BACKEND_UNAVAILABLE).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+
+  /v1/admin/evaluations/runs/{run_id}/cases/{case_id}:
+    get:
+      tags: [admin]
+      summary: Read one case of a stored comparison
+      operationId: getEvaluationCase
+      x-required-role: operator
+      description: |
+        Returns the synthetic text, the expected result and the findings of each call.
+      security:
+        - adminAuth: []
+        - consoleSession: []
+      parameters:
+        - $ref: "#/components/parameters/EvaluationRunId"
+        - name: case_id
+          in: path
+          required: true
+          schema: {type: string, minLength: 1, maxLength: 64}
+      responses:
+        "200":
+          description: Case
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvaluationCaseReport"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
+        "404":
+          description: Unknown run, case or finding (EVALUATION_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "503":
+          description: The store is unavailable (BACKEND_UNAVAILABLE).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+
+  /v1/admin/evaluations/runs/{run_id}/trials/{position}/findings/{finding}/mark:
+    put:
+      tags: [admin]
+      summary: Mark one finding as correct or false
+      operationId: markEvaluationFinding
+      x-required-role: operator
+      description: |
+        Stores the judgement of a person with their name and the time. A new mark replaces the
+        current one, and null removes it. The audit log keeps each change. Marks do not
+        change the automatic result.
+      security:
+        - adminAuth: []
+        - consoleSession: []
+          consoleCsrf: []
+      parameters:
+        - $ref: "#/components/parameters/EvaluationRunId"
+        - name: position
+          in: path
+          required: true
+          schema: {type: integer, minimum: 1}
+        - name: finding
+          in: path
+          required: true
+          description: Number of the finding in this answer, starting at 1.
+          schema: {type: integer, minimum: 1, maximum: 50}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EvaluationMarkRequest"
+      responses:
+        "204":
+          description: Saved
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ConsoleForbidden"
+        "404":
+          description: Unknown run, case or finding (EVALUATION_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "503":
+          description: The store is unavailable (BACKEND_UNAVAILABLE).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+
   /v1/admin/audit:
     get:
       tags: [admin]
@@ -3659,6 +3987,11 @@ components:
       in: path
       required: true
       schema: {type: string, minLength: 1, maxLength: 96}
+    EvaluationRunId:
+      name: run_id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
     CapabilityTenant:
       name: tenant_id
       in: query
@@ -4440,6 +4773,198 @@ components:
         duration_ms: {type: integer, minimum: 0, description: Time in the gateway including the wait for the device.}
         result:
           $ref: "#/components/schemas/CapabilityRunResult"
+
+    EvaluationSetList:
+      type: object
+      additionalProperties: false
+      required: [sets]
+      properties:
+        sets: {type: array, items: {$ref: "#/components/schemas/EvaluationSet"}}
+
+    EvaluationSet:
+      type: object
+      additionalProperties: false
+      required: [id, version, title, sha256, capability_id, capability_versions, synthetic, cases, clean, contradictory, ambiguous, expected_errors]
+      properties:
+        id: {type: string}
+        version: {type: string}
+        title: {type: string}
+        sha256: {type: string}
+        capability_id: {type: string}
+        capability_versions: {type: array, items: {type: string}}
+        synthetic: {const: true}
+        cases: {type: integer}
+        clean: {type: integer}
+        contradictory: {type: integer}
+        ambiguous: {type: integer, description: Cases that count in no rate.}
+        expected_errors: {type: integer}
+
+    EvaluationRunRequest:
+      type: object
+      additionalProperties: false
+      required: [set_id, set_version, capability_version, models, repeats]
+      properties:
+        set_id: {type: string, minLength: 1, maxLength: 96}
+        set_version: {type: string, minLength: 1, maxLength: 32}
+        capability_version: {type: string, minLength: 1, maxLength: 32}
+        models:
+          type: array
+          minItems: 1
+          maxItems: 2
+          uniqueItems: true
+          description: Allowed model IDs from adminPlaygroundCapabilityPreview. The first is A.
+          items: {type: string, minLength: 1}
+        repeats: {type: integer, minimum: 1, maximum: 3}
+
+    EvaluationRun:
+      type: object
+      additionalProperties: false
+      required: [id, set, capability_id, capability_version, capability_sha256, targets, repeats, planned, finished, state, waiting, stop_reason, created_by, created_at, started_at, finished_at, cancelled_by]
+      properties:
+        id: {type: string, format: uuid}
+        set:
+          type: object
+          additionalProperties: false
+          required: [id, version, title, sha256]
+          properties:
+            id: {type: string}
+            version: {type: string}
+            title: {type: string}
+            sha256: {type: string}
+        capability_id: {type: string}
+        capability_version: {type: string}
+        capability_sha256: {type: string, description: Digest of the prompt, rules and schemas of this version.}
+        targets:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [slot, model, engine_model, confirmed_models]
+            properties:
+              slot: {enum: [A, B]}
+              model: {type: string}
+              engine_model: {type: string, description: Registry name of this model in the engine when the run started.}
+              confirmed_models:
+                type: array
+                description: Names the engine itself reported and the gateway accepted for this model.
+                items: {type: string}
+        repeats: {type: integer}
+        planned: {type: integer}
+        finished: {type: integer}
+        state:
+          enum: [running, completed, incomplete, cancelled]
+          description: An incomplete run stopped before every planned call had an outcome, or could not make some of them.
+        waiting:
+          enum: [normal_work, device_busy, model_paused, engine_unavailable, maintenance, quota, store_unavailable, null]
+          description: Why an active run makes no call at the moment.
+        stop_reason:
+          enum: [calls_blocked, capability_unavailable, engine_failing, null]
+        created_by: {type: string}
+        created_at: {type: string, format: date-time}
+        started_at: {type: [string, "null"], format: date-time}
+        finished_at: {type: [string, "null"], format: date-time}
+        cancelled_by: {type: [string, "null"]}
+
+    EvaluationRunList:
+      type: object
+      additionalProperties: false
+      required: [runs]
+      properties:
+        runs: {type: array, items: {$ref: "#/components/schemas/EvaluationRun"}}
+
+    EvaluationAutoMark:
+      enum: [correct, wrong_place, "false", unscored]
+      description: Comparison with the expected result. Findings in an ambiguous case are unscored.
+
+    EvaluationReview:
+      type: object
+      additionalProperties: false
+      required: [finding, verdict, marked_by, marked_at]
+      properties:
+        finding: {type: integer, minimum: 1}
+        verdict: {enum: [correct, "false"]}
+        marked_by: {type: string}
+        marked_at: {type: string, format: date-time}
+
+    EvaluationTrial:
+      type: object
+      additionalProperties: false
+      required: [position, case_id, slot, repeat, state, code, confirmed_model, duration_ms, marks, conflicts, reviews]
+      properties:
+        position: {type: integer}
+        case_id: {type: string}
+        slot: {enum: [A, B]}
+        repeat: {type: integer}
+        state:
+          enum: [pending, answered, refused, failed, blocked]
+          description: |
+            The gateway refused an answer that broke the capability rules or came from an
+            unconfirmed model. A blocked call was never sent.
+        code: {type: [string, "null"], description: Error code of a call without an accepted answer.}
+        confirmed_model: {type: [string, "null"]}
+        duration_ms: {type: [integer, "null"], description: Time in the gateway including the wait for the device.}
+        marks:
+          type: array
+          description: One automatic mark for each finding, in order.
+          items: {$ref: "#/components/schemas/EvaluationAutoMark"}
+        conflicts:
+          type: array
+          description: Outcome of each expected contradiction. Empty without an accepted answer and for an ambiguous case.
+          items: {enum: [correct, wrong_place, missed]}
+        reviews: {type: array, items: {$ref: "#/components/schemas/EvaluationReview"}}
+        findings:
+          type: array
+          description: Only in getEvaluationCase.
+          items: {$ref: "#/components/schemas/Finding"}
+
+    EvaluationCase:
+      type: object
+      additionalProperties: false
+      required: [id, group, words, verdict, expected_errors]
+      properties:
+        id: {type: string}
+        group: {enum: [short, long]}
+        words: {type: integer}
+        verdict: {enum: [clean, contradiction, ambiguous]}
+        expected_errors: {type: integer}
+
+    EvaluationReport:
+      type: object
+      additionalProperties: false
+      required: [run, cases, trials]
+      properties:
+        run: {$ref: "#/components/schemas/EvaluationRun"}
+        cases: {type: array, items: {$ref: "#/components/schemas/EvaluationCase"}}
+        trials: {type: array, items: {$ref: "#/components/schemas/EvaluationTrial"}}
+
+    EvaluationCaseReport:
+      type: object
+      additionalProperties: false
+      required: [case, input, expected, note, trials]
+      properties:
+        case: {$ref: "#/components/schemas/EvaluationCase"}
+        input:
+          type: object
+          additionalProperties: false
+          required: [title, body]
+          properties:
+            title: {type: [string, "null"]}
+            body: {type: string}
+        expected:
+          type: array
+          description: Each contradiction has two or more sides, and each side one or more places.
+          items:
+            type: array
+            items: {type: array, items: {$ref: "#/components/schemas/Span"}}
+        note: {type: string}
+        trials: {type: array, items: {$ref: "#/components/schemas/EvaluationTrial"}}
+
+    EvaluationMarkRequest:
+      type: object
+      additionalProperties: false
+      required: [verdict]
+      properties:
+        verdict: {enum: [correct, "false", null]}
 
     PlaygroundVisionAnalyzeRequest:
       type: object
@@ -6265,6 +6790,9 @@ components:
                 - RATE_LIMIT_UNAVAILABLE
                 - AUTH_BACKEND_UNAVAILABLE
                 - BACKEND_UNAVAILABLE
+                - EVALUATION_NOT_FOUND
+                - EVALUATION_RUNNING
+                - EVALUATION_SET_NOT_FOUND
                 - MODEL_MISMATCH
                 - MODEL_UNAVAILABLE
                 - TARGET_NOT_ALLOWED

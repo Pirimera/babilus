@@ -580,6 +580,7 @@ async def test_run_upgrade(postgres_pool: asyncpg.Pool, tmp_path: Path) -> None:
            ALTER TABLE jobs DROP COLUMN access_idempotency_key,
                DROP COLUMN access_secret_id, DROP COLUMN access_id;
            DROP TABLE app_access_secrets, app_access;
+           DROP TABLE evaluation_marks, evaluation_trials, evaluation_runs, evaluation_sets;
            DROP TABLE capability_attempts, capability_runs, run_outcomes,
                       model_catalog, model_catalog_sources,
                       model_favorites, model_installs,
@@ -621,7 +622,8 @@ async def test_017_keeps_old_jobs_and_writes_outside_application_records(
            ALTER TABLE jobs DROP COLUMN access_idempotency_key,
                DROP COLUMN access_secret_id, DROP COLUMN access_id;
            DROP TABLE app_access_secrets, app_access;
-           DELETE FROM schema_migrations WHERE version=17;
+           DROP TABLE evaluation_marks, evaluation_trials, evaluation_runs, evaluation_sets;
+           DELETE FROM schema_migrations WHERE version>=17;
         """)
         await _insert(conn, "first", DIGEST)
         assert await conn.fetchval(accept, "old") == "old"
@@ -633,7 +635,7 @@ async def test_017_keeps_old_jobs_and_writes_outside_application_records(
             await migrate(conn, apply=True, deploy_dir=tmp_path)
         assert await _snapshot(conn) == before
 
-        assert await migrate(conn, apply=True) == [17]
+        assert await migrate(conn, apply=True) == VERSIONS[16:]
         assert await conn.fetchval("SELECT access_id IS NULL FROM jobs WHERE id='old'")
         assert await conn.fetchval(accept, "repeat") is None
         await conn.execute(
@@ -653,6 +655,58 @@ async def test_017_keeps_old_jobs_and_writes_outside_application_records(
         for owner, key in ((None, None), (record, "both")):
             with pytest.raises(asyncpg.CheckViolationError):
                 await conn.execute(application, "invalid", owner, key)
+
+
+async def test_018_stores_synthetic_sets_only(
+    postgres_pool: asyncpg.Pool, tmp_path: Path
+) -> None:
+    run = "00000000-0000-4000-8000-00000000000"
+    insert = """
+        INSERT INTO evaluation_sets(sha256, set_id, version, title, capability_id, synthetic, cases)
+        VALUES (repeat($1, 64), 'set', $1, 'Set', 'publishing.proofread', $2, '[]')
+    """
+    start = """
+        INSERT INTO evaluation_runs(id, set_sha256, capability_version, capability_sha256,
+                                    targets, repeats, created_by)
+        VALUES ($1::text::uuid, repeat('a', 64), '0.1.0', 'x', '[{}]', $2, 'user:ada')
+    """
+    async with _isolated(postgres_pool) as conn:
+        await migrate(conn, apply=True)
+        after = await _snapshot(conn)
+        await conn.execute("""
+           DROP TABLE evaluation_marks, evaluation_trials, evaluation_runs, evaluation_sets;
+           DELETE FROM schema_migrations WHERE version=18;
+        """)
+        before = await _snapshot(conn)
+        shutil.copytree(DEPLOY_DIR / "migrations", tmp_path / "migrations")
+        with (tmp_path / "migrations/018_evaluation_runs.sql").open("a") as migration:
+            migration.write("SELECT 1/0;")
+        with pytest.raises(asyncpg.DivisionByZeroError):
+            await migrate(conn, apply=True, deploy_dir=tmp_path)
+        assert await _snapshot(conn) == before
+        assert await migrate(conn, apply=True) == [18]
+        assert await _snapshot(conn) == after
+
+        await conn.execute(insert, "a", True)
+        with pytest.raises(asyncpg.CheckViolationError):
+            await conn.execute(insert, "b", False)
+        await conn.execute(start, run + "1", 3)
+        with pytest.raises(asyncpg.UniqueViolationError):
+            await conn.execute(start, run + "2", 1)
+        await conn.execute(
+            "UPDATE evaluation_runs SET state='cancelled', finished_at=now()"
+        )
+        with pytest.raises(asyncpg.CheckViolationError):
+            await conn.execute(start, run + "2", 4)
+        await conn.execute(start, run + "2", 1)
+        await conn.execute(f"""
+            INSERT INTO evaluation_trials(run_id, position, case_id, slot, repeat, state, findings)
+            VALUES ('{run}1', 1, 'a', 'A', 1, 'answered', '[]');
+            INSERT INTO evaluation_marks(run_id, position, finding, verdict, marked_by)
+            VALUES ('{run}1', 1, 1, 'false', 'user:ada');
+            DELETE FROM evaluation_runs WHERE id='{run}1';
+        """)
+        assert not await conn.fetchval("SELECT count(*) FROM evaluation_marks")
 
 
 async def test_evaluation_tenant_and_retention(postgres_pool: asyncpg.Pool) -> None:

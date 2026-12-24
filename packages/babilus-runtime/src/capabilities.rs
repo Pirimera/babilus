@@ -1,5 +1,6 @@
 //! Tenant-scoped local capabilities. Pinned packs select a reviewed behaviour as data.
 mod evaluate;
+mod evaluations;
 
 use crate::{
     Error, Gateway,
@@ -19,6 +20,8 @@ use std::{
     sync::LazyLock,
 };
 use uuid::Uuid;
+
+pub(crate) use evaluations::schedule;
 
 static DETAIL: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(include_str!(
@@ -127,6 +130,13 @@ impl Pack {
         })
     }
 
+    /// Names the exact prompt, rules and schemas in a stored report.
+    fn digest(&self) -> String {
+        let mut canonical = String::new();
+        babilus_core::compact(&self.data, &mut canonical);
+        hex(canonical.as_bytes())
+    }
+
     fn detail(&self) -> &Value {
         &self.data["detail"]
     }
@@ -209,6 +219,7 @@ pub fn routes() -> Router<Gateway> {
         )
         .route("/v1/capabilities/{capability_id}/run", post(run))
         .merge(evaluate::routes())
+        .merge(evaluations::routes())
 }
 
 #[derive(Deserialize, Serialize)]

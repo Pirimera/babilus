@@ -57,16 +57,22 @@ impl Engine {
     }
 
     /// Whether the engine itself names the requested model. A missing name proves nothing.
-    pub(crate) fn answered_as(
-        self,
-        model: &str,
-        ollama_model: Option<&str>,
-        reported: &Value,
-    ) -> bool {
+    fn answered_as(self, model: &str, ollama_model: Option<&str>, reported: &Value) -> bool {
         let name = self.name(model, ollama_model);
         reported.as_str().is_some_and(|found| {
             found == name || (self == Self::Ollama && found.strip_suffix(":latest") == Some(name))
         })
+    }
+
+    /// The name the engine reported, only if it is the requested model.
+    pub(crate) fn confirm(
+        self,
+        model: &str,
+        ollama_model: Option<&str>,
+        reported: &Value,
+    ) -> Option<String> {
+        self.answered_as(model, ollama_model, reported)
+            .then(|| reported.as_str().unwrap_or_default().to_owned())
     }
 }
 
@@ -282,8 +288,8 @@ pub(crate) struct Reply {
     pub engine: Engine,
     pub output: String,
     pub usage: Value,
-    /// The engine named the requested model in its own reply.
-    pub confirmed: bool,
+    /// The engine's own name for the requested model, if its reply contained it.
+    pub confirmed: Option<String>,
 }
 
 pub(crate) async fn complete(
@@ -306,7 +312,7 @@ pub(crate) async fn complete(
         engine,
         output: settled(text.as_str().ok_or(())?.to_owned()).ok_or(())?,
         usage: usage.unwrap_or_default(),
-        confirmed: engine.answered_as(input.model, input.ollama_model, &body["model"]),
+        confirmed: engine.confirm(input.model, input.ollama_model, &body["model"]),
     })
 }
 

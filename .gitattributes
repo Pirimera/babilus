@@ -8,3 +8,4 @@ deploy/releases/runtime-bundle.txt text eol=lf
 apps/console/** text eol=lf
 packages/publikit/** text eol=lf
 bun.lock text eol=lf
+contracts/evaluation-sets/** text eol=lf

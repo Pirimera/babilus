@@ -50,6 +50,87 @@ export type Evaluation = {
   result: { capability_id: string; version: string; output: { findings: Finding[] } };
 };
 
+/** EvaluationSet. */
+export type EvaluationSet = {
+  id: string;
+  version: string;
+  title: string;
+  capability_id: string;
+  capability_versions: string[];
+  cases: number;
+  clean: number;
+  contradictory: number;
+  ambiguous: number;
+  expected_errors: number;
+};
+
+/** EvaluationRunRequest. */
+export type EvaluationPlan = {
+  set_id: string;
+  set_version: string;
+  capability_version: string;
+  models: string[];
+  repeats: number;
+};
+
+/** EvaluationRun. */
+export type EvaluationRun = {
+  id: string;
+  set: { id: string; version: string; title: string; sha256: string };
+  capability_id: string;
+  capability_version: string;
+  targets: { slot: "A" | "B"; model: string; engine_model: string; confirmed_models: string[] }[];
+  repeats: number;
+  planned: number;
+  finished: number;
+  state: "running" | "completed" | "incomplete" | "cancelled";
+  waiting: string | null;
+  stop_reason: string | null;
+  created_by: string;
+  created_at: string;
+  finished_at: string | null;
+  cancelled_by: string | null;
+};
+
+export type AutoMark = "correct" | "wrong_place" | "false" | "unscored";
+
+/** EvaluationTrial. `findings` is present only for a single case. */
+export type Trial = {
+  position: number;
+  case_id: string;
+  slot: "A" | "B";
+  repeat: number;
+  state: "pending" | "answered" | "refused" | "failed" | "blocked";
+  code: string | null;
+  confirmed_model: string | null;
+  duration_ms: number | null;
+  marks: AutoMark[];
+  conflicts: ("correct" | "wrong_place" | "missed")[];
+  reviews: { finding: number; verdict: "correct" | "false"; marked_by: string; marked_at: string }[];
+  findings?: Finding[];
+};
+
+/** EvaluationCase. */
+export type Case = {
+  id: string;
+  group: "short" | "long";
+  words: number;
+  verdict: "clean" | "contradiction" | "ambiguous";
+  expected_errors: number;
+};
+
+/** EvaluationReport. */
+export type Report = { run: EvaluationRun; cases: Case[]; trials: Trial[] };
+
+/** EvaluationCaseReport. Each expected error has sides, and each side has one or more places. */
+export type CaseReport = {
+  case: Case;
+  input: { title: string | null; body: string };
+  expected: Span[][][];
+  note: string;
+  trials: Trial[];
+};
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -142,6 +223,48 @@ export async function runProofread(
     throw new ApiError(502, "MODEL_MISMATCH", "Another model answered");
   }
   return answer;
+}
+
+const EVALUATIONS = "/v1/admin/evaluations";
+
+export async function getEvaluationSets(signal?: AbortSignal): Promise<EvaluationSet[]> {
+  return (await (await request("GET", `${EVALUATIONS}/sets`, { signal })).json()).sets;
+}
+
+export async function getEvaluationRuns(signal?: AbortSignal): Promise<EvaluationRun[]> {
+  return (await (await request("GET", `${EVALUATIONS}/runs`, { signal })).json()).runs;
+}
+
+export async function startEvaluation(plan: EvaluationPlan, csrf: string): Promise<EvaluationRun> {
+  return (await request("POST", `${EVALUATIONS}/runs`, { body: plan, csrf })).json();
+}
+
+const runPath = (id: string) => `${EVALUATIONS}/runs/${encodeURIComponent(id)}`;
+
+export async function getReport(id: string, signal?: AbortSignal): Promise<Report> {
+  return (await request("GET", runPath(id), { signal })).json();
+}
+
+export async function getCase(id: string, name: string, signal?: AbortSignal): Promise<CaseReport> {
+  return (await request("GET", `${runPath(id)}/cases/${encodeURIComponent(name)}`, { signal })).json();
+}
+
+export async function cancelEvaluation(id: string, csrf: string): Promise<EvaluationRun> {
+  return (await request("POST", `${runPath(id)}/cancel`, { csrf })).json();
+}
+
+export async function deleteEvaluation(id: string, csrf: string): Promise<void> {
+  await request("DELETE", runPath(id), { csrf });
+}
+
+export async function markFinding(
+  id: string,
+  position: number,
+  finding: number,
+  verdict: "correct" | "false" | null,
+  csrf: string,
+): Promise<void> {
+  await request("PUT", `${runPath(id)}/trials/${position}/findings/${finding}/mark`, { body: { verdict }, csrf });
 }
 
 export async function getReady(signal?: AbortSignal): Promise<Ready> {

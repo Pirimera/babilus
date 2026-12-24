@@ -103,6 +103,14 @@ application keys. Do not combine this upgrade with the
 database back no longer restores the old release. Finish the namespace change on
 schema 016 and close its rollback window first.
 
+**Upgrading to schema 018.** This migration adds four empty tables for stored
+comparisons and changes no existing data. Replace the gateway and consumer
+together. An image built for 017 refuses 018, so an application rollback needs an
+image with the same migration history or the backup taken before the upgrade.
+Restoring that backup loses later writes. An active comparison resumes with the
+new gateway. It can also be cancelled first on the console's
+[Comparisons page](../../apps/console/README.md#comparisons).
+
 **Before an upgrade that includes 009 or 010**, read the [protocol switch](#job-protocol-versions-009-and-010) before running the commands below. If the upgrade also includes 008, follow [the job key preparation steps](#job-keys-and-version-008). Keep the existing Redis instance available until the migration finishes.
 
 The gateway and job consumer require the migration history included in their image. An empty database starts from [the current schema](../../database/schema/init.sql). An existing database needs the [numbered migrations](../../database/migrations/). Run maintenance utilities from a secure checkout of the exact target revision, with Python 3.11. Supply `DATABASE_URL` through the private operator environment and load the original `JOB_SECRET_KEYS` and `JOB_SECRET_ACTIVE_VERSION`. Supply `VALKEY_URL` for legacy secret migration and queue rebuild. Keep stores private. The service images contain only Rust binaries.

@@ -88,7 +88,7 @@ export function App() {
 }
 
 /** The page name in the fragment. It never holds what someone typed. */
-const currentPage = () => (window.location.hash === "#evaluate" ? "evaluate" : "overview");
+const currentPage = () => (/^#evaluate(\/|$)/.test(window.location.hash) ? "evaluate" : "overview");
 
 function Console({ session, onSignedOut }: { session: Session; onSignedOut: () => Promise<void> }) {
   const client = useQueryClient();
@@ -156,7 +156,7 @@ function Console({ session, onSignedOut }: { session: Session; onSignedOut: () =
         {/* Stays mounted, because a look at the overview must not discard a text or its marks. */}
         {evaluates && (opened || page === "evaluate") && (
           <div className={page === "evaluate" ? "flex flex-col gap-6" : "hidden"}>
-            <Evaluate csrf={session.csrf_token} />
+            <Evaluate session={session} />
           </div>
         )}
       </main>

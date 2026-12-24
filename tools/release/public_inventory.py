@@ -173,6 +173,7 @@ def category(path: str, entry: Entry) -> str:
             "config/voices/",
             "config/prompts/",
             "contracts/test-vectors/",
+            "contracts/evaluation-sets/",
             "tests/fixtures/",
         )
     ):
