@@ -103,7 +103,40 @@ upgraded="$("${newer[@]}")"
 stores+=("$upgraded")
 wait_healthy "$upgraded" 'upgraded postgres'
 test "$(docker exec "$upgraded" psql -XqAtU runner -c 'SELECT count(*) FROM jobs')" = 500
+# A site from before the namespace change renames its database and login roles.
+rename=(bash tools/database/rename-database.sh "$upgraded")
+docker exec "$upgraded" psql -XqU runner -c "CREATE ROLE runner_app LOGIN PASSWORD '$password'" \
+    -c 'GRANT SELECT ON jobs TO runner_app'
+docker exec --detach "$upgraded" psql -XqU runner -c 'SELECT pg_sleep(300)'
+for ((i=0; i<20; i++)); do
+    open="$(docker exec "$upgraded" psql -XqAtU runner -d postgres -c \
+        "SELECT count(*) FROM pg_stat_activity WHERE datname = 'runner'")"
+    [[ "$open" == 0 ]] || break
+    sleep 0.5
+done
+if "${rename[@]}" runner renamed 2>/dev/null; then
+    echo 'A database in use was renamed' >&2
+    exit 1
+fi
+docker exec "$upgraded" psql -XqU runner -d postgres -o /dev/null -c \
+    "SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity WHERE datname = 'runner'"
+"${rename[@]}" runner renamed
 docker stop "$upgraded" >/dev/null
+# The new release recreates the container with the new names on the same volume.
+sed 's/=runner$/=renamed/' "$tmp/db.env" > "$tmp/renamed.env"
+renamed="$("${run[@]}" --env-file "$tmp/renamed.env" --mount "type=volume,src=$volume,dst=/var/lib/postgresql/data" \
+    --health-cmd 'pg_isready -h 127.0.0.1 -U renamed -d renamed' --pull never babilus-ci-postgres:test)"
+stores+=("$renamed")
+wait_healthy "$renamed" 'renamed postgres'
+address="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$renamed")"
+for role in renamed renamed_app; do
+    # The container address requires the password, unlike loopback.
+    test "$(docker exec --env PGPASSWORD="$password" "$renamed" \
+        psql -XqAt -h "$address" -U "$role" -d renamed -c 'SELECT count(*) FROM jobs')" = 500
+done
+bash tools/database/rename-database.sh "$renamed" renamed runner
+test "$(docker exec "$renamed" psql -XqAtU runner -c 'SELECT count(*) FROM jobs')" = 500
+docker stop "$renamed" >/dev/null
 docker start "$older" >/dev/null
 wait_healthy "$older" 'postgres 16 after rollback'
 
