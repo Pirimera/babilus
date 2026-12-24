@@ -6,6 +6,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 Usage = dict[str, int | str] | None
+# Text, usage and the model name from the engine's own reply.
+Generated = tuple[str, Usage, str | None]
 Emit = Callable[[str], Awaitable[None]]
 
 

@@ -14,7 +14,7 @@ from babilus_shared.ollama_base import (
 )
 from babilus_shared.stream_frames import ndjson_lines
 
-from src.generation import Completion, Emit, Generation, Usage
+from src.generation import Completion, Emit, Generated, Generation
 
 _URL = f"{OLLAMA_URL.rstrip('/')}/api/generate"
 NAME = "ollama"
@@ -37,13 +37,17 @@ def _payload(request: Generation, *, stream: bool) -> dict[str, object]:
     return payload
 
 
-async def generate(client: httpx.AsyncClient, request: Generation) -> tuple[str, Usage]:
+async def generate(client: httpx.AsyncClient, request: Generation) -> Generated:
     response = await client.post(
         _URL, json=_payload(request, stream=False), timeout=OLLAMA_TIMEOUT
     )
     response.raise_for_status()
     data = response.json()
-    return str(data.get("response", "")), usage_from_ollama_payload(data)
+    return (
+        str(data.get("response", "")),
+        usage_from_ollama_payload(data),
+        data.get("model"),
+    )
 
 
 async def stream(

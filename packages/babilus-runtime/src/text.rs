@@ -18,7 +18,7 @@ use std::time::Duration;
 use tokio::time::{Instant, timeout, timeout_at};
 
 use crate::playground::{Access, PLAYGROUND, default_locale, supplied_tenant};
-pub(crate) use plan::{Routing, Target, instruction, ollama_model, render, timeout_ms};
+pub(crate) use plan::{Routing, Target, instruction, ollama_model, refusal, render, timeout_ms};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -131,6 +131,8 @@ struct Completion {
     usage: Value,
     slot: Option<&'static str>,
     attempts: Vec<Value>,
+    /// The local engine named the requested model. Only pinned runs depend on it.
+    confirmed: bool,
 }
 
 fn usage(raw: &Value) -> Value {
@@ -218,6 +220,7 @@ async fn cache_hit(app: &Gateway, plan: &Plan, key: &str) -> Option<Completion> 
         attempts: vec![
             json!({"tier":"cache","model":model,"status":"ok","provider":"result_cache"}),
         ],
+        confirmed: false,
     })
 }
 
@@ -226,7 +229,7 @@ async fn infer(
     plan: &Plan,
     target: &Target,
     permit: &mut crate::gpu::Permit,
-) -> Option<(String, Value)> {
+) -> Option<(String, Value, bool)> {
     let _provider = crate::operations::provider_span();
     if !target.local() {
         let input = crate::cloud::Text {
@@ -246,7 +249,7 @@ async fn infer(
         )
         .await
         .ok()?;
-        return Some((response.output, usage(&response.usage)));
+        return Some((response.output, usage(&response.usage), false));
     }
     if let Some(mode) = app.direct_text {
         let input = crate::local::Input {
@@ -262,7 +265,7 @@ async fn infer(
             .await
             .ok()?
             .ok()?;
-        return Some((reply.output, usage(&reply.usage)));
+        return Some((reply.output, usage(&reply.usage), reply.confirmed));
     }
     let service = "llm-service";
     let worker = app.workers.url(service)?;
@@ -299,7 +302,14 @@ async fn infer(
         return None;
     }
     let output = data["output"].as_str().filter(|s| !s.is_empty())?;
-    Some((output.to_owned(), usage(&data["usage"])))
+    let confirmed = crate::local::Engine::from_worker(&data["engine"]).is_some_and(|engine| {
+        engine.answered_as(
+            &target.model,
+            target.ollama_model.as_deref(),
+            &data["engine_model"],
+        )
+    });
+    Some((output.to_owned(), usage(&data["usage"]), confirmed))
 }
 
 async fn run_chain(
@@ -348,16 +358,18 @@ async fn run_chain(
         drop(permit);
         attempt["latency_ms"] = json!(started.elapsed().as_millis());
         attempt["model"] = json!(target.label());
-        if let Ok(Some((output, usage))) = result
+        if let Ok(Some((output, usage, confirmed))) = result
             && !lost
             && Instant::now() < plan.deadline
         {
-            let _ = timeout_at(
-                plan.deadline,
-                app.stores
-                    .finish_attempt(target.tier(), &target.label(), true),
-            )
-            .await;
+            if !plan.pinned {
+                let _ = timeout_at(
+                    plan.deadline,
+                    app.stores
+                        .finish_attempt(target.tier(), &target.label(), true),
+                )
+                .await;
+            }
             attempt["status"] = json!("ok");
             return Ok(Completion {
                 output,
@@ -366,9 +378,11 @@ async fn run_chain(
                 usage,
                 slot: Some(target.slot),
                 attempts: attempts.clone(),
+                confirmed,
             });
         }
-        if !lost {
+        // An evaluation must not open or close the circuit that live traffic uses.
+        if !lost && !plan.pinned {
             app.stores.fail_attempt(target).await;
         }
         attempt["status"] = json!("failed");
@@ -443,16 +457,26 @@ async fn run_plan(
         attempts[0]["total_tokens"] = json!(0);
         return Ok((hit, None));
     }
-    if capability.is_some() {
+    // A pinned run has no stored policy that could change while it runs.
+    let recheck = capability.is_some() && !plan.pinned;
+    if recheck {
         crate::tenants::require_current(app, policy).await?;
     }
     let mut answer = run_chain(app, &plan, attempts).await?;
+    if plan.pinned && !answer.confirmed {
+        return Err(Error::new(
+            StatusCode::BAD_GATEWAY,
+            "MODEL_MISMATCH",
+            "The engine did not confirm that the chosen model answered",
+        )
+        .into());
+    }
     if answer.usage["meter"] == "provider"
         && let Some(last) = attempts.last_mut()
     {
         last["total_tokens"] = answer.usage["total_tokens"].clone();
     }
-    if capability.is_some() {
+    if recheck {
         crate::tenants::require_current(app, policy).await?;
     }
     answer.output = visible(&answer.output);

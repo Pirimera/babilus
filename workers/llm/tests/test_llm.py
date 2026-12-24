@@ -69,9 +69,10 @@ def test_worker_sends_only_the_selected_model(
         if status == 404:
             return httpx.Response(404, json={"error": f"Model {requested} unavailable"})
         if request.url.path == "/api/generate":
-            return httpx.Response(200, json={"response": "answer"})
+            return httpx.Response(200, json={"response": "answer", "model": "actual"})
         return httpx.Response(
-            200, json={"choices": [{"message": {"content": "answer"}}]}
+            200,
+            json={"choices": [{"message": {"content": "answer"}}], "model": "actual"},
         )
 
     async_client = httpx.AsyncClient
@@ -97,6 +98,8 @@ def test_worker_sends_only_the_selected_model(
         assert body["status"] == "completed"
         assert body["model"] == requested
         assert body["output"] == "answer"
+        # The gateway compares this name before it credits a pinned model.
+        assert body["engine_model"] == "actual"
 
 
 @pytest.mark.parametrize("outage", ["refused", "unavailable"])
@@ -169,9 +172,10 @@ def test_auto_mode_uses_vllm_only_for_a_model_it_serves(
                 return httpx.Response(200, text=listing)
             return httpx.Response(200, json=listing)
         if request.url.path == "/api/generate":
-            return httpx.Response(200, json={"response": "answer"})
+            return httpx.Response(200, json={"response": "answer", "model": "actual"})
         return httpx.Response(
-            200, json={"choices": [{"message": {"content": "answer"}}]}
+            200,
+            json={"choices": [{"message": {"content": "answer"}}], "model": "actual"},
         )
 
     async_client = httpx.AsyncClient
