@@ -141,6 +141,23 @@ it("previews without a model call, then sends one text to each model", async () 
   expect(cells("B")).toEqual(["2", "0", "0", "2", "1.2 s"]);
 });
 
+it("keeps the same model with thinking apart by name and setting", async () => {
+  const thinking = { model: FIRST, max_tokens: 8192, max_seconds: 300 };
+  const calls = open([target(FIRST), { ...target("second-name"), thinking }], {
+    [FIRST]: [conflict],
+    "second-name": { status: 502, code: "OUTPUT_LIMIT_REACHED" },
+  });
+  await preview("second-name (thinking on)");
+  expect(screen.getByText(/Runs model-one with thinking, up to 8192 output tokens and 300 seconds/)).toBeTruthy();
+  press("Run both models");
+  await finished();
+  expect(runs(calls).map((call) => call.body?.model)).toEqual([FIRST, "second-name"]);
+  expect((await result("A")).textContent).not.toContain("thinking on");
+  const b = await result("B");
+  expect(b.textContent).toContain("B: second-name (thinking on)");
+  expect(b.textContent).toContain("The output limit was used up by thinking");
+});
+
 it("runs the version with terminology and names what was checked", async () => {
   const term: Finding = {
     kind: "terminology",

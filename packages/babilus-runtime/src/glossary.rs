@@ -4,7 +4,7 @@ mod matching;
 
 pub(crate) use matching::find;
 
-use crate::{Error, Gateway, platform::audit_on, playground::PLAYGROUND};
+use crate::{Error, Gateway, findings, platform::audit_on, playground::PLAYGROUND};
 use axum::{
     Json, Router,
     extract::{Path, State, rejection::JsonRejection},
@@ -21,6 +21,8 @@ const MAX_ENTRIES: usize = 500;
 const MAX_FORMS: usize = 20;
 const MAX_TERM: usize = 200;
 const MAX_REASON: usize = 512;
+/// Code points of a text that someone tries a version on.
+const MAX_SAMPLE: usize = 4096;
 
 pub(crate) fn routes() -> Router<Gateway> {
     Router::new()
@@ -40,6 +42,10 @@ pub(crate) fn routes() -> Router<Gateway> {
         .route(
             "/v1/admin/tenants/{tenant_id}/glossary/versions/{glossary}/publish",
             post(publish),
+        )
+        .route(
+            "/v1/admin/tenants/{tenant_id}/glossary/versions/{glossary}/check",
+            post(check),
         )
 }
 
@@ -319,9 +325,14 @@ async fn overview(db: &impl GenericClient, tenant: &str) -> Result<Json<Value>, 
                     'glossary',glossary_id||'@'||version,'language',language,
                     'status',CASE WHEN published_at IS NULL THEN 'draft' ELSE 'published' END,
                     'entry_count',jsonb_array_length(entries),
-                    'created_at',created_at,'published_at',published_at)
+                    'created_at',created_at,'published_at',published_at,'published_by',
+                    CASE WHEN published_at IS NOT NULL THEN p.actor END)
                     ORDER BY glossary_id,version DESC)
-                  FROM glossary_versions WHERE tenant_id=$1),'[]'))"#,
+                  FROM glossary_versions LEFT JOIN (
+                    SELECT details_json->>'glossary' AS reference,min(actor) AS actor FROM audit_log
+                    WHERE tenant_id=$1 AND action='glossary.publish' AND actor NOT LIKE 'client:%'
+                    GROUP BY 1) p ON p.reference=glossary_id||'@'||version
+                  WHERE tenant_id=$1),'[]'))"#,
             &[&tenant],
         )
         .await
@@ -333,6 +344,7 @@ async fn overview(db: &impl GenericClient, tenant: &str) -> Result<Json<Value>, 
 struct Version {
     published: bool,
     document: Value,
+    glossary: Glossary,
 }
 
 async fn version(
@@ -368,6 +380,11 @@ async fn version(
             "created_at":created,"published_at":published,
             "conflicts":conflicts(&entries,&language),"entries":entries,
         }),
+        glossary: Glossary {
+            reference: reference.into(),
+            language,
+            entries,
+        },
     })
 }
 
@@ -393,6 +410,30 @@ async fn read(
     Ok(Json(
         version(&db, &tenant, &glossary, false).await?.document,
     ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Sample {
+    text: String,
+}
+
+/// Find the terms of one stored version, also of a draft, in a short text. Nothing is kept.
+async fn check(
+    State(app): State<Gateway>,
+    headers: HeaderMap,
+    Path((tenant, glossary)): Path<(String, String)>,
+    body: Result<Json<Sample>, JsonRejection>,
+) -> Result<Json<Value>, Error> {
+    app.admin(&headers)?;
+    let Json(Sample { text }) = body.map_err(|_| Error::invalid())?;
+    if !findings::text(&text, MAX_SAMPLE) {
+        return Err(Error::invalid());
+    }
+    let db = app.stores.pg.get().await.map_err(|_| unavailable())?;
+    known(&db, &tenant).await?;
+    let found = version(&db, &tenant, &glossary, false).await?;
+    Ok(Json(findings::sample(text, &found.glossary)))
 }
 
 /// A draft is stored as it was sent. A correction is a new draft with the next number.

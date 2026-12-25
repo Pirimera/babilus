@@ -25,7 +25,7 @@ import {
   type Session,
 } from "./api";
 import { explain, FormError } from "./auth-form";
-import { reason } from "./reasons";
+import { named, reason, settings } from "./reasons";
 import { link, person, startError, STATES, useStart, when } from "./runs";
 import { StoredRun } from "./StoredRun";
 
@@ -123,9 +123,10 @@ function Start({ session }: { session: Session }) {
                     disabled={!target.allowed || (!on && chosen.length === 2)}
                     onCheckedChange={(checked) => choose(target.model, checked === true)}
                   />
-                  <FieldLabel className="wrap-anywhere">{target.model}</FieldLabel>
+                  <FieldLabel className="wrap-anywhere">{named(target)}</FieldLabel>
                   <FieldDescription className="col-start-2">
                     {target.default && "The device's own model. "}
+                    {settings(target.thinking)}
                     {target.allowed ? "Allowed." : `Not allowed. ${reason(target.reason)}`}
                   </FieldDescription>
                 </Field>
@@ -228,7 +229,7 @@ function Runs({ current }: { current?: string }) {
                     <td className="wrap-anywhere py-2 pe-4">
                       {run.targets.map((target) => (
                         <span key={target.slot} className="block">
-                          {target.slot}: {target.model}{" "}
+                          {target.slot}: {named(target)}{" "}
                           <span className="text-muted-foreground">
                             ({target.confirmed_models.join(", ") || "not confirmed yet"})
                           </span>

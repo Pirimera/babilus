@@ -20,7 +20,7 @@ import {
 } from "./api";
 import { explain, FormError } from "./auth-form";
 import { measures, type Measure } from "./measures";
-import { FAILED } from "./reasons";
+import { FAILED, named, settings } from "./reasons";
 import { Item, Marked, seconds, type Verdict } from "./Results";
 import { person, startError, STATES, useStart, when } from "./runs";
 
@@ -42,8 +42,14 @@ const STOPPED: Record<string, string> = {
 
 const CODES: Record<string, string> = {
   ...FAILED,
+  ANSWER_NOT_JSON: "The answer was refused, because it is not complete JSON.",
+  ANSWER_FORMAT: "The answer was refused, because it does not have the required fields or values.",
+  QUOTE_NOT_FOUND: "The answer was refused, because it quotes something that is not in the text.",
+  QUOTE_AMBIGUOUS: "The answer was refused, because a quoted expression occurs several times and the place is not certain.",
+  PLACE_REPEATED: "The answer was refused, because one finding names the same place twice.",
+  REPLACEMENT_REFUSED: "The answer was refused, because it proposes a correction where only a review is allowed.",
   INTERRUPTED: "The gateway stopped three times during this call.",
-  TARGET_CHANGED: "The registry names another engine model than at the start. Nothing was sent.",
+  TARGET_CHANGED: "The engine model or the thinking settings differ from the start of the run. Nothing was sent.",
 };
 
 const AUTO: Record<AutoMark, string> = {
@@ -118,6 +124,10 @@ function Head({ run, session }: { run: EvaluationRun; session: Session }) {
     ...run.targets.map((target) => [
       `Model ${target.slot}`,
       `${target.model}, ${target.confirmed_models.length ? `confirmed by the engine as ${target.confirmed_models.join(", ")}` : "not confirmed by the engine yet"}`,
+    ]),
+    ...run.targets.map((target) => [
+      `Thinking ${target.slot}`,
+      target.thinking ? `On. ${settings(target.thinking).trim()}` : "Off",
     ]),
     ["Repeats", String(run.repeats)],
     ["Started", `${when(run.created_at)} by ${person(run.created_by)}`],
@@ -242,7 +252,7 @@ function Numbers({ report, session }: { report: Report; session: Session }) {
                 </th>
                 {columns.map((column) => (
                   <th key={column.slot} scope="col" className="wrap-anywhere py-2 pe-4 text-start font-medium">
-                    {column.slot}: {column.model}
+                    {column.slot}: {named(column)}
                   </th>
                 ))}
               </tr>
@@ -388,7 +398,7 @@ function Detail({ name, run, session }: { name: string; run: EvaluationRun; sess
               key={trial.position}
               trial={trial}
               input={input}
-              model={run.targets.find((target) => target.slot === trial.slot)!.model}
+              model={named(run.targets.find((target) => target.slot === trial.slot)!)}
               repeats={run.repeats}
               busy={mark.isPending}
               onMark={(finding, verdict) => mark.mutate({ position: trial.position, finding, verdict })}

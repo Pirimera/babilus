@@ -211,6 +211,7 @@ Systemd unit: [`deploy/systemd/babilus-weekly-train.service`](../deploy/systemd/
 
 | Script | Purpose |
 |--------|---------|
+| [`dgx.py`](dev/dgx.py) | [Try a working tree on a DGX](../docs/development/dgx.md) without a release. [`dgx_remote.py`](dev/dgx_remote.py) is its device side |
 | [`seed-dev-tenant.py`](dev/seed-dev-tenant.py) | Register a dev tenant via admin API |
 | [`sync-publikit.py`](dev/sync-publikit.py) | Update or verify the [Publikit copy](../packages/publikit/README.md) |
 | [`sync-smoke-tenant.py`](dev/sync-smoke-tenant.py) | Re-sync consumer tenant policy to local Valkey |

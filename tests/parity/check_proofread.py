@@ -266,6 +266,22 @@ async def exercise(service, keys, worker):
                 {"findings": [finding, {**finding, **changes}]},
                 code="SCHEMA_VALIDATION_FAILED",
             )
+        # Models number the places of a finding. Each quote here has only one place.
+        numbered = [{**title, "occurrence": 1}, {**body, "occurrence": 2}]
+        value = await run(
+            200,
+            {"findings": [{**finding, "spans": numbered}]},
+            code="FINDINGS_REPORTED",
+        )
+        assert value["output"] == CASES[0]["expected"]
+        # A number that cannot be right does not choose between two places.
+        twice = {**first, "body": f"{first['body']} Zirve 13 Mayıs’ta."}
+        await run(
+            502,
+            {"findings": [{**finding, "spans": [{**title, "occurrence": 2}, body]}]},
+            document=twice,
+            code="SCHEMA_VALIDATION_FAILED",
+        )
         for raw in (HIDDEN, "{}", '{"findings":[],"findings":[]}'):
             await run(502, raw, code="SCHEMA_VALIDATION_FAILED")
 

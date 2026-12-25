@@ -62,7 +62,7 @@ fn main() {
     }
     assert_eq!(
         ids.len(),
-        103,
+        104,
         "Review gateway coverage before accepting an operation set change"
     );
     code.push_str("_=>None}}\n");

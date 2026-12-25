@@ -281,8 +281,8 @@ See also: `docs/deployment/fresh-install.md`, `docs/deployment/README.md`, `AGEN
 ## Optional second local capability model
 
 On a device already serving both registered LLMs, the operator can add this
-mapping under the applicable profile in `devices/profiles.yaml`. No alternative
-is enabled in the shipped profiles. Verify that the worker actually serves the
+mapping under the applicable profile in `devices/profiles.yaml`. No second model
+is approved in the shipped profiles. Verify that the worker actually serves the
 requested model and that environment overrides do not force a different model.
 
 ```yaml
@@ -303,3 +303,50 @@ without a tenant pin. `publishing.proofread` runs as `text_generate`, so add tha
 to `tasks` for a model that should appear there as allowed.
 To revert, remove the tenant pin while retaining a permitted default slot,
 then remove the device approval when no tenant depends on it.
+
+### The same model with thinking
+
+Local requests run with thinking off. To compare one model with and without
+thinking on the Evaluate page, approve it again under a name of its own. The
+`dgx-spark-gb10` profile ships with this entry:
+
+```yaml
+capability_models:
+  qwen3-30b-a3b-thinking:
+    model: qwen3-30b-a3b
+    thinking: true
+    max_tokens: 8192
+    max_seconds: 300
+    structured_output: true
+    tools: []
+    tasks: [text_generate]
+```
+
+| Field | Meaning |
+|-------|---------|
+| Name | Any name that is not a registered model ID |
+| `model` | Registered ID of the model. It can be the device's own model |
+| `max_tokens` | 1024 to 32768 output tokens for thinking and answer together. Other targets have 1024 |
+| `max_seconds` | 10 to 600 seconds for one call, including the wait for the device. Other targets have 45 |
+
+All four settings are required. A mistake shows as `INVALID_SETTINGS` in the
+preview, and the target receives nothing. Only evaluations can use the target. A
+tenant pin to its name returns 503, and live requests keep thinking off.
+
+Before the first run:
+
+1. Deploy the gateway and `llm-service` from the same release. An older worker
+   ignores the setting, so the gateway refuses its answers.
+2. Check the context length of the engine. It must hold the text, the thinking and
+   the answer. Otherwise Ollama can drop the start of the text without an error.
+3. Open the preview on the Evaluate page and run one text before a whole
+   comparison. A comparison of 52 texts makes 52 calls for each target and repeat.
+
+`THINKING_UNAVAILABLE` means that the engine cannot think with this model or sent
+no sign of it. `OUTPUT_LIMIT_REACHED` means that `max_tokens` was used up before the
+answer was complete. Ollama applies the reply schema after thinking. vLLM receives no
+JSON format with thinking, because without a reasoning parser it would suppress the
+thinking. The gateway checks the answer in both cases.
+
+To revert, remove the entry. A comparison in progress then ends as incomplete, and
+stored reports stay readable.

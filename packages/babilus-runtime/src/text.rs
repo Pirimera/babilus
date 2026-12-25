@@ -2,7 +2,7 @@
 mod plan;
 mod schema;
 
-use crate::{Error, Gateway, filter::Filter};
+use crate::{Error, Gateway, filter::Filter, local::Failure};
 use axum::{
     Json, Router,
     extract::{State, rejection::JsonRejection},
@@ -18,7 +18,9 @@ use std::time::Duration;
 use tokio::time::{Instant, timeout, timeout_at};
 
 use crate::playground::{Access, PLAYGROUND, default_locale, supplied_tenant};
-pub(crate) use plan::{Routing, Target, instruction, ollama_model, refusal, render, timeout_ms};
+pub(crate) use plan::{
+    Routing, Target, Thinking, instruction, ollama_model, refusal, render, thinking, timeout_ms,
+};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -229,13 +231,13 @@ async fn infer(
     plan: &Plan,
     target: &Target,
     permit: &mut crate::gpu::Permit,
-) -> Option<(String, Value, Option<String>)> {
+) -> Result<(String, Value, Option<String>), Failure> {
     let _provider = crate::operations::provider_span();
     if !target.local() {
         let input = crate::cloud::Text {
             provider: &target.provider,
             model: &target.model,
-            prompt: plan.payload["prompt"].as_str()?,
+            prompt: plan.payload["prompt"].as_str().ok_or(())?,
             messages: Some(&plan.payload["messages"]),
             max_tokens: plan.payload["options"]["max_tokens"]
                 .as_u64()
@@ -248,30 +250,30 @@ async fn infer(
             plan.deadline.saturating_duration_since(Instant::now()),
         )
         .await
-        .ok()?;
-        return Some((response.output, usage(&response.usage), None));
+        .map_err(drop)?;
+        return Ok((response.output, usage(&response.usage), None));
     }
+    let thinking = plan.payload["thinking"] == true;
     if let Some(mode) = app.direct_text {
         let input = crate::local::Input {
             model: &target.model,
             ollama_model: target.ollama_model.as_deref(),
-            prompt: plan.payload["prompt"].as_str()?,
+            prompt: plan.payload["prompt"].as_str().ok_or(())?,
             messages: Some(&plan.payload["messages"]),
             options: &plan.payload["options"],
             schema: plan.payload.get("response_schema"),
+            thinking,
         };
         let reply = permit
             .run(crate::local::complete(app, mode, &input, plan.deadline))
-            .await
-            .ok()?
-            .ok()?;
-        return Some((reply.output, usage(&reply.usage), reply.confirmed));
+            .await??;
+        return Ok((reply.output, usage(&reply.usage), reply.confirmed));
     }
     let service = "llm-service";
-    let worker = app.workers.url(service)?;
+    let worker = app.workers.url(service).ok_or(())?;
     let remaining = plan.deadline.saturating_duration_since(Instant::now());
     if remaining.is_zero() {
-        return None;
+        return Err(Failure::Unavailable);
     }
     let mut payload = plan.payload.clone();
     payload["model"] = json!(target.model);
@@ -285,23 +287,28 @@ async fn infer(
         .send();
     let mut response = permit
         .run(request)
-        .await
-        .ok()?
-        .ok()?
-        .error_for_status()
-        .ok()?;
+        .await?
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(drop)?;
     let mut bytes = Vec::new();
-    while let Some(chunk) = permit.run(response.chunk()).await.ok()?.ok()? {
+    while let Some(chunk) = permit.run(response.chunk()).await?.map_err(drop)? {
         if bytes.len() + chunk.len() > 24 * 1024 * 1024 {
-            return None;
+            return Err(Failure::Unavailable);
         }
         bytes.extend_from_slice(&chunk);
     }
-    let data = crate::worker_json::decode(&bytes)?;
+    let data = crate::worker_json::decode(&bytes).ok_or(())?;
     if data["status"] != "completed" {
-        return None;
+        return Err(Failure::from_worker(&data["code"]));
     }
-    let output = data["output"].as_str().filter(|s| !s.is_empty())?;
+    // An llm-service image that does not know the setting answers without it.
+    if thinking && data["thinking"] != true {
+        return Err(Failure::NotThinking);
+    }
+    let output = data["output"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or(())?;
     let confirmed = crate::local::Engine::from_worker(&data["engine"]).and_then(|engine| {
         engine.confirm(
             &target.model,
@@ -309,7 +316,7 @@ async fn infer(
             &data["engine_model"],
         )
     });
-    Some((output.to_owned(), usage(&data["usage"]), confirmed))
+    Ok((output.to_owned(), usage(&data["usage"]), confirmed))
 }
 
 async fn run_chain(
@@ -358,7 +365,11 @@ async fn run_chain(
         drop(permit);
         attempt["latency_ms"] = json!(started.elapsed().as_millis());
         attempt["model"] = json!(target.label());
-        if let Ok(Some((output, usage, confirmed))) = result
+        let failure = match &result {
+            Ok(Err(failure)) => *failure,
+            _ => Failure::Unavailable,
+        };
+        if let Ok(Ok((output, usage, confirmed))) = result
             && !lost
             && Instant::now() < plan.deadline
         {
@@ -386,6 +397,13 @@ async fn run_chain(
             app.stores.fail_attempt(target).await;
         }
         attempt["status"] = json!("failed");
+        // Only an evaluation asks for thinking, and it has no other target.
+        let message = match failure {
+            Failure::Unavailable => continue,
+            Failure::OutputLimit => "The output limit was used up before the answer was complete",
+            Failure::NotThinking => "The engine did not confirm that the model was thinking",
+        };
+        return Err(Error::new(StatusCode::BAD_GATEWAY, failure.code(), message));
     }
     Err(Error::inference(
         attempts
@@ -450,7 +468,7 @@ async fn run_plan(
 ) -> Result<(Completion, Option<CacheWrite>), TextFailure> {
     if let Some(key) = plan.cache_key.as_deref()
         && let Ok(Some(hit)) = timeout_at(plan.deadline, cache_hit(app, &plan, key)).await
-        && capability.is_none_or(|run| (run.decode)(&hit.output).is_some())
+        && capability.is_none_or(|run| (run.decode)(&hit.output).is_ok())
     {
         crate::tenants::require_current(app, policy).await?;
         *attempts = hit.attempts.clone();
@@ -516,7 +534,8 @@ pub(crate) struct LocalCapability<'a> {
     /// With a schema the instruction is the whole system message. Without one it
     /// follows the general prompt of the task.
     pub reply_schema: Option<Value>,
-    pub decode: &'a (dyn Fn(&str) -> Option<Value> + Sync),
+    /// The error is the rule that refused the answer. Only stored comparisons keep it.
+    pub decode: &'a (dyn Fn(&str) -> Result<Value, &'static str> + Sync),
     pub references: &'a [String],
     pub grant: &'a str,
     pub detail: &'a Value,
@@ -527,6 +546,7 @@ pub(crate) struct LocalCapability<'a> {
 pub(crate) struct RunTrace {
     pub attempts: Vec<Value>,
     pub timeout: bool,
+    pub refusal: Option<&'static str>,
 }
 
 pub(crate) async fn run_capability(
@@ -558,7 +578,8 @@ pub(crate) async fn run_capability(
         TextFailure::Gateway(e) if e.code != "INFERENCE_FAILED" => e,
         _ => failed(),
     })?;
-    let output = (scope.decode)(&answer.output).ok_or_else(|| {
+    let output = (scope.decode)(&answer.output).map_err(|rule| {
+        trace.refusal = Some(rule);
         Error::new(
             StatusCode::BAD_GATEWAY,
             "SCHEMA_VALIDATION_FAILED",

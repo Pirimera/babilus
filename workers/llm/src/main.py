@@ -14,7 +14,7 @@ from babilus_shared.text_sanitize import strip_model_thinking
 from fastapi import FastAPI, HTTPException
 
 from src.engine import engine_mode, resolve_engine
-from src.generation import Completion, Emit, Generation
+from src.generation import Completion, Emit, Generation, ThinkingFailure
 from src.stream_response import InferenceStream
 
 SERVICE = "llm-service"
@@ -71,9 +71,16 @@ async def infer(payload: dict[str, object]) -> dict[str, object]:
 
     request = Generation.from_payload(payload)
     client = app.state.client
-    async with asyncio.timeout(_timeout_seconds(payload)):
-        engine = await resolve_engine(client, request.model)
-        output, usage, answered = await engine.generate(client, request)
+    timeout = _timeout_seconds(payload)
+    # The engine clients set no limit of their own for thinking.
+    if request.thinking and timeout is None:
+        raise ValueError("Invalid worker request")
+    try:
+        async with asyncio.timeout(timeout):
+            engine = await resolve_engine(client, request.model)
+            output, usage, answered = await engine.generate(client, request)
+    except ThinkingFailure as failure:
+        return responses.failed(SERVICE, "Inference failed", code=str(failure))
     response = responses.completed(
         SERVICE,
         model=payload.get("model"),
@@ -84,6 +91,9 @@ async def infer(payload: dict[str, object]) -> dict[str, object]:
     )
     if usage is not None:
         response["usage"] = usage
+    if request.thinking:
+        # An older image leaves this out, so its answer cannot pass as one with thinking.
+        response["thinking"] = True
     return response
 
 
@@ -94,6 +104,8 @@ async def infer_stream(payload: dict[str, object]) -> InferenceStream:
     except ValueError:
         raise HTTPException(status_code=422, detail="Invalid worker request") from None
     request = Generation.from_payload(payload)
+    if request.thinking:
+        raise HTTPException(status_code=422, detail="Invalid worker request")
 
     async def run(emit: Emit) -> Completion:
         if MOCK:

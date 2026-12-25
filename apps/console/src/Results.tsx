@@ -2,11 +2,12 @@ import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitl
 import { Check, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import type { Field, Finding, Terms, Text } from "./api";
+import type { Field, Finding, Language, Terms, Text, Thinking } from "./api";
 import { FormError } from "./auth-form";
 import { compare, segments, type Letter } from "./findings";
+import { named } from "./reasons";
 
-export type Outcome = { model: string } & (
+export type Outcome = { model: string; thinking?: Thinking } & (
   | { state: "waiting" | "running" }
   | { state: "refused"; message: string }
   | { state: "failed"; code?: string; message: string }
@@ -92,7 +93,7 @@ function Summary({ run, marks }: { run: Run; marks: Marks }) {
               </th>
               {run.outcomes.map((outcome, index) => (
                 <th key={outcome.model} scope="col" className="wrap-anywhere py-2 pe-4 text-start font-medium">
-                  {LETTERS[index]}: {outcome.model}
+                  {LETTERS[index]}: {named(outcome)}
                 </th>
               ))}
             </tr>
@@ -173,10 +174,10 @@ function Answer({
   onMark: (id: string, verdict: Verdict) => void;
 }) {
   return (
-    <Card role="region" aria-label={`Result ${letter}: ${outcome.model}`} className="min-w-0">
+    <Card role="region" aria-label={`Result ${letter}: ${named(outcome)}`} className="min-w-0">
       <CardHeader>
         <CardTitle className="wrap-anywhere">
-          {letter}: {outcome.model}
+          {letter}: {named(outcome)}
         </CardTitle>
         {outcome.state === "done" && (
           <CardDescription>
@@ -230,20 +231,23 @@ export function Marked({
   name,
   field,
   text,
+  lang = "tr",
   letter,
   findings,
 }: {
   name: string;
   field: Field;
   text: string;
-  letter: Letter;
+  lang?: Language;
+  /** Only needed where two results stand next to each other. */
+  letter?: Letter;
   findings: Finding[];
 }) {
   const parts = segments(text, field, findings);
   return (
     <div className="grid gap-1">
       <h4 className="text-sm text-muted-foreground">{name}</h4>
-      <p lang="tr" className="whitespace-pre-wrap wrap-anywhere leading-8">
+      <p lang={lang} className="whitespace-pre-wrap wrap-anywhere leading-8">
         {parts
           ? parts.map((part, index) =>
               part.findings.length === 0 ? (
@@ -251,11 +255,11 @@ export function Marked({
               ) : (
                 <mark
                   key={index}
-                  className={`rounded-sm px-0.5 text-foreground underline decoration-2 underline-offset-4 ${LINE[letter]}`}
+                  className={`rounded-sm px-0.5 text-foreground underline decoration-2 underline-offset-4 ${LINE[letter ?? "A"]}`}
                 >
                   {part.text}
                   <sup className="ms-0.5 select-none font-semibold no-underline">
-                    {part.findings.map((number) => `${letter}${number}`).join(" ")}
+                    {part.findings.map((number) => `${letter ?? ""}${number}`).join(" ")}
                   </sup>
                 </mark>
               ),
@@ -267,7 +271,7 @@ export function Marked({
   );
 }
 
-const words = (value: string) => value.replaceAll("_", " ");
+export const words = (value: string) => value.replaceAll("_", " ");
 
 export function Item({
   id,

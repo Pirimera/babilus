@@ -72,9 +72,11 @@ def _payload(request: Generation, *, stream: bool) -> dict[str, object]:
         "max_tokens": request.max_tokens,
         "temperature": request.temperature,
         "stream": stream,
-        "chat_template_kwargs": {"enable_thinking": False},
+        "chat_template_kwargs": {"enable_thinking": request.thinking},
     }
-    if request.json_mode:
+    # Without a reasoning parser the format would apply from the first token and
+    # leave no room to think. The gateway checks the answer in any case.
+    if request.json_mode and not request.thinking:
         payload["response_format"] = {"type": "json_object"}
     if stream:
         payload["stream_options"] = {"include_usage": True}
@@ -83,7 +85,9 @@ def _payload(request: Generation, *, stream: bool) -> dict[str, object]:
 
 async def generate(client: httpx.AsyncClient, request: Generation) -> Generated:
     response = await client.post(
-        _URL, json=_payload(request, stream=False), timeout=_TIMEOUT
+        _URL,
+        json=_payload(request, stream=False),
+        timeout=None if request.thinking else _TIMEOUT,
     )
     response.raise_for_status()
     data = response.json()
@@ -94,7 +98,11 @@ async def generate(client: httpx.AsyncClient, request: Generation) -> Generated:
     if not isinstance(message, dict):
         raise TypeError("vLLM choice missing message")
     return (
-        str(message.get("content") or ""),
+        request.answer(
+            str(message.get("content") or ""),
+            message.get("reasoning") or message.get("reasoning_content"),
+            choices[0].get("finish_reason"),
+        ),
         _usage_from_openai_payload(data),
         data.get("model"),
     )

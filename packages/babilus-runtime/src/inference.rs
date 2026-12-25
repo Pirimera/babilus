@@ -326,6 +326,7 @@ async fn attempt(
             messages: None,
             options: &options,
             schema: None,
+            thinking: false,
         };
         if chat.stream {
             let events = permit
@@ -335,7 +336,8 @@ async fn attempt(
         }
         let reply = permit
             .run(local::complete(app, mode, &input, deadline))
-            .await??;
+            .await?
+            .map_err(drop)?;
         return Ok((
             route.model.clone(),
             json_answer(&reply.output, &reply.usage, prompt_words, 0),

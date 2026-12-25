@@ -40,8 +40,8 @@ const run: EvaluationRun = {
   capability_id: "publishing.proofread",
   capability_version: "0.1.0",
   targets: [
-    { slot: "A", model: "model-one", engine_model: "A:tag", confirmed_models: ["A:tag"] },
-    { slot: "B", model: "model-two", engine_model: "B:tag", confirmed_models: ["B:tag"] },
+    { slot: "A", model: "model-one", engine_model: "A:tag", thinking: null, confirmed_models: ["A:tag"] },
+    { slot: "B", model: "model-two", engine_model: "B:tag", thinking: null, confirmed_models: ["B:tag"] },
   ],
   repeats: 1,
   planned: 8,
@@ -66,7 +66,7 @@ const report = (): Report => ({
     trial(5, "B", "TR-01"),
     trial(6, "B", "TR-02"),
     // A refused answer must not count as two missed errors.
-    trial(7, "B", "TR-03", { state: "refused", code: "SCHEMA_VALIDATION_FAILED", confirmed_model: null }),
+    trial(7, "B", "TR-03", { state: "refused", code: "QUOTE_NOT_FOUND", confirmed_model: null }),
     trial(8, "B", "TR-04", { state: "failed", code: "TIMEOUT", confirmed_model: null }),
   ],
 });
@@ -233,6 +233,21 @@ it("shows the planned calls and sends the plan once", async () => {
   expect(await screen.findByText(/0 of 8 calls finished/)).toBeTruthy();
 });
 
+it("says which model of a report had thinking on, and reads reports without the setting", async () => {
+  const thinking = { model: "model-one", max_tokens: 8192, max_seconds: 300 };
+  const data = report();
+  // A gateway from before the setting sent no such field.
+  const { thinking: _, ...plain } = run.targets[0]!;
+  data.run = { ...run, targets: [plain as (typeof run.targets)[0], { ...run.targets[1]!, thinking }] };
+  open(`#evaluate/comparisons/${ID}`, { data });
+  expect(await screen.findByText("On. Runs model-one with thinking, up to 8192 output tokens and 300 seconds per call.")).toBeTruthy();
+  expect(screen.getByText("Off")).toBeTruthy();
+  expect(screen.getByRole("columnheader", { name: "A: model-one" })).toBeTruthy();
+  expect(screen.getByRole("columnheader", { name: "B: model-two (thinking on)" })).toBeTruthy();
+  const list = await screen.findByRole("table", { name: "Earlier runs" });
+  expect(list.textContent).toContain("B: model-two (thinking on)");
+});
+
 it("leads from a number to the text, the expected result and both answers", async () => {
   const calls = open(`#evaluate/comparisons/${ID}`);
   const number = await screen.findByRole("button", { name: "A, Expected errors missed: 1 of 2 (50%)" });
@@ -249,7 +264,7 @@ it("leads from a number to the text, the expected result and both answers", asyn
   expect([...a.querySelectorAll("mark")].map((mark) => mark.textContent)).toEqual(["40 stantA1", "45 stantA1"]);
   expect(a.textContent).toContain("Matches an expected error");
   expect(a.textContent).toContain("Missed: expected error 2");
-  expect(screen.getByRole("region", { name: "Result B: model-two" }).textContent).toContain("was refused");
+  expect(screen.getByRole("region", { name: "Result B: model-two" }).textContent).toContain("quotes something that is not in the text. (QUOTE_NOT_FOUND)");
 
   // A mark is stored with its author. Pressing it again removes it.
   const pressed = (state: string) =>

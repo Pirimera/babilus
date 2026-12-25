@@ -3,7 +3,7 @@
 use super::{Decision, Error, Gateway, PACKS, Run, envelope, execute};
 use crate::{
     playground::{Access, PLAYGROUND},
-    text::{RunTrace, ollama_model, refusal},
+    text::{RunTrace, Thinking, ollama_model, refusal, thinking},
 };
 use axum::{
     Json, Router,
@@ -14,11 +14,14 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 use uuid::Uuid;
 
 /// Every pinned pack runs as this task.
 const TASK: &str = "text_generate";
+/// SQL condition. Jobs that wait or run go before an evaluation.
+pub(super) const JOBS: &str = "EXISTS(SELECT FROM jobs WHERE status='queued')
+    OR EXISTS(SELECT FROM jobs WHERE status='processing')";
 
 pub(super) fn routes() -> Router<Gateway> {
     Router::new()
@@ -40,9 +43,12 @@ struct Pinned {
 }
 
 pub(super) struct Candidate {
+    /// The name an administrator chooses. Usually the registered model itself.
     pub model: String,
     default: bool,
     pub refusal: Option<&'static str>,
+    /// Set for an approval that runs a registered model with thinking.
+    pub thinking: Option<Thinking>,
     /// The name of this model in the engine, from the registry.
     pub engine_model: String,
 }
@@ -68,13 +74,18 @@ pub(super) async fn candidates(app: &Gateway) -> Result<Vec<Candidate>, Error> {
         .filter(|model| *model != default);
     Ok(std::iter::once(default)
         .chain(others)
-        .map(|model| Candidate {
-            model: model.to_owned(),
-            default: model == default,
-            refusal: refusal(&devices, &registry, device, model, TASK),
-            engine_model: ollama_model(&registry["registry"], model)
-                .unwrap_or(model)
-                .to_owned(),
+        .map(|model| {
+            let thinking = thinking(&devices, &registry, device, model).unwrap_or_default();
+            let registered = thinking.as_ref().map_or(model, |t| &t.model);
+            Candidate {
+                model: model.to_owned(),
+                default: model == default,
+                refusal: refusal(&devices, &registry, device, model, TASK),
+                engine_model: ollama_model(&registry["registry"], registered)
+                    .unwrap_or(registered)
+                    .to_owned(),
+                thinking,
+            }
         })
         .collect())
 }
@@ -103,7 +114,7 @@ async fn preview(
         .into_iter()
         .map(|c| {
             json!({"model":c.model,"default":c.default,"allowed":c.refusal.is_none(),
-                "reason":c.refusal.unwrap_or("ALLOWED")})
+                "reason":c.refusal.unwrap_or("ALLOWED"),"thinking":c.thinking})
         })
         .collect();
     Ok(Json(json!({
@@ -120,6 +131,38 @@ pub(super) fn not_allowed() -> Error {
     )
 }
 
+fn busy() -> Error {
+    Error::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "GPU_BUSY",
+        "Normal work needs the device",
+    )
+}
+
+/// An unreadable store counts as no job, because the call has its own checks of the store.
+async fn jobs(app: &Gateway) -> bool {
+    let Ok(db) = app.stores.pg.get().await else {
+        return false;
+    };
+    db.query_one(&format!("SELECT {JOBS}"), &[])
+        .await
+        .is_ok_and(|row| row.get(0))
+}
+
+/// Returns as soon as a job or a local text request needs the device.
+async fn normal_work(app: &Gateway) {
+    let mut demand = app.gpu_shared.demand();
+    let queue = async {
+        while !jobs(app).await {
+            sleep(Duration::from_secs(1)).await;
+        }
+    };
+    tokio::select! {
+        _ = queue => (),
+        Ok(_) = demand.wait_for(|waiting| *waiting > 0) => (),
+    }
+}
+
 /// One call of one local model. The caller has checked the input and the model.
 /// The grant, the pin and the empty fallback exist for this call only.
 pub(super) async fn run_pinned(
@@ -127,14 +170,18 @@ pub(super) async fn run_pinned(
     mut policy: Value,
     id: &str,
     request: &Run,
-    model: &str,
+    target: &Candidate,
     trace: &mut RunTrace,
 ) -> Result<(Value, &'static str, Decision), Error> {
     let key = format!("capability.{id}@{}", request.version);
     policy["features"][&key] = json!(true);
-    policy["models"] = json!({ &key: model });
+    policy["models"] = json!({ &key: target.model });
+    let model = target.thinking.as_ref().map_or(&target.model, |t| &t.model);
     policy["task_overrides"] =
         json!({TASK:{"primary":{"tier":"local","model":model},"fallback":null}});
+    if let Some(settings) = &target.thinking {
+        policy["task_overrides"][TASK]["max_ms"] = json!(settings.max_seconds * 1000);
+    }
     let result = execute(app, &policy, id, request, trace).await;
     let paused = trace
         .attempts
@@ -189,12 +236,15 @@ async fn run(
     {
         return Err(Error::invalid());
     }
-    if !candidates(&app)
+    let target = candidates(&app)
         .await?
-        .iter()
-        .any(|c| c.model == model && c.refusal.is_none())
-    {
-        return Err(not_allowed());
+        .into_iter()
+        .find(|c| c.model == model && c.refusal.is_none())
+        .ok_or_else(not_allowed)?;
+    // Such a call can take minutes, so it gives way like a stored comparison.
+    let yields = target.thinking.is_some();
+    if yields && jobs(&app).await {
+        return Err(busy());
     }
     // Recorded first, because a failed run has also sent the text to the model.
     crate::platform::audit(
@@ -202,14 +252,33 @@ async fn run(
         &headers,
         "playground.invoke",
         Some(PLAYGROUND),
-        json!({"endpoint":"capabilities/run","capability":key,"model":model}),
+        json!({"endpoint":"capabilities/run","capability":key,"model":model,"thinking":yields}),
     )
     .await?;
 
     let started = Instant::now();
     let mut trace = RunTrace::default();
-    let (output, code, decision) =
-        run_pinned(&app, policy, &id, &request, &model, &mut trace).await?;
+    let call = run_pinned(&app, policy, &id, &request, &target, &mut trace);
+    let result = if yields {
+        tokio::select! {
+            result = crate::gpu::background(call) => result,
+            _ = normal_work(&app) => Err(busy()),
+        }
+    } else {
+        call.await
+    };
+    let (output, code, decision) = result.map_err(|error| {
+        // Without a duration the engine was never asked, so another holder has the device.
+        let waited = trace
+            .attempts
+            .last()
+            .is_some_and(|a| a["status"] == "failed" && a["latency_ms"].is_null());
+        if yields && waited && error.code == "INFERENCE_FAILED" {
+            busy()
+        } else {
+            error
+        }
+    })?;
     let elapsed = started.elapsed().as_millis() as u64;
     app.stores.record_usage(PLAYGROUND, 0).await?;
     let run_id = Uuid::new_v4().to_string();

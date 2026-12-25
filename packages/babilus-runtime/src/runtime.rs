@@ -483,6 +483,7 @@ async fn probe_direct(
         messages: None,
         options,
         schema: None,
+        thinking: false,
     };
     let budget = Duration::from_secs(210);
     let deadline = tokio::time::Instant::now() + budget;

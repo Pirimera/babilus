@@ -11,6 +11,10 @@ Generated = tuple[str, Usage, str | None]
 Emit = Callable[[str], Awaitable[None]]
 
 
+class ThinkingFailure(Exception):
+    """A fixed code for the gateway. It never carries text of the engine."""
+
+
 @dataclass(frozen=True)
 class Generation:
     prompt: str
@@ -23,6 +27,23 @@ class Generation:
     ollama_model: str | None = None
     # Only Ollama applies it, and only in JSON mode.
     response_schema: dict[str, object] | None = None
+    # Only an evaluation in the gateway asks for it.
+    thinking: bool = False
+
+    def answer(self, text: str, reasoning: object, finish: object) -> str:
+        """The answer without the thinking text, which must not leave this worker."""
+        if not self.thinking:
+            return text
+        if finish == "length":
+            raise ThinkingFailure("OUTPUT_LIMIT_REACHED")
+        if isinstance(reasoning, str) and reasoning.strip():
+            return text
+        # A server without a reasoning parser leaves the text in front of this marker.
+        # The opening one can be part of the prompt.
+        _, marker, answer = text.rpartition("</think>")
+        if not marker:
+            raise ThinkingFailure("THINKING_UNAVAILABLE")
+        return answer
 
     @classmethod
     def from_payload(cls, payload: dict[str, object]) -> Generation:
@@ -59,6 +80,7 @@ class Generation:
             json_mode=isinstance(fmt, str) and fmt.strip().lower() == "json",
             ollama_model=str(ollama_model) if ollama_model else None,
             response_schema=schema if isinstance(schema, dict) else None,
+            thinking=payload.get("thinking") is True,
         )
 
 

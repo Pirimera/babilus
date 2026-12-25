@@ -215,7 +215,7 @@ JSON
 }
 ```
 
-**Konum.** `start` ve `end`, gönderilen alanda sıfırdan sayılan Unicode kod noktalarıdır. Başlangıç dahil, bitiş hariçtir. JavaScript dizgeleri UTF-16 birimleri kullandığı için `Array.from(text).slice(start, end)` ile kesin. Model konum vermez. Metni alıntılar, geçit konumu hesaplar. Belgede bulunmayan veya birden çok kez geçip sırası belirtilmeyen alıntı yanıtın tamamını geçersiz kılar. Belge değiştiyse eski konumları kullanmayın.
+**Konum.** `start` ve `end`, gönderilen alanda sıfırdan sayılan Unicode kod noktalarıdır. Başlangıç dahil, bitiş hariçtir. JavaScript dizgeleri UTF-16 birimleri kullandığı için `Array.from(text).slice(start, end)` ile kesin. Model konum vermez. Metni alıntılar, geçit konumu hesaplar. Belgede bulunmayan veya yeri kesin olmayan alıntı yanıtın tamamını geçersiz kılar. Alanda bir kez geçen alıntıda modelin verdiği sıra numarası önemsizdir. Birden çok kez geçen alıntı için geçerli bir sıra numarası gerekir. Yanıttaki numaralardan biri bile olanaksızsa hiçbiri yer seçmek için kullanılmaz. Kıvrık kesme ve tırnak işaretinin düz yazılması, yer tekse kabul edilir. Rapordaki metin her zaman belgeden gelir. Belge değiştiyse eski konumları kullanmayın.
 
 **Model isteği.** Kurumun `text_generate` istem düzenlemesi bu denetime eklenmez. Model yalnızca paketin istemini, yanıt kurallarını ve belgeyi alır. Ollama yanıtı paketin yanıt şemasına göre kısıtlar. Geçit her yanıtı yine de denetler.
 
@@ -227,6 +227,8 @@ JSON
 | Bulgu yok | 200, `NO_FINDINGS` | `completed`, boş `findings` |
 | Süre aşımı veya model hatası | 502, `INFERENCE_FAILED` | Sınırlı deneme sonrası `failed`, aynı hata |
 | Geçersiz çıktı veya konum | 502, `SCHEMA_VALIDATION_FAILED` | Yeniden denenmeden `failed`, aynı hata |
+
+Saklanan karşılaştırmada reddedilen yanıtın kodu ilk bozulan kuralı gösterir, örneğin `QUOTE_NOT_FOUND`. Yanıt metni saklanmaz.
 
 Bu sürümde kısmi sonuç yoktur. Tek bir bulgu bile geçersizse rapor ve kullanım kaydı oluşmaz. Testler sabit model yanıtları kullanır. Gerçek modelin çelişki bulma başarısı henüz ölçülmedi.
 
@@ -296,7 +298,15 @@ curl "${admin[@]}" "$base"
 
 İlk yanıt sürüm numarasını ve `conflicts` listesini verir. Listede çelişki varsa yayımlama 409 `GLOSSARY_CONFLICT` döner. Dosyayı düzeltip yeniden yükleyin. Önceki sürüme dönmek için onu `active` ile seçin. `"glossary": null` seçimi kaldırır. `required` her istekte açıkça verilir.
 
-Konsol oturumunda listeyi görüntüleyici, taslağı ve maddeleri operatör, yayımlama ile seçimi yönetici açar. Denetim kaydı yalnızca sözlük kimliği ve sürümünü tutar. Sözlük başına en çok 500 madde, madde başına 20 biçim ve 20 istisna vardır.
+Bir sürümü etkinleştirmeden önce kısa bir metinde deneyebilirsiniz. Taslaklarda da çalışır, model çağırmaz ve metni saklamaz.
+
+```bash
+curl "${admin[@]}" "$base/versions/yayin-tr@1/check" -d '{"text":"Katılım için link paylaşıldı."}'
+```
+
+Aynı işler konsoldaki [Resources sayfasından](../../apps/console/README.md#resources) da yapılır. Sayfa bu JSON biçimini içe ve dışa aktarır. Listedeki `published_by`, yayımlayanın denetim kaydındaki adıdır.
+
+Konsol oturumunda listeyi görüntüleyici, taslağı, maddeleri ve denemeyi operatör, yayımlama ile seçimi yönetici açar. Denetim kaydı yalnızca sözlük kimliği ve sürümünü tutar. Sözlük başına en çok 500 madde, madde başına 20 biçim ve 20 istisna vardır.
 
 Evaluate çalıştırmaları kurum sözlüklerini kullanmaz. Aynı komutlarda kurum yerine `__platform_playground__` yazarak değerlendirme için ayrı bir sözlük yükleyin. Orada model hatası kısmi rapor değil hata olarak döner.
 
@@ -304,7 +314,7 @@ Evaluate çalıştırmaları kurum sözlüklerini kullanmaz. Aynı komutlarda ku
 
 ### Yöneticinin model karşılaştırması
 
-Konsoldaki [Evaluate sayfası](../../apps/console/README.md#evaluate) aynı metni bir veya iki onaylı yerel modele ayrı ayrı gönderir. `GET /v1/admin/playground/capabilities/{capability_id}/versions/{version}` modelleri ve ret nedenlerini gösterir, model çağırmaz. `POST /v1/admin/playground/capabilities/{capability_id}/run` tek bir modeli sabitler. Yedek model ve sonuç önbelleği kullanılmaz. Yanıtı başka bir model verdiyse sonuç `MODEL_MISMATCH` ile reddedilir. Metin ve yanıt saklanmaz. Aynı sayfadaki [Comparisons görünümü](../../apps/console/README.md#comparisons) ise yalnız depodaki [sentetik seti](../../contracts/evaluation-sets/README.md) çalıştırır ve sonuçlarını `/v1/admin/evaluations` altında saklar.
+Konsoldaki [Evaluate sayfası](../../apps/console/README.md#evaluate) aynı metni bir veya iki onaylı yerel modele ayrı ayrı gönderir. `GET /v1/admin/playground/capabilities/{capability_id}/versions/{version}` modelleri ve ret nedenlerini gösterir, model çağırmaz. `POST /v1/admin/playground/capabilities/{capability_id}/run` tek bir modeli sabitler. Yedek model ve sonuç önbelleği kullanılmaz. Yanıtı başka bir model verdiyse sonuç `MODEL_MISMATCH` ile reddedilir. Operatör aynı modeli ayrı bir adla [düşünme açık](../../config/README.md#the-same-model-with-thinking) olarak da onaylayabilir. Bu hedef yalnız değerlendirmede kullanılır, düşünme metni hiçbir yerde dönmez ve saklanmaz. Metin ve yanıt saklanmaz. Aynı sayfadaki [Comparisons görünümü](../../apps/console/README.md#comparisons) ise yalnız depodaki [sentetik seti](../../contracts/evaluation-sets/README.md) çalıştırır ve sonuçlarını `/v1/admin/evaluations` altında saklar.
 
 Bu işlemler kurum politikası yerine platform varsayılanlarını kullanır ve bir kurum veya uygulama anahtarının aynı işi yapabileceğini göstermez. İkisi de bu işlemlerde 401 alır. Uygulamaların kullandığı yetenek API'si model seçimini reddetmeye devam eder.
 

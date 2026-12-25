@@ -1,6 +1,7 @@
 //! Resolve the effective prompt and two ordered routing slots before a cache lookup.
 use super::{Error, Gateway, LocalCapability, TextRequest, schema};
 use redis::AsyncCommands;
+use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{sync::Arc, time::Duration};
@@ -530,11 +531,20 @@ impl Plan {
             Routing::resolve(app, task, policy),
         )?;
         let key = body.prompt_key(task).to_owned();
-        let scope = match capability {
-            Some(run) => Some(run.restrict(app, &mut route, policy).await?),
-            None => None,
+        let pinned = capability.is_some() && tenant == super::PLAYGROUND;
+        let (scope, thinking) = match capability {
+            Some(run) => {
+                let (scope, thinking) = run.restrict(app, &mut route, policy, pinned).await?;
+                (Some(scope), thinking)
+            }
+            None => (None, None),
         };
-        let payload = request(&catalog, policy, task, &key, body, capability);
+        let mut payload = request(&catalog, policy, task, &key, body, capability);
+        // Outside options for the same reason as the reply schema.
+        if let Some(settings) = thinking {
+            payload["thinking"] = json!(true);
+            payload["options"]["max_tokens"] = json!(settings.max_tokens);
+        }
         let cache_key = Cache {
             revision: &policy["_revision"],
             scope,
@@ -551,9 +561,53 @@ impl Plan {
             payload,
             targets: route.targets,
             deadline: route.deadline,
-            pinned: capability.is_some() && tenant == super::PLAYGROUND,
+            pinned,
         })
     }
+}
+
+/// An approval under a name of its own that runs a registered model with thinking.
+/// Only evaluations may use it. Live requests always keep thinking off.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub(crate) struct Thinking {
+    /// The registered model behind the name of the target.
+    pub model: String,
+    pub max_tokens: u64,
+    pub max_seconds: u64,
+}
+
+/// Fails for incomplete settings, so a mistake never runs as a plain model.
+pub(crate) fn thinking(
+    devices: &Value,
+    registry: &Value,
+    device: &str,
+    name: &str,
+) -> Result<Option<Thinking>, &'static str> {
+    const INVALID: &str = "INVALID_SETTINGS";
+    let profile = &devices["profiles"][device];
+    let approval = &profile["capability_models"][name];
+    let plain = approval["thinking"].is_null() || approval["thinking"] == false;
+    let limits = ["model", "max_tokens", "max_seconds"];
+    if profile["models"]["llm"] == name
+        || (plain && limits.iter().all(|key| approval[*key].is_null()))
+    {
+        return Ok(None);
+    }
+    // A registered ID would hide which of the two settings a report means.
+    if approval["thinking"] != true || !registry["registry"][name].is_null() {
+        return Err(INVALID);
+    }
+    let limit = |key: &str, range: std::ops::RangeInclusive<u64>| {
+        approval[key].as_u64().filter(|n| range.contains(n))
+    };
+    let settings = || {
+        Some(Thinking {
+            model: nonblank(&approval["model"])?.to_owned(),
+            max_tokens: limit("max_tokens", 1024..=32768)?,
+            max_seconds: limit("max_seconds", 10..=600)?,
+        })
+    };
+    settings().map(Some).ok_or(INVALID)
 }
 
 /// Why the operator's device profile does not let this model run a capability task.
@@ -584,7 +638,11 @@ pub(crate) fn refusal(
             return Some("TASK_NOT_APPROVED");
         }
     }
-    (registry["registry"][model]["family"] != "llm").then_some("NOT_REGISTERED")
+    let model = match thinking(devices, registry, device, model) {
+        Err(reason) => return Some(reason),
+        Ok(settings) => settings.map_or_else(|| model.to_owned(), |t| t.model),
+    };
+    (registry["registry"][&model]["family"] != "llm").then_some("NOT_REGISTERED")
 }
 
 impl LocalCapability<'_> {
@@ -593,7 +651,8 @@ impl LocalCapability<'_> {
         app: &Gateway,
         route: &mut Resolved,
         policy: &Value,
-    ) -> Result<Value, Error> {
+        pinned: bool,
+    ) -> Result<(Value, Option<Thinking>), Error> {
         app.config.require_local_engine()?;
         let (devices, registry) = tokio::try_join!(
             app.config.shared_yaml("device-profiles.yaml"),
@@ -607,6 +666,11 @@ impl LocalCapability<'_> {
         if refusal(&devices, &registry, device, model, self.task).is_some() {
             return Err(Error::task_unavailable());
         }
+        let thinking = thinking(&devices, &registry, device, model).unwrap_or_default();
+        if thinking.is_some() && !pinned {
+            return Err(Error::task_unavailable());
+        }
+        let model = thinking.as_ref().map_or(model, |t| &t.model);
         let provider = &route.providers["providers"]["local_llm"];
         route.targets.retain(|t| t.local() && t.model == model);
         if route.targets.is_empty()
@@ -617,10 +681,9 @@ impl LocalCapability<'_> {
         }
         let mut canonical = String::new();
         babilus_core::compact(self.detail, &mut canonical);
-        Ok(
-            json!({"grant":self.grant,"ref":self.references.join(","),"digest":digest(canonical),
-                  "data_class":self.data_class,"device":device}),
-        )
+        let scope = json!({"grant":self.grant,"ref":self.references.join(","),"digest":digest(canonical),
+                  "data_class":self.data_class,"device":device});
+        Ok((scope, thinking))
     }
 }
 
@@ -653,7 +716,7 @@ mod tests {
                 task: "text_generate",
                 instruction,
                 reply_schema,
-                decode: &|_| None,
+                decode: &|_| Err(""),
                 references: &[],
                 grant: "",
                 detail: &Value::Null,
@@ -682,6 +745,76 @@ mod tests {
             build(json!({}), Some(("Review.", Some(json!({"type":"object"}))))),
             r#"{"input":"a","locale":"tr","messages":[{"content":"Review.","role":"system"},{"content":"Text:\na","role":"user"}],"options":{"response_format":"json"},"prompt":"Review.\n\nText:\na","response_schema":{"type":"object"},"task":"text_generate"}"#
         );
+    }
+
+    #[test]
+    fn a_thinking_target_needs_its_own_name_and_both_limits() {
+        let registry = json!({"registry":{"own":{"family":"llm"},"other":{"family":"llm"},"vl":{"family":"vlm"}}});
+        let good = json!({"model":"own","thinking":true,"max_tokens":8192,"max_seconds":300,
+            "structured_output":true,"tools":[],"tasks":["t"]});
+        let check = |name: &str, change: Value| {
+            let mut approval = good.clone();
+            for (key, value) in change.as_object().unwrap() {
+                approval[key] = value.clone();
+            }
+            let devices = json!({"profiles":{"d":{"models":{"llm":"own"},"capability_models":{name:approval}}}});
+            (
+                refusal(&devices, &registry, "d", name, "t"),
+                thinking(&devices, &registry, "d", name),
+            )
+        };
+        let (reason, settings) = check("own-thinking", json!({}));
+        assert_eq!(reason, None);
+        let settings = settings.unwrap().unwrap();
+        assert_eq!(
+            json!(settings),
+            json!({"model":"own","max_tokens":8192,"max_seconds":300})
+        );
+        for change in [
+            json!({"model":null}),
+            json!({"model":" "}),
+            json!({"thinking":null}),
+            json!({"thinking":false}),
+            json!({"thinking":"true"}),
+            json!({"max_tokens":null}),
+            json!({"max_tokens":1023}),
+            json!({"max_tokens":32769}),
+            json!({"max_seconds":null}),
+            json!({"max_seconds":9}),
+            json!({"max_seconds":601}),
+            json!({"max_seconds":60.5}),
+        ] {
+            let (reason, _) = check("own-thinking", change.clone());
+            assert_eq!(reason, Some("INVALID_SETTINGS"), "{change}");
+        }
+        assert_eq!(check("other", json!({})).0, Some("INVALID_SETTINGS"));
+        assert_eq!(check("x", json!({"model":"vl"})).0, Some("NOT_REGISTERED"));
+        assert_eq!(check("x", json!({"tasks":[]})).0, Some("TASK_NOT_APPROVED"));
+        // The device's own model never thinks, and a plain approval stays plain.
+        assert_eq!(check("own", json!({})), (None, Ok(None)));
+        let plain = json!({"model":null,"thinking":false,"max_tokens":null,"max_seconds":null});
+        assert_eq!(check("other", plain), (None, Ok(None)));
+    }
+
+    /// A broken entry would only show as refused in the preview on the device.
+    #[test]
+    fn the_shipped_thinking_target_is_ready_to_run() {
+        let read = |path: &str| -> Value {
+            let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../config/");
+            yaml_serde::from_slice(&std::fs::read(format!("{root}{path}")).unwrap()).unwrap()
+        };
+        let (devices, registry) = (read("devices/profiles.yaml"), read("models/registry.yaml"));
+        let (device, name) = ("dgx-spark-gb10", "qwen3-30b-a3b-thinking");
+        assert_eq!(
+            refusal(&devices, &registry, device, name, "text_generate"),
+            None
+        );
+        let settings = thinking(&devices, &registry, device, name)
+            .unwrap()
+            .unwrap();
+        // The same model as the device's own, so only thinking differs.
+        assert_eq!(devices["profiles"][device]["models"]["llm"], settings.model);
+        assert_eq!((settings.max_tokens, settings.max_seconds), (8192, 300));
     }
 
     #[test]

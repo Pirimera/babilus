@@ -75,45 +75,24 @@ class PlanTests(unittest.TestCase):
                 run.return_value.returncode = 1
                 self.assertEqual(plan.previous(), {})
 
-    def test_test_reuse_requires_successful_push_and_executed_job(self) -> None:
-        sha = "a" * 40
-        repo = "org/repository"
-        run = {
-            "id": 123,
-            "head_sha": sha,
-            "head_repository": {"full_name": repo},
-            "event": "push",
-            "status": "completed",
-            "conclusion": "success",
-            "path": ".github/workflows/ci.yml",
-            "head_branch": "main",
-        }
-        job = {"name": "control-plane", "head_sha": sha, "conclusion": "success"}
-        with patch.dict(os.environ, GITHUB_REPOSITORY=repo):
-            cases: list[tuple[dict[str, object], dict[str, str]]] = [
-                ({}, {}),
-                ({"event": "pull_request"}, {}),
-                ({"head_branch": "other"}, {}),
-                ({"head_repository": {"full_name": "fork/repo"}}, {}),
-                ({"conclusion": "failure"}, {}),
-                ({"head_sha": "b" * 40}, {}),
-                ({}, {"head_sha": "b" * 40}),
-                ({}, {"conclusion": "skipped"}),
-                ({}, {"name": "lint-test"}),
-            ]
-            for changes, job_changes in cases:
+    def test_fresh_release_ignores_all_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "output"
+            for flags, answer in ([], "true"), (["--fresh"], "false"):
+                output.write_text("")
                 with (
-                    self.subTest(changes=changes, job=job_changes),
-                    patch.object(
-                        subprocess,
-                        "check_output",
-                        side_effect=[
-                            json.dumps({"workflow_runs": [run | changes]}),
-                            json.dumps({"jobs": [job | job_changes]}),
-                        ],
+                    self.subTest(flags=flags),
+                    patch.dict(
+                        os.environ, GITHUB_SHA="a" * 40, GITHUB_OUTPUT=str(output)
                     ),
+                    patch("sys.argv", ["release_plan", *flags]),
+                    patch.object(plan, "tested", return_value=True),
+                    patch.object(plan, "previous", return_value={}),
                 ):
-                    self.assertEqual(plan.tested(sha), not changes and not job_changes)
+                    plan.main()
+                self.assertEqual(
+                    output.read_text(), "reuse={}\ncontrol=" + answer + "\n"
+                )
 
     def test_bake_write_access_is_limited_to_native_exports(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
