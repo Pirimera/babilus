@@ -5,6 +5,7 @@ mod set;
 
 use super::{Behavior, Error, Gateway, PACKS, evaluate};
 use crate::{
+    glossary,
     platform::{actor, audit_on},
     playground::PLAYGROUND,
 };
@@ -49,7 +50,7 @@ const RUN: &str = r#"jsonb_build_object('id',r.id,
     'set',jsonb_build_object('id',s.set_id,'version',s.version,'title',s.title,'sha256',s.sha256),
     'capability_id',s.capability_id,'capability_version',r.capability_version,
     'capability_sha256',r.capability_sha256,'repeats',r.repeats,
-    'targets',(SELECT jsonb_agg(t||jsonb_build_object('thinking',t->'thinking','confirmed_models',
+    'targets',(SELECT jsonb_agg((t-'glossary')||jsonb_build_object('thinking',t->'thinking','confirmed_models',
         (SELECT coalesce(jsonb_agg(DISTINCT e.confirmed_model),'[]') FROM evaluation_trials e
          WHERE e.run_id=r.id AND e.slot=t->>'slot' AND e.confirmed_model IS NOT NULL))
         ORDER BY t->>'slot') FROM jsonb_array_elements(r.targets) t),
@@ -59,7 +60,8 @@ const RUN: &str = r#"jsonb_build_object('id',r.id,
     'stop_reason',r.stop_reason,'created_by',r.created_by,'cancelled_by',r.cancelled_by,
     'created_at',to_char(r.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'),
     'started_at',to_char(r.started_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'),
-    'finished_at',to_char(r.finished_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'))"#;
+    'finished_at',to_char(r.finished_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'))
+    || jsonb_strip_nulls(jsonb_build_object('glossary',r.targets->0->'glossary'))"#;
 
 /// One planned call as JSON without its findings. The alias `e` must name the trial.
 const TRIAL: &str = r#"jsonb_build_object('position',e.position,'case_id',e.case_id,'slot',e.slot,
@@ -69,7 +71,8 @@ const TRIAL: &str = r#"jsonb_build_object('position',e.position,'case_id',e.case
     'reviews',(SELECT coalesce(jsonb_agg(jsonb_build_object('finding',m.finding,'verdict',m.verdict,
         'marked_by',m.marked_by,'marked_at',
         to_char(m.marked_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"')) ORDER BY m.finding),'[]')
-      FROM evaluation_marks m WHERE m.run_id=e.run_id AND m.position=e.position))"#;
+      FROM evaluation_marks m WHERE m.run_id=e.run_id AND m.position=e.position))
+    || jsonb_strip_nulls(jsonb_build_object('terminology',e.score->'terminology'))"#;
 
 fn failed<E>(_: E) -> Error {
     Error::backend()
@@ -112,7 +115,12 @@ async fn sets(State(app): State<Gateway>, headers: HeaderMap) -> Result<Json<Val
             let versions: Vec<_> = PACKS
                 .0
                 .iter()
-                .filter(|(_, pack)| matches!(pack.behavior, Behavior::DocumentFindings(_)))
+                .filter(|(_, pack)| {
+                    matches!(
+                        pack.behavior,
+                        Behavior::DocumentFindings(_) | Behavior::GlossaryFindings(_)
+                    )
+                })
                 .filter_map(|(key, _)| key.strip_prefix(&prefix))
                 .collect();
             set.summary(&versions)
@@ -142,8 +150,15 @@ struct Plan {
     set_id: String,
     set_version: String,
     capability_version: String,
+    #[serde(default, deserialize_with = "reference")]
+    glossary: Option<String>,
     models: Vec<String>,
     repeats: i16,
+}
+
+// An omitted reference is valid on the original version. An explicit null is not.
+fn reference<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(input).map(Some)
 }
 
 async fn start(
@@ -172,8 +187,16 @@ async fn start(
     let pack = PACKS
         .0
         .get(&capability)
-        .filter(|pack| matches!(pack.behavior, Behavior::DocumentFindings(_)))
+        .filter(|pack| {
+            matches!(
+                pack.behavior,
+                Behavior::DocumentFindings(_) | Behavior::GlossaryFindings(_)
+            )
+        })
         .ok_or_else(evaluate::missing)?;
+    if matches!(pack.behavior, Behavior::GlossaryFindings(_)) != plan.glossary.is_some() {
+        return Err(Error::invalid());
+    }
     let candidates = evaluate::candidates(&app).await?;
     let targets = plan
         .models
@@ -183,10 +206,13 @@ async fn start(
             let found = candidates
                 .iter()
                 .find(|c| c.model == *model && c.refusal.is_none())?;
-            Some(
-                json!({"slot":slot,"model":model,"engine_model":found.engine_model,
-                "thinking":found.thinking}),
-            )
+            let mut target = json!({"slot":slot,"model":model,"engine_model":found.engine_model,
+                "thinking":found.thinking});
+            // Each slot persists the same immutable reference alongside its model settings.
+            if let Some(reference) = &plan.glossary {
+                target["glossary"] = json!(reference);
+            }
+            Some(target)
         })
         .collect::<Option<Vec<_>>>()
         .ok_or_else(evaluate::not_allowed)?;
@@ -196,6 +222,9 @@ async fn start(
     let planned = cases.len() * targets.len() * plan.repeats as usize;
     let mut db = connect(&app).await?;
     let tx = db.transaction().await.map_err(failed)?;
+    if let Some(reference) = &plan.glossary {
+        glossary::evaluation(&tx, reference, &set.locale).await?;
+    }
     tx.execute(
         "INSERT INTO evaluation_sets (sha256,set_id,version,title,capability_id,synthetic,cases)
          VALUES ($1,$2,$3,$4,$5,true,$6) ON CONFLICT DO NOTHING",
@@ -247,7 +276,7 @@ async fn start(
         "evaluation.start",
         Some(PLAYGROUND),
         json!({"run_id":run.to_string(),"set":format!("{}@{}", set.id, set.version),"capability":capability,
-            "models":plan.models,"repeats":plan.repeats,"planned_calls":planned}),
+            "models":plan.models,"repeats":plan.repeats,"planned_calls":planned,"glossary":plan.glossary}),
     )
     .await?;
     let row = load(&tx, run).await?;

@@ -23,7 +23,7 @@ const count = <T>(items: T[], wanted: T) => items.filter((item) => item === want
 const sum = (trials: Trial[], of: (trial: Trial) => number) => trials.reduce((total, trial) => total + of(trial), 0);
 
 /** The rows for one model. Every slot returns the same rows in the same order. */
-export function measures({ cases, trials }: Report, slot: Trial["slot"]): Measure[] {
+export function measures({ run, cases, trials }: Report, slot: Trial["slot"]): Measure[] {
   const verdicts = new Map(cases.map((item): [string, Case["verdict"]] => [item.id, item.verdict]));
   const all = trials.filter((trial) => trial.slot === slot);
   const finished = all.filter((trial) => trial.state !== "pending");
@@ -45,22 +45,29 @@ export function measures({ cases, trials }: Report, slot: Trial["slot"]): Measur
   });
 
   const expected = sum(answered, (trial) => trial.conflicts.length);
-  const warnings = sum(scored, (trial) => trial.marks.length);
-  const reviewed = (verdict: string) => (trial: Trial) => trial.reviews.filter((mark) => mark.verdict === verdict).length;
+  const warnings = sum(scored, (trial) => trial.marks.length - count(trial.marks, "terminology"));
+  const reviewed = (verdict: string, term = false) => (trial: Trial) =>
+    trial.reviews.filter((mark) => mark.verdict === verdict && (trial.marks[mark.finding - 1] === "terminology") === term).length;
   return [
     { key: "trials", label: "Trials finished", value: finished.length, total: all.length, trials: finished },
     texts("answered", "Accepted answers", finished, (trial) => trial.state === "answered"),
     texts("refused", "Refused answers", finished, (trial) => trial.state === "refused"),
     texts("failed", "Failed calls", finished, (trial) => trial.state === "failed"),
     texts("blocked", "Calls not made", all, (trial) => trial.state === "blocked" || trial.state === "pending"),
-    texts("clean", "Clean texts with a false warning", clean, (trial) => trial.marks.length > 0),
+    texts("clean", "Clean texts with a false warning", clean, (trial) => trial.marks.includes("false")),
     parts("found", "Expected errors found", (trial) => count(trial.conflicts, "correct"), expected),
     parts("misplaced", "Expected errors marked in the wrong place", (trial) => count(trial.conflicts, "wrong_place"), expected),
     parts("missed", "Expected errors missed", (trial) => count(trial.conflicts, "missed"), expected),
     parts("false", "False warnings among all warnings", (trial) => count(trial.marks, "false"), warnings),
     parts("unscored", "Warnings in ambiguous texts, not scored", (trial) => count(trial.marks, "unscored")),
-    parts("person-correct", "Marked correct by a person", reviewed("correct")),
-    parts("person-false", "Marked false by a person", reviewed("false")),
+    parts("person-correct", run.glossary ? "Contradictions marked correct" : "Marked correct by a person", reviewed("correct")),
+    parts("person-false", run.glossary ? "Contradictions marked false" : "Marked false by a person", reviewed("false")),
+    ...(run.glossary ? [
+      parts("terms", "Glossary matches", (trial) => count(trial.marks, "terminology")),
+      parts("term-correct", "Glossary matches marked correct", reviewed("correct", true)),
+      parts("term-false", "Glossary matches marked false", reviewed("false", true)),
+      texts("term-limit", "Trials with omitted matches", answered, (trial) => trial.terminology === "limit_reached"),
+    ] : []),
     {
       key: "duration",
       label: "Median duration of accepted answers",

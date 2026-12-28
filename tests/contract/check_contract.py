@@ -7,7 +7,7 @@ import time
 import httpx
 from openapi_spec_validator import validate
 
-from tests.contract.client import OPERATIONS, SPEC, ContractClient
+from tests.contract.client import OPERATIONS, SPEC, ContractClient, schema_validator
 from tests.fixtures.fixture import fixed_worker
 from tests.parity.environment import gateways
 
@@ -20,6 +20,23 @@ PUBLIC_CONSOLE = (
 
 def operations():
     validate(SPEC)
+    schemas = SPEC["components"]["schemas"]
+    plan = schema_validator(schemas["EvaluationRunRequest"])
+    base = {"set_id": "set", "set_version": "1", "models": ["local"], "repeats": 1}
+    for version, needs_terms in (("0.1.0", False), ("0.2.0", True)):
+        request = base | {"capability_version": version}
+        assert plan.is_valid(request) != needs_terms
+        assert plan.is_valid(request | {"glossary": "terms@1"}) == needs_terms
+        assert not plan.is_valid(request | {"glossary": "terms@0"})
+    code = schema_validator(schemas["JobErrorCode"])
+    for reason in (
+        "JOB_INPUT_INVALID",
+        "JOB_ACCESS_DENIED",
+        "WORKER_FAILED",
+        "WORKER_RESPONSE_INVALID",
+    ):
+        code.validate(reason)
+    assert not code.is_valid("untrusted worker text")
     assert len(OPERATIONS) == sum(len(item) for item in SPEC["paths"].values()) == 104
     return {
         name: (method.upper(), path) for name, (method, path, _) in OPERATIONS.items()

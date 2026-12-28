@@ -168,8 +168,8 @@ fn record_failure(
 
 async fn execute(app: &Gateway, job: &Claim, last: bool) -> dispatch::JobResult {
     let unavailable = || dispatch::Failure::retry("Provider unavailable", Category::Admission);
-    let denied = || dispatch::Failure::rejected(Category::Authorization);
-    let invalid = || dispatch::Failure::rejected(Category::Input);
+    let denied = || dispatch::Failure::refused(Rejection::AccessDenied);
+    let invalid = || dispatch::Failure::refused(Rejection::InputInvalid);
     let (mut policy, revision) = timeout(
         Duration::from_secs(5),
         tenants::versioned(app, &job.tenant_id, true),
@@ -281,7 +281,7 @@ async fn handle(app: Gateway, id: String, limits: Limits) -> Result<(), ()> {
                 if !store::heartbeat(db,&job,limits.lease).await.map_err(|_|())?{return Ok(());}
                 // Leaving the loop drops the computation and closes its provider request.
                 if !store::access_allowed(db,&job).await.map_err(|_|())?{
-                    break Err(dispatch::Failure::rejected(Category::Authorization));
+                    break Err(dispatch::Failure::refused(Rejection::AccessDenied));
                 }
             }
         }

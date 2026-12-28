@@ -86,7 +86,9 @@ const finding: Finding = {
 type Call = { method: string; path: string; csrf?: string; body?: unknown };
 
 /** Synthetic gateway that keeps one report and its marks. */
-function open(hash: string, { role = "operator", data = report() }: { role?: Role; data?: Report } = {}) {
+function open(hash: string, { role = "operator", data = report(), published = true }: {
+  role?: Role; data?: Report; published?: boolean;
+} = {}) {
   window.history.replaceState(null, "", `/${hash}`);
   const calls: Call[] = [];
   const state = { report: data as Report | undefined };
@@ -107,21 +109,31 @@ function open(hash: string, { role = "operator", data = report() }: { role?: Rol
       });
       return Response.json({
         capability_id: "publishing.proofread",
-        version: "0.1.0",
+        version: path.endsWith("/0.2.0") ? "0.2.0" : "0.1.0",
         limitations: [],
         targets: [target("model-one"), target("model-two"), target("model-three", "NOT_APPROVED")],
       });
     }
     const route = `${method} ${path.replace(BASE, "")}`;
     const current = state.report;
+    if (path === "/v1/admin/tenants/__platform_playground__/glossary") {
+      return Response.json({
+        active: "terms@2",
+        versions: [
+          { glossary: "terms@1", language: "tr", status: "draft" },
+          { glossary: "terms@2", language: "tr", status: published ? "published" : "draft" },
+          { glossary: "english@1", language: "en", status: "published" },
+        ],
+      });
+    }
     if (route === "GET /sets") {
       const set = { id: "set", version: "1.0.0", title: "Synthetic set", capability_id: "publishing.proofread" };
       const counts = { cases: 52, clean: 31, contradictory: 18, ambiguous: 3, expected_errors: 19 };
-      return Response.json({ sets: [{ ...set, ...counts, capability_versions: ["0.1.0"] }] });
+      return Response.json({ sets: [{ ...set, ...counts, locale: "tr", capability_versions: ["0.1.0", "0.2.0"] }] });
     }
     if (route === "GET /runs") return Response.json({ runs: current ? [current.run] : [] });
     if (route === "POST /runs") {
-      const next = { ...run, id: NEXT, state: "running" as const, finished: 0 };
+      const next = { ...run, capability_version: body.capability_version, glossary: body.glossary, id: NEXT, state: "running" as const, finished: 0 };
       state.report = { run: next, cases, trials: [] };
       return Response.json(next, { status: 202 });
     }
@@ -231,6 +243,47 @@ it("shows the planned calls and sends the plan once", async () => {
     },
   ]);
   expect(await screen.findByText(/0 of 8 calls finished/)).toBeTruthy();
+});
+
+it("blocks a glossary run when only drafts or versions in another language exist", async () => {
+  const calls = open("#evaluate/comparisons", { published: false });
+  fireEvent.click(await screen.findByRole("radio", { name: "0.2.0 with terminology" }));
+  await screen.findByText(/Publish a glossary for Evaluate/);
+  expect(screen.getByRole("button", { name: "Start run" })).toHaveProperty("disabled", true);
+  expect(writes(calls)).toEqual([]);
+});
+
+it("pins the published Evaluate glossary and keeps it for a repeat", async () => {
+  const calls = open("#evaluate/comparisons");
+  fireEvent.click(await screen.findByRole("radio", { name: "0.2.0 with terminology" }));
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Evaluate glossary" }).textContent).toBe("terms@2"));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Start run" })).toHaveProperty("disabled", false));
+  press("Start run");
+  await screen.findByRole("button", { name: "Cancel run" });
+  expect(screen.getByText("Evaluate glossary")).toBeTruthy();
+  expect(writes(calls)[0]?.body).toMatchObject({ capability_version: "0.2.0", glossary: "terms@2" });
+  press("Cancel run");
+  await screen.findByRole("button", { name: "Run the same plan again" });
+  press("Run the same plan again");
+  await waitFor(() => expect(writes(calls)).toHaveLength(3));
+  expect(writes(calls)[2]?.body).toMatchObject({ capability_version: "0.2.0", glossary: "terms@2" });
+});
+
+it("keeps terminology out of contradiction rates and counts editorial marks separately", () => {
+  const data = report();
+  data.run = { ...run, capability_version: "0.2.0", glossary: "terms@2" };
+  data.trials[0] = trial(1, "A", "TR-01", {
+    marks: ["terminology"],
+    terminology: "limit_reached",
+    reviews: [{ finding: 1, verdict: "false", marked_by: "user:ada", marked_at: "2026-01-01T00:00:00Z" }],
+  });
+  const rows = Object.fromEntries(measures(data, "A").map(({ key, value, total }) => [key, [value, total]]));
+  expect(rows.clean).toEqual([1, 2]);
+  expect(rows.false).toEqual([1, 2]);
+  expect(rows.terms).toEqual([1, undefined]);
+  expect(rows["term-false"]).toEqual([1, undefined]);
+  expect(rows["term-limit"]).toEqual([1, 4]);
+  expect(rows["person-false"]).toEqual([0, undefined]);
 });
 
 it("says which model of a report had thinking on, and reads reports without the setting", async () => {

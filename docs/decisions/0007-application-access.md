@@ -1,6 +1,6 @@
 # 0007 · Give each application its own access record and key
 
-**Status**. Accepted. The gateway and the job consumer enforce it. There is no console screen yet.
+**Status**. Accepted. The gateway and the job consumer enforce it. Administrators manage records on the [Applications page](../../apps/console/README.md#applications) or through the API.
 
 ## Context
 
@@ -27,7 +27,7 @@ A tenant has one API key, stored as a digest in its policy. Every application of
 
 ## Left for later
 
-A console screen, limits and usage per application, model and cloud restrictions per application, a responsible person on the record and an expiry date at creation.
+Limits and usage per application, model and cloud restrictions per application, a responsible person on the record and an expiry date at creation.
 
 ## Validation
 

@@ -28,9 +28,9 @@ This page shows the approved order of work. It is a plan and promises no dates. 
 
 **Today**
 
-- Each application can have its own [access record](../decisions/0007-application-access.md) with its own keys and permissions. Records are managed through the [API](../operations/runbook.md#application-access). There is no console screen yet, and limits and usage are shared by the workspace.
+- Each application can have its own [access record](../decisions/0007-application-access.md) with its own keys and permissions. Administrators manage records through the [console](../../apps/console/README.md#applications) or the [API](../operations/runbook.md#application-access). Limits and usage are shared by the workspace.
 - Capabilities that need a model run on the local model of the device or on another [approved local model](../../config/README.md#optional-second-local-capability-model).
-- [Jobs](../architecture/overview.md#delivery) are stored in PostgreSQL and survive a restart. Results arrive as [signed callbacks](../../contracts/test-vectors/callback-vectors.json).
+- [Jobs](../architecture/overview.md#delivery) are stored in PostgreSQL and survive a restart. Results arrive as [signed callbacks](../../contracts/test-vectors/callback-vectors.json). Every new `Job rejected` result has the same reason code in the callback and in job status.
 
 **Done when**
 
@@ -46,7 +46,7 @@ This page shows the approved order of work. It is a plan and promises no dates. 
 - The console compares one or two approved local models [on one text](../../apps/console/README.md#evaluate) or [on a stored set](../../apps/console/README.md#comparisons). There is one [synthetic Turkish set](../../contracts/evaluation-sets/README.md).
 - People can mark findings as correct or false. Marks on a stored comparison are kept. Marks on a single text are not.
 - One model can be compared [with and without thinking](../../config/README.md#the-same-model-with-thinking). Live requests keep thinking off.
-- Each workspace has its own [versioned glossary](../development/capability-api.md#kurum-sözlüğü). Stored comparisons run version 0.1.0 and do not cover the glossary yet.
+- Each workspace has its own [versioned glossary](../development/capability-api.md#kurum-sözlüğü). Stored comparisons offer 0.1.0 for contradictions and 0.2.0 with a published glossary from Evaluate. Editors review terminology separately from the automatic scores for contradictions.
 
 **Done when**
 

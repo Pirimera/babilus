@@ -17,6 +17,7 @@ import yaml
 from tests.contract.client import ContractClient
 from tests.fixtures.fixture import Worker, encode
 from tests.parity.check_evaluate import LISTED, SECOND, SETTINGS, TAGS, THINKING
+from tests.parity.check_glossary import PLAYGROUND, Glossaries
 from tests.parity.check_text import cache_snapshot
 from tests.parity.environment import EXE, MODEL, ROLES, ROOT, gateways
 
@@ -133,6 +134,7 @@ class SetWorker(Worker):
                     == (document["body"], document.get("title"))
                 ]
                 raw = json.dumps(payload, ensure_ascii=False)
+                assert "yayin-tr@" not in raw and "T01" not in raw
                 assert name not in raw and "conflicts" not in raw
                 assert "document_revision" not in document
                 note = LABELS[name]["note"]
@@ -212,7 +214,8 @@ def outcomes(report, slot):
 
 async def refusals(client):
     listed = (await client.call("GET", "/sets", 200))["sets"]
-    assert len(listed) == 1 and listed[0]["capability_versions"] == ["0.1.0"]
+    assert len(listed) == 1 and listed[0]["capability_versions"] == ["0.1.0", "0.2.0"]
+    assert listed[0]["locale"] == "tr"
     counts = ("cases", "clean", "contradictory", "ambiguous", "expected_errors")
     assert [listed[0][key] for key in counts] == [52, 31, 18, 3, 19]
     assert (len(CLEAN), len(WRONG), len(AMBIGUOUS), ERRORS) == (31, 18, 3, 19)
@@ -223,6 +226,9 @@ async def refusals(client):
         {"repeats": 0},
         {"repeats": 4},
         {"repeats": 1.5},
+        {"glossary": "yayin-tr@1"},
+        {"glossary": None},
+        {"capability_version": "0.2.0"},
         # There is no way to send or store an own text.
         {"cases": [{"input": INPUTS[CLEAN[0]]}]},
         {"fallback": MODEL},
@@ -388,6 +394,78 @@ async def full(client, db, redis, worker):
     assert not any(row["body"][:20] in record for row in INPUTS.values())
 
 
+async def terminology(client, db, worker, keys):
+    """Only a published Evaluate version in the set language may enter the plan."""
+    admin = Glossaries(client.http, keys)
+    await admin.ready(1, tenant="normal", glossary_id="other")
+    await admin.ready(1, tenant=PLAYGROUND, glossary_id="other-language", language="en")
+    draft = await admin.draft(tenant=PLAYGROUND)
+    plan = {"capability_version": "0.2.0", "glossary": draft["glossary"]}
+    worker.sent.clear()
+    for reference in ("other@1", "other-language@1", "yayin-tr@1"):
+        await client.call(
+            "POST",
+            "/runs",
+            404,
+            "GLOSSARY_NOT_FOUND",
+            json=PLAN | plan | {"glossary": reference},
+        )
+    assert not worker.sent
+    assert not await db.fetchval(
+        "SELECT count(*) FROM evaluation_runs WHERE state='running'"
+    )
+    await admin.publish(plan["glossary"], tenant=PLAYGROUND)
+    # The selected version is usable independently of the active one.
+    await admin.select(await admin.ready(1, tenant=PLAYGROUND), tenant=PLAYGROUND)
+    run = await client.start(**plan)
+    report = await client.finished(run)
+    assert report["run"]["glossary"] == "yayin-tr@1"
+    assert report["run"]["state"] == "completed"
+    assert len(worker.sent) == 104
+    detail = await client.call("GET", f"/runs/{run}/cases/TR-01", 200)
+    for trial in detail["trials"]:
+        assert trial["terminology"] == "complete"
+        assert trial["marks"] == ["terminology"] and not trial["conflicts"]
+        assert trial["findings"][0]["source"] == "yayin-tr@1/T01"
+        assert trial["findings"][0]["preferred"] == "bağlantı"
+    position = detail["trials"][0]["position"]
+    await client.call(
+        "PUT",
+        f"/runs/{run}/trials/{position}/findings/1/mark",
+        204,
+        json={"verdict": "correct"},
+    )
+    reread = await client.call("GET", f"/runs/{run}", 200)
+    assert reread["trials"][position - 1]["reviews"][0]["verdict"] == "correct"
+    assert (await admin.call("GET", "", 200, tenant=PLAYGROUND))[
+        "active"
+    ] == "yayin-tr@2"
+    # Simulate recovery from an incomplete copy. The active version must never
+    # replace a missing pin, and the broken plan must release the one running slot.
+    async with db.transaction():
+        await db.execute(
+            """DELETE FROM glossary_versions
+               WHERE tenant_id=$1 AND glossary_id='yayin-tr' AND version=1""",
+            PLAYGROUND,
+        )
+        await db.execute(
+            """UPDATE evaluation_runs SET state='running',finished_at=NULL,
+               lease_id=NULL,lease_until=NULL WHERE id=$1::text::uuid""",
+            run,
+        )
+        await db.execute(
+            """UPDATE evaluation_trials SET state='pending',findings=NULL,score=NULL,
+               finished_at=NULL WHERE run_id=$1::text::uuid AND position=104""",
+            run,
+        )
+    recovered = await client.finished(run, 15)
+    assert recovered["run"]["stop_reason"] == "glossary_unavailable"
+    assert recovered["run"]["state"] == "incomplete"
+    assert len(worker.sent) == 104
+    again = await client.start(models=[MODEL])
+    await client.call("POST", f"/runs/{again}/cancel", 200)
+
+
 async def cancelled(client, worker):
     worker.special = {}
     worker.hold(MODEL, list(INPUTS)[3])
@@ -483,8 +561,15 @@ async def restart(service, keys, worker, cpu):
 
     try:
         async with Client(url, keys["admin"]) as client:
-            run = await client.start(models=[MODEL])
+            admin = Glossaries(client.http, keys)
+            reference = await admin.ready(1, tenant=PLAYGROUND)
+            run = await client.start(
+                models=[MODEL], capability_version="0.2.0", glossary=reference
+            )
             await asyncio.wait_for(worker.blocked.wait(), 20)
+            await admin.select(
+                await admin.ready(1, tenant=PLAYGROUND), tenant=PLAYGROUND
+            )
             os.kill(pid, signal.SIGKILL)
         await asyncio.wait_for(worker.dropped.wait(), 5)
         worker.hold(MODEL, order[9])
@@ -501,6 +586,8 @@ async def restart(service, keys, worker, cpu):
             await client.until(run, lambda r: r["finished"] > 9, 8)
             assert time.monotonic() - started < 14, "a planned stop kept the lease"
             report = await client.finished(run)
+            assert report["run"]["glossary"] == reference
+            assert all(t["terminology"] == "complete" for t in report["trials"])
         assert report["run"]["state"] == "completed"
         assert {t["state"] for t in report["trials"]} == {"answered"}
         repeated = {n for (_, n), count in Counter(worker.sent).items() if count > 1}
@@ -649,6 +736,7 @@ async def stored(worker, roles, keys, _):
         async with Client(url, keys["admin"]) as client:
             await refusals(client)
             await full(client, db, redis, worker)
+            await terminology(client, db, worker, keys)
 
 
 async def interrupted(worker, roles, keys, cpu):

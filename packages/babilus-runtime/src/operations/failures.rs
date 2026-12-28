@@ -37,10 +37,14 @@ impl Category {
     }
 }
 
-/// Why a job input was refused. Clients, logs and metrics share this closed set.
+/// Why a job was refused. Clients, logs and metrics share this closed set.
 /// It never says which address rule matched and never quotes the source.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Rejection {
+    InputInvalid,
+    AccessDenied,
+    WorkerFailed,
+    WorkerResponseInvalid,
     SourceUrl,
     SourceForbidden,
     SourceNotFound,
@@ -52,8 +56,21 @@ pub(crate) enum Rejection {
 }
 
 impl Rejection {
+    pub(crate) fn category(self) -> Category {
+        match self {
+            Self::AccessDenied => Category::Authorization,
+            Self::WorkerFailed => Category::Model,
+            Self::WorkerResponseInvalid => Category::Schema,
+            _ => Category::Input,
+        }
+    }
+
     pub(crate) fn code(self) -> &'static str {
         match self {
+            Self::InputInvalid => "JOB_INPUT_INVALID",
+            Self::AccessDenied => "JOB_ACCESS_DENIED",
+            Self::WorkerFailed => "WORKER_FAILED",
+            Self::WorkerResponseInvalid => "WORKER_RESPONSE_INVALID",
             Self::SourceUrl => "SOURCE_URL_REJECTED",
             Self::SourceForbidden => "SOURCE_FORBIDDEN",
             Self::SourceNotFound => "SOURCE_NOT_FOUND",

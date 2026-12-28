@@ -388,6 +388,19 @@ async fn version(
     })
 }
 
+/// Stored comparisons can use only published versions from Evaluate's own workspace.
+pub(crate) async fn evaluation(
+    db: &impl GenericClient,
+    reference: &str,
+    language: &str,
+) -> Result<Glossary, Error> {
+    let found = version(db, PLAYGROUND, reference, false).await?;
+    if !found.published || found.glossary.language() != language {
+        return Err(missing());
+    }
+    Ok(found.glossary)
+}
+
 async fn list(
     State(app): State<Gateway>,
     headers: HeaderMap,

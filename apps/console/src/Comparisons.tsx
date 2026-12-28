@@ -12,6 +12,11 @@ import {
   FieldLabel,
   RadioGroup,
   RadioGroupItem,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
 } from "@publikit/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Play } from "lucide-react";
@@ -20,6 +25,8 @@ import { useState } from "react";
 import {
   getEvaluationRuns,
   getEvaluationSets,
+  getGlossaries,
+  PLAYGROUND,
   previewProofread,
   VERSIONS,
   type Session,
@@ -47,6 +54,8 @@ export function Comparisons({ session, runId }: { session: Session; runId?: stri
 
 function Start({ session }: { session: Session }) {
   const [setKey, setSetKey] = useState<string>();
+  const [selectedVersion, setSelectedVersion] = useState(VERSIONS[0]!);
+  const [reference, setReference] = useState<string>();
   const [picked, setPicked] = useState<string[]>();
   const [repeats, setRepeats] = useState("1");
   const sets = useQuery({
@@ -54,19 +63,32 @@ function Start({ session }: { session: Session }) {
     queryFn: ({ signal }) => getEvaluationSets(signal),
     retry: false,
   });
-  // Every version has the same approved models. Shared with the view of a single text.
+  const key = (item: { id: string; version: string }) => `${item.id}@${item.version}`;
+  const set = sets.data?.find((item) => key(item) === setKey) ?? sets.data?.[0];
+  const supported = VERSIONS.filter((v) => set?.capability_versions.includes(v));
+  const version = supported.includes(selectedVersion) ? selectedVersion : supported[0];
+  const withTerms = version === "0.2.0";
+  const glossaries = useQuery({
+    queryKey: ["glossary", "versions", PLAYGROUND],
+    queryFn: ({ signal }) => getGlossaries(PLAYGROUND, signal),
+    enabled: withTerms,
+    retry: false,
+  });
+  const published = glossaries.data?.versions.filter(
+    (v) => v.status === "published" && v.language === set?.locale,
+  ) ?? [];
+  const glossary = published.find((v) => v.glossary === (reference ?? glossaries.data?.active))?.glossary;
   const targets = useQuery({
-    queryKey: ["evaluate", VERSIONS[0]],
-    queryFn: ({ signal }) => previewProofread(VERSIONS[0]!, signal),
+    queryKey: ["evaluate", version],
+    queryFn: ({ signal }) => previewProofread(version!, signal),
+    enabled: !!version,
     retry: false,
   });
   const start = useStart(session);
 
-  const key = (item: { id: string; version: string }) => `${item.id}@${item.version}`;
-  const set = sets.data?.find((item) => key(item) === setKey) ?? sets.data?.[0];
   const listed = targets.data?.targets ?? [];
-  const chosen = picked ?? listed.filter((target) => target.allowed).slice(0, 1).map((target) => target.model);
-  const version = targets.data?.version;
+  const allowed = listed.filter((target) => target.allowed).map((target) => target.model);
+  const chosen = picked?.filter((name) => allowed.includes(name)) ?? allowed.slice(0, 1);
   const planned = set ? set.cases * chosen.length * Number(repeats) : 0;
   const failed = sets.error ?? targets.error;
 
@@ -86,7 +108,7 @@ function Start({ session }: { session: Session }) {
       </CardHeader>
       <CardContent className="grid gap-6">
         {failed && <FormError>The choices could not be loaded. {explain(failed)}</FormError>}
-        {(sets.isPending || targets.isPending) && <p role="status">Loading the sets and models…</p>}
+        {(sets.isPending || targets.isLoading) && <p role="status">Loading the sets and models…</p>}
         {set && (
           <section aria-labelledby="set" className="grid gap-2">
             <h3 id="set" className="text-sm font-medium">
@@ -106,6 +128,41 @@ function Start({ session }: { session: Session }) {
                 </Field>
               ))}
             </RadioGroup>
+            {supported.length === 0 && <FormError>No supported proofreading version is available.</FormError>}
+            {supported.length > 1 && (
+              <div className="mt-4 grid gap-2">
+                <h3 id="comparison-version" className="text-sm font-medium">Capability version</h3>
+                <RadioGroup aria-labelledby="comparison-version" value={version} onValueChange={setSelectedVersion}>
+                  {supported.map((v) => (
+                    <Field key={v} className="grid-cols-[auto_1fr] items-center gap-x-3">
+                      <RadioGroupItem value={v} className="border-muted-foreground" />
+                      <FieldLabel>{v} {v === "0.2.0" ? "with terminology" : "contradictions only"}</FieldLabel>
+                    </Field>
+                  ))}
+                </RadioGroup>
+              </div>
+            )}
+            {withTerms && (
+              <Field className="mt-3">
+                <FieldLabel>Evaluate glossary</FieldLabel>
+                <Select value={glossary ?? null} onValueChange={(value) => setReference(String(value))}>
+                  <SelectTrigger className="max-w-md" disabled={!published.length}>
+                    <SelectValue placeholder="Choose a published version" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {published.map((v) => (
+                      <SelectItem key={v.glossary} value={v.glossary}>{v.glossary}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {glossaries.isError && <FormError>{explain(glossaries.error)}</FormError>}
+                <FieldDescription>
+                  {glossaries.isPending ? "Loading versions…" : published.length
+                    ? "Every repeat uses this version. Review term matches separately from contradictions."
+                    : "Publish a glossary for Evaluate in the language of this set under Resources."}
+                </FieldDescription>
+              </Field>
+            )}
           </section>
         )}
         {targets.isSuccess && (
@@ -159,12 +216,13 @@ function Start({ session }: { session: Session }) {
           {start.isError && <FormError>{startError(start.error)}</FormError>}
           <Button
             className="justify-self-start"
-            disabled={planned === 0 || !version || start.isPending}
+            disabled={planned === 0 || !version || !!failed || (withTerms && (!glossary || glossaries.isError)) || start.isPending}
             onClick={() =>
               start.mutate({
                 set_id: set!.id,
                 set_version: set!.version,
                 capability_version: version!,
+                ...(withTerms && { glossary }),
                 models: chosen,
                 repeats: Number(repeats),
               })
@@ -237,7 +295,10 @@ function Runs({ current }: { current?: string }) {
                       ))}
                     </td>
                     <td className="py-2 pe-4">{run.set.version}</td>
-                    <td className="py-2 pe-4">{run.capability_version}</td>
+                    <td className="wrap-anywhere py-2 pe-4">
+                      {run.capability_version}
+                      {run.glossary && <span className="block text-muted-foreground">{run.glossary}</span>}
+                    </td>
                     <td className="py-2 pe-4">{run.repeats}</td>
                   </tr>
                 ))}
