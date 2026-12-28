@@ -121,6 +121,14 @@ the same migration history or the backup taken before the upgrade. To stop using
 the terminology check without a rollback, revoke the 0.2.0 grant. Version 0.1.0
 does not read a glossary.
 
+**Stored glossary comparisons on schema 019.** This feature stores the selected
+version in the existing comparison plan. It needs no database migration. Update
+the console and gateway together. Before rolling back to a gateway without
+stored terminology checks, finish or cancel active 0.2.0 comparisons. Older
+consoles cannot interpret the new findings. Leave the reports in place and use
+a matching console and gateway to review them. Check that callback receivers
+accept the additional rejection codes before updating the consumer.
+
 **Before an upgrade that includes 009 or 010**, read the [protocol switch](#job-protocol-versions-009-and-010) before running the commands below. If the upgrade also includes 008, follow [the job key preparation steps](#job-keys-and-version-008). Keep the existing Redis instance available until the migration finishes.
 
 The gateway and job consumer require the migration history included in their image. An empty database starts from [the current schema](../../database/schema/init.sql). An existing database needs the [numbered migrations](../../database/migrations/). Run maintenance utilities from a secure checkout of the exact target revision, with Python 3.11. Supply `DATABASE_URL` through the private operator environment and load the original `JOB_SECRET_KEYS` and `JOB_SECRET_ACTIVE_VERSION`. Supply `VALKEY_URL` for legacy secret migration and queue rebuild. Keep stores private. The service images contain only Rust binaries.
@@ -186,6 +194,8 @@ To rotate the key, add a new version to `CONSOLE_SECRET_KEYS`, set `CONSOLE_SECR
 To close the listener, clear `CONSOLE_ORIGIN` and recreate the gateway. Accounts stay in the database.
 
 ### Application access
+
+In the [console](../../apps/console/README.md#applications), sign in as an administrator and choose **Applications** and the workspace. **Create and show key** and **Issue new key** show the value once. The API follows the same rules.
 
 Give each application its own record instead of sharing the tenant key. An application key reads, cancels and retries only the jobs it created. The tenant key keeps its rights and sees jobs created without an application record. It does not see application jobs. Use the platform key or a console administrator for these operations. See the [decision record](../decisions/0007-application-access.md) for the limits.
 
@@ -279,10 +289,10 @@ sum by (component, phase, category) (increase(babilus_job_failures_total[15m]))
 | `delivery` | Check callback reachability and [delivery state](#callback-recovery). Inference may already have succeeded. |
 | `internal` | No known classification. Investigate the service without forwarding raw exceptions or job data. |
 
-A refused job input also has a code. The same value appears as `error_code` in job status, the signed callback, the `job_failure` log and this counter. Other failures have no `error_code` label. Group final rejections by reason with this query.
+Each new `Job rejected` failure has an `error_code` in job status, the signed callback, the `job_failure` log and this counter. Older failures may lack a code. Receivers should accept new codes as general rejections. Other failures have no `error_code` label. Group final rejections by reason with this query.
 
 ```promql
-sum by (error_code) (increase(babilus_job_failures_total{phase="failed",category="input"}[15m]))
+sum by (error_code) (increase(babilus_job_failures_total{phase="failed",error_code!=""}[15m]))
 ```
 
 | Code | First check |
@@ -295,8 +305,12 @@ sum by (error_code) (increase(babilus_job_failures_total{phase="failed",category
 | `MEDIA_TOO_LARGE` | Over 32 MiB. Size is checked first, so a large video reports this code. |
 | `MEDIA_PIXEL_LIMIT_EXCEEDED` | Over 50 million pixels across all frames. |
 | `MEDIA_INVALID` | Damaged, incomplete or undecodable content, or a compressed HTTP response. |
+| `JOB_INPUT_INVALID` | Check the stored task and input against the current contract. |
+| `JOB_ACCESS_DENIED` | Check tenant and application permissions before requeueing. |
+| `WORKER_FAILED` | The worker reported a permanent failure. Check its private logs. |
+| `WORKER_RESPONSE_INVALID` | Check the worker response format and schema version. |
 
-These are per-process observations. A single job can have several attempts. Use PostgreSQL for durable counts, interrupted leases and reconciliation. For a specific `Job rejected` response, correlate the server-generated job ID and time with the consumer's private `job_failure` log. It includes the attempt, phase, category and any input code. The category stays out of polling and signed callback bodies. No output contains the source address, host, file name or response body. Keep job IDs out of metric labels.
+These are per-process observations. A single job can have several attempts. Use PostgreSQL for durable counts, interrupted leases and reconciliation. For a specific `Job rejected` response, correlate the server-generated job ID and time with the consumer's private `job_failure` log. It includes the attempt, phase, category and rejection code. The category stays out of polling and signed callback bodies. No output contains the source address, host, file name or response body. Keep job IDs out of metric labels.
 
 ### Chat workload
 

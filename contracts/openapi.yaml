@@ -3007,7 +3007,11 @@ paths:
         Every call uses the checks of adminPlaygroundCapabilityRun: one pinned local model that
         the engine must confirm, no fallback and no result cache. The expected results never
         enter a model request. A run changes neither tenant policy nor live routing. Starting
-        the same plan again creates a new report.
+        the same plan again creates a new report. For publishing.proofread 0.2.0
+        specify a published Evaluate glossary in the set language (for example
+        glossary: "terms@2"). Every model and repeat uses that version even after
+        a restart. The gateway checks terms locally and sends no glossary entries
+        to the model. Version 0.1.0 takes no glossary.
       security:
         - adminAuth: []
         - consoleSession: []
@@ -3034,7 +3038,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/HTTPErrorResponse"
         "404":
-          description: Unknown set or capability version (EVALUATION_SET_NOT_FOUND, CAPABILITY_NOT_FOUND).
+          description: Unknown set, capability version or published Evaluate glossary in the set language (EVALUATION_SET_NOT_FOUND, CAPABILITY_NOT_FOUND, GLOSSARY_NOT_FOUND).
           content:
             application/json:
               schema:
@@ -5250,6 +5254,7 @@ components:
         sha256: {type: string}
         capability_id: {type: string}
         capability_versions: {type: array, items: {type: string}}
+        locale: {type: string, description: Language of all documents in the set.}
         synthetic: {const: true}
         cases: {type: integer}
         clean: {type: integer}
@@ -5265,6 +5270,7 @@ components:
         set_id: {type: string, minLength: 1, maxLength: 96}
         set_version: {type: string, minLength: 1, maxLength: 32}
         capability_version: {type: string, minLength: 1, maxLength: 32}
+        glossary: {$ref: "#/components/schemas/GlossaryReference"}
         models:
           type: array
           minItems: 1
@@ -5273,6 +5279,9 @@ components:
           description: Names of allowed targets from adminPlaygroundCapabilityPreview. The first is A.
           items: {type: string, minLength: 1}
         repeats: {type: integer, minimum: 1, maximum: 3}
+      if: {properties: {capability_version: {const: "0.2.0"}}}
+      then: {required: [glossary]}
+      else: {not: {required: [glossary]}}
 
     EvaluationRun:
       type: object
@@ -5292,6 +5301,7 @@ components:
         capability_id: {type: string}
         capability_version: {type: string}
         capability_sha256: {type: string, description: Digest of the prompt, rules and schemas of this version.}
+        glossary: {$ref: "#/components/schemas/GlossaryReference"}
         targets:
           type: array
           items:
@@ -5317,7 +5327,8 @@ components:
           enum: [normal_work, device_busy, model_paused, engine_unavailable, maintenance, quota, store_unavailable, null]
           description: Why an active run makes no call at the moment.
         stop_reason:
-          enum: [calls_blocked, capability_unavailable, engine_failing, null]
+          enum: [calls_blocked, capability_unavailable, glossary_unavailable, engine_failing, null]
+          description: If the pinned glossary cannot be found after a restart, the run stops without using another version.
         created_by: {type: string}
         created_at: {type: string, format: date-time}
         started_at: {type: [string, "null"], format: date-time}
@@ -5332,8 +5343,8 @@ components:
         runs: {type: array, items: {$ref: "#/components/schemas/EvaluationRun"}}
 
     EvaluationAutoMark:
-      enum: [correct, wrong_place, "false", unscored]
-      description: Comparison with the expected result. Findings in an ambiguous case are unscored.
+      enum: [correct, wrong_place, "false", unscored, terminology]
+      description: Contradictions in ambiguous cases are unscored. Terminology is reviewed separately by people and never counts as a contradiction.
 
     EvaluationReview:
       type: object
@@ -5374,6 +5385,9 @@ components:
           type: array
           description: One automatic mark for each finding, in order.
           items: {$ref: "#/components/schemas/EvaluationAutoMark"}
+        terminology:
+          enum: [complete, limit_reached]
+          description: Present on accepted answers with a glossary. A limit means that some matches were omitted.
         conflicts:
           type: array
           description: Outcome of each expected contradiction. Empty without an accepted answer and for an ambiguous case.
@@ -5382,7 +5396,10 @@ components:
         findings:
           type: array
           description: Only in getEvaluationCase.
-          items: {$ref: "#/components/schemas/Finding"}
+          items:
+            oneOf:
+              - {$ref: "#/components/schemas/Finding"}
+              - {$ref: "#/components/schemas/TerminologyFinding"}
 
     EvaluationCase:
       type: object
@@ -6002,12 +6019,15 @@ components:
     JobErrorCode:
       type: string
       description: |
-        Why a job input was refused. The field accompanies error "Job rejected",
-        which stays unchanged, and appears in job status and the signed callback.
-        It is absent for every other outcome, including rejections without a known
-        input reason. Treat an unknown value as a general input rejection. New
-        values may be added. A refused job is not retried.
+        Why a job was refused. Every new "Job rejected" failure includes this code
+        in job status and the signed callback. Older failures can lack it. It is
+        absent for other outcomes. Treat an unknown value as a general rejection.
+        New values may be added. A refused job is not retried.
 
+        - JOB_INPUT_INVALID: The stored task or input is invalid.
+        - JOB_ACCESS_DENIED: The job no longer has permission to run.
+        - WORKER_FAILED: The worker reported a permanent failure.
+        - WORKER_RESPONSE_INVALID: The response could not be decoded or validated.
         - SOURCE_URL_REJECTED: The input URL or a redirect breaks an address rule,
           or its host did not resolve when the job started. The rule is not named.
         - SOURCE_FORBIDDEN: The source answered 401 or 403.
@@ -6021,10 +6041,14 @@ components:
           over all frames.
         - MEDIA_INVALID: The image is damaged, incomplete or cannot be decoded.
 
-        recognize and recognize_and_transform report every value. Other job types
-        with input URLs report only SOURCE_URL_REJECTED. vision.analyze reports
-        media failures in vision.errors.
+        SOURCE_URL_REJECTED applies to all tasks with input URLs. The other
+        SOURCE_ and MEDIA_ codes apply to recognize and recognize_and_transform.
+        vision.analyze reports media failures in vision.errors.
       enum:
+        - JOB_INPUT_INVALID
+        - JOB_ACCESS_DENIED
+        - WORKER_FAILED
+        - WORKER_RESPONSE_INVALID
         - SOURCE_URL_REJECTED
         - SOURCE_FORBIDDEN
         - SOURCE_NOT_FOUND

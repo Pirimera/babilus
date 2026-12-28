@@ -2,7 +2,7 @@
 
 [Katalog](README.md) · [Paket sözleşmesi](PACK.md) · [Yol haritası](../roadmap/README.md)
 
-**Öneri** · M3 · Ay 5 · Alan sorumlusu marka ve içerik sorumlusu
+**Öneri** · Alan sorumlusu marka ve içerik sorumlusu
 
 ## Kampanya iddialarını kanıtla karşılaştırma
 

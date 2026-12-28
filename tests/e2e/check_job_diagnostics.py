@@ -101,11 +101,15 @@ async def check(stage, service, client, keys, fixture, port, log):
         assert (
             json.loads(success["result"]["enrichment"]["output"])["summary"] == "Haber"
         )
-        for tenant, job in (("normal", invalid), ("fallback", revoked)):
+        for tenant, job, code in (
+            ("normal", invalid, "JOB_INPUT_INVALID"),
+            ("fallback", revoked, "JOB_ACCESS_DENIED"),
+        ):
             view = await terminal(client, auth(tenant), job)
             assert view["status"] == "failed" and view["error"] == "Job rejected"
             signed = json.loads(fixture.deliveries[job][-1])
             assert signed["status"] == "failed" and signed["error"] == "Job rejected"
+            assert view["error_code"] == signed["error_code"] == code
             for private in (
                 "category",
                 "job_failure",
@@ -118,9 +122,12 @@ async def check(stage, service, client, keys, fixture, port, log):
     diagnostics = log.read().decode()
     assert fixture.secret not in diagnostics and RECEIVER not in diagnostics
     assert diagnostics.count("job_failure job=") == 2
-    for job, category in ((invalid, "input"), (revoked, "authorization")):
+    for job, category, code in (
+        (invalid, "input", "JOB_INPUT_INVALID"),
+        (revoked, "authorization", "JOB_ACCESS_DENIED"),
+    ):
         assert (
-            f"job_failure job={job} attempt=1 phase=failed category={category}"
+            f"job_failure job={job} attempt=1 phase=failed category={category} error_code={code}"
             in diagnostics
         )
     assert fixture.calls == ["content_enrich"] and not fixture.errors

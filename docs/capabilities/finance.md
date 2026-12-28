@@ -2,7 +2,7 @@
 
 [Katalog](README.md) · [Paket sözleşmesi](PACK.md) · [Yol haritası](../roadmap/README.md)
 
-**Öneri** · M3 · Ay 4 · Alan sorumlusu mali kontrol uzmanı
+**Öneri** · Alan sorumlusu mali kontrol uzmanı
 
 ## Fatura ve sipariş farklarını açıklama
 

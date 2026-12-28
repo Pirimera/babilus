@@ -511,7 +511,7 @@ async fn run(
     let run_id = Uuid::new_v4().to_string();
     let started = std::time::Instant::now();
     let mut trace = crate::text::RunTrace::default();
-    let result = execute(&app, &policy, &id, &request, &mut trace).await;
+    let result = execute(&app, &policy, &id, &request, Scope::Live, &mut trace).await;
     let owner = policy["tenant_id"].as_str().ok_or_else(Error::backend)?;
     let ledger = std::env::var("BABILUS_RUN_LEDGER").as_deref() == Ok("1");
     let recorded = if ledger
@@ -595,11 +595,10 @@ fn envelope(
 type Answer = (Value, &'static str, Option<crate::text::CacheWrite>);
 
 /// How a caller uses sources outside the request.
-struct Scope<'a> {
-    /// A job keeps the glossary version it was accepted with.
-    job: Option<&'a str>,
-    /// Another attempt follows a failed one, so a partial report would be too early.
-    retry: bool,
+enum Scope<'a> {
+    Live,
+    Job { id: &'a str, retry: bool },
+    Comparison(Option<&'a glossary::Glossary>),
 }
 
 /// Bind an accepted job to the active glossary, in the transaction that stores the job.
@@ -631,6 +630,7 @@ async fn execute(
     policy: &Value,
     id: &str,
     request: &Run,
+    scope: Scope<'_>,
     trace: &mut crate::text::RunTrace,
 ) -> Result<
     (
@@ -648,10 +648,6 @@ async fn execute(
     }
     // Entitlements were checked above. Keep the shared maintenance and quota checks.
     let owner = app.stores.guard(policy, None, &[]).await?;
-    let scope = Scope {
-        job: None,
-        retry: false,
-    };
     let (output, code, cache) =
         answer(app, policy, &owner, &key, request, &decision, scope, trace).await?;
     Ok((output, code, cache, decision))
@@ -718,12 +714,26 @@ async fn answer(
     let pack = PACKS.0.get(key).ok_or_else(Error::backend)?;
     let terminology = match (&pack.behavior, &request.input) {
         (Behavior::GlossaryFindings(_), Input::Document(document)) => {
-            let db = app.stores.pg.get().await.map_err(|_| Error::backend())?;
-            let glossary = match source.job {
-                Some(job) => glossary::pinned(&db, owner, job, document.language()).await?,
-                None => glossary::active(&db, owner, document.language()).await?,
+            let loaded;
+            let glossary = match source {
+                Scope::Comparison(pinned) => {
+                    let selected = pinned
+                        .filter(|g| owner == PLAYGROUND && g.language() == document.language())
+                        .ok_or_else(Error::invalid)?;
+                    Some(selected)
+                }
+                Scope::Job { id, .. } => {
+                    let db = app.stores.pg.get().await.map_err(|_| Error::backend())?;
+                    loaded = glossary::pinned(&db, owner, id, document.language()).await?;
+                    loaded.as_ref()
+                }
+                Scope::Live => {
+                    let db = app.stores.pg.get().await.map_err(|_| Error::backend())?;
+                    loaded = glossary::active(&db, owner, document.language()).await?;
+                    loaded.as_ref()
+                }
             };
-            Some((document, Terminology::new(document, glossary.as_ref())))
+            Some((document, Terminology::new(document, glossary)))
         }
         _ => None,
     };
@@ -755,7 +765,8 @@ async fn answer(
             Ok((report, cache)) => (check.report(document, Ok(report)), cache),
             Err(error) => {
                 let invalid = error.code == REFUSED;
-                let failed = error.code == "INFERENCE_FAILED" && !source.retry;
+                let failed = error.code == "INFERENCE_FAILED"
+                    && !matches!(source, Scope::Job { retry: true, .. });
                 // An evaluation of one model reports the failure itself.
                 if !(invalid || failed) || owner == PLAYGROUND {
                     return Err(error);
@@ -868,8 +879,8 @@ impl Job {
             &self.key,
             &self.request,
             &self.decision,
-            Scope {
-                job: Some(job_id),
+            Scope::Job {
+                id: job_id,
                 retry: !last,
             },
             &mut trace,

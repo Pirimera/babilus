@@ -28,6 +28,7 @@ import {
   getGlossaries,
   getGlossaryVersion,
   getTenants,
+  PLAYGROUND,
   publishGlossary,
   type GlossaryOverview,
   type GlossarySummary,
@@ -58,8 +59,6 @@ import { Editor, EntryItem } from "./GlossaryEditor";
 import { Marked, words } from "./Results";
 import { person, when } from "./runs";
 
-/** The glossary of the Evaluate page. It belongs to no workspace. */
-const PLAYGROUND = "__platform_playground__";
 const FIRST = 10;
 
 /** Kept outside this page, so an expired session does not discard it. */

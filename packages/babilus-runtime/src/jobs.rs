@@ -48,7 +48,7 @@ fn bad_key() -> Error {
     )
 }
 
-// The consumer stores a refused input's code in the result document. Report it
+// The consumer stores a rejected job's code in the result document. Report it
 // beside `error` and leave `result` as it was before codes existed.
 fn take_code(result: &mut Value) -> Option<Value> {
     let fields = result.as_object_mut()?;

@@ -12,6 +12,7 @@ export const STATES: Record<EvaluationRun["state"], string> = {
 
 const START: Record<string, string> = {
   EVALUATION_RUNNING: "Another run is active. Wait until it ends or cancel it.",
+  GLOSSARY_NOT_FOUND: "Choose a published Evaluate glossary in the language of this set.",
   EVALUATION_SET_NOT_FOUND: "This gateway no longer has that set version, so the plan cannot run again.",
   CAPABILITY_NOT_FOUND: "This gateway no longer has that capability version, so the plan cannot run again.",
   TARGET_NOT_ALLOWED: "The operator no longer allows one of these models. No run was started.",

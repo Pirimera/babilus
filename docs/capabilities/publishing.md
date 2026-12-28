@@ -2,7 +2,7 @@
 
 [Katalog](README.md) · [Paket sözleşmesi](PACK.md) · [Yol haritası](../roadmap/README.md)
 
-**M1 ilk örnek** · [Senkron API ve editör değerlendirmesi](../development/capability-api.md#kaynaklı-editoryal-özet) · Alan sorumlusu editör
+**Deneysel** · [Senkron API ve editör değerlendirmesi](../development/capability-api.md#kaynaklı-editoryal-özet) · Alan sorumlusu editör
 
 `publishing.brief` 0.1.0 yalnızca istekte sağlanan metinleri işler. Editörün iddia doğruluğunu denetlemesi gerekir. Belge deposundan erişim kontrolü, gerçek model kabulü ve diğer görevler plan kapsamındadır.
 

@@ -37,6 +37,7 @@ const WAITING: Record<string, string> = {
 const STOPPED: Record<string, string> = {
   calls_blocked: "Some calls were not made, because a model was withdrawn or changed after the start.",
   capability_unavailable: "The gateway no longer has the capability version or set of this run.",
+  glossary_unavailable: "The saved glossary version is unavailable. The run stopped without substituting another version.",
   engine_failing: "The model engine did not answer several times in a row.",
 };
 
@@ -57,6 +58,7 @@ const AUTO: Record<AutoMark, string> = {
   wrong_place: "Touches an expected error, but in the wrong place",
   false: "False warning",
   unscored: "Not scored, because the text is ambiguous",
+  terminology: "Glossary match for editorial review",
 };
 
 const VERDICTS: Record<Case["verdict"], string> = {
@@ -121,6 +123,7 @@ function Head({ run, session }: { run: EvaluationRun; session: Session }) {
   const facts = [
     ["Set", `${run.set.title}, version ${run.set.version}`],
     ["Capability", `${run.capability_id} ${run.capability_version}`],
+    ...(run.glossary ? [["Evaluate glossary", run.glossary]] : []),
     ...run.targets.map((target) => [
       `Model ${target.slot}`,
       `${target.model}, ${target.confirmed_models.length ? `confirmed by the engine as ${target.confirmed_models.join(", ")}` : "not confirmed by the engine yet"}`,
@@ -178,6 +181,7 @@ function Head({ run, session }: { run: EvaluationRun; session: Session }) {
                   set_id: run.set.id,
                   set_version: run.set.version,
                   capability_version: run.capability_version,
+                  ...(run.glossary && { glossary: run.glossary }),
                   models: run.targets.map((target) => target.model),
                   repeats: run.repeats,
                 })
@@ -241,6 +245,7 @@ function Numbers({ report, session }: { report: Report; session: Session }) {
           <CardDescription>
             Choose a number to see its texts. A trial is one text in one repeat. Refused and failed answers do not count as
             missed errors.
+            {report.run.glossary && " The gateway checks terms locally on accepted answers. Only contradictions have expected results."}
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
@@ -495,6 +500,7 @@ function Answer({
           <>
             {input.title && <Marked name="Title" field="title" text={input.title} letter={slot} findings={findings} />}
             <Marked name="Body" field="body" text={input.body} letter={slot} findings={findings} />
+            {trial.terminology === "limit_reached" && <p>The glossary check reached its limit. Some matches are missing.</p>}
             {missed.length > 0 && <p className="text-sm font-medium">Missed: expected error {missed.join(", ")}</p>}
             {findings.length === 0 ? (
               <p>No findings.</p>

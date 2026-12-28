@@ -41,8 +41,7 @@ struct Manifest {
     version: String,
     title: String,
     capability_id: String,
-    #[serde(rename = "locale")]
-    _locale: String,
+    locale: String,
     synthetic: bool,
     inputs_sha256: String,
     expected_sha256: String,
@@ -70,6 +69,7 @@ struct Expected {
 
 pub(super) struct Set {
     pub id: String,
+    pub locale: String,
     pub version: String,
     pub title: String,
     pub capability_id: String,
@@ -98,6 +98,9 @@ impl Set {
             .lines()
             .map(|line| {
                 let Input { case_id, input } = serde_json::from_str(line).ok()?;
+                if input["language"] != manifest.locale {
+                    return None;
+                }
                 let row = answers.remove(&case_id)?;
                 Some(json!({
                     "id":case_id,"group":row.group,"words":row.words,"verdict":row.verdict,
@@ -107,6 +110,7 @@ impl Set {
             .collect::<Option<Vec<_>>>()?;
         (answers.is_empty() && !cases.is_empty()).then_some(Self {
             id: manifest.id,
+            locale: manifest.locale,
             version: manifest.version,
             title: manifest.title,
             capability_id: manifest.capability_id,
@@ -129,7 +133,7 @@ impl Set {
         let errors: usize = self.cases.iter().map(expected_errors).sum();
         json!({
             "id":self.id,"version":self.version,"title":self.title,"sha256":self.sha256,
-            "capability_id":self.capability_id,"capability_versions":versions,"synthetic":true,
+            "capability_id":self.capability_id,"capability_versions":versions,"synthetic":true,"locale":self.locale,
             "cases":self.cases.len(),"clean":count("clean"),"contradictory":count("contradiction"),
             "ambiguous":count("ambiguous"),"expected_errors":errors
         })
@@ -166,6 +170,8 @@ type Side = Vec<Place>;
 
 #[derive(Deserialize)]
 struct Marked {
+    #[serde(default)]
+    kind: String,
     spans: Vec<Place>,
 }
 
@@ -175,6 +181,10 @@ fn judge(findings: &[Marked], conflicts: &[Vec<Side>]) -> (Vec<&'static str>, Ve
     let marks = findings
         .iter()
         .map(|finding| {
+            // The set labels contradictions only. A term can even overlap a labelled place.
+            if finding.kind == "terminology" {
+                return "terminology";
+            }
             let touches = |side: &Side| {
                 finding
                     .spans
@@ -212,7 +222,17 @@ fn judge(findings: &[Marked], conflicts: &[Vec<Side>]) -> (Vec<&'static str>, Ve
 pub(super) fn score(case: &Value, findings: &Value) -> Option<Value> {
     let findings: Vec<Marked> = serde_json::from_value(findings.clone()).ok()?;
     if !scored(case) {
-        return Some(json!({"marks":vec!["unscored"; findings.len()],"conflicts":[]}));
+        let marks: Vec<_> = findings
+            .iter()
+            .map(|finding| {
+                if finding.kind == "terminology" {
+                    "terminology"
+                } else {
+                    "unscored"
+                }
+            })
+            .collect();
+        return Some(json!({"marks":marks,"conflicts":[]}));
     }
     let conflicts: Vec<Vec<Side>> = serde_json::from_value(case["expected"].clone()).ok()?;
     let (marks, conflicts) = judge(&findings, &conflicts);
@@ -293,6 +313,24 @@ mod tests {
                 assert!(Set::load(changed).is_none(), "{number}");
             }
         }
+    }
+
+    #[test]
+    fn a_term_on_a_label_is_always_reviewed_separately() {
+        let span = json!({"field":"body","start":0,"end":4});
+        let mut case = json!({"verdict":"contradiction","expected":[
+            [[span],[{"field":"body","start":8,"end":12}]]
+        ]});
+        let term = json!([{"kind":"terminology","spans":[span]}]);
+        assert_eq!(
+            score(&case, &term).unwrap(),
+            json!({"marks":["terminology"],"conflicts":["missed"]})
+        );
+        case["verdict"] = json!("ambiguous");
+        assert_eq!(
+            score(&case, &term).unwrap(),
+            json!({"marks":["terminology"],"conflicts":[]})
+        );
     }
 
     #[test]

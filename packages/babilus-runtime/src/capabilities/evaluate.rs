@@ -1,6 +1,6 @@
 //! Administrator runs of a pinned pack on one approved local model. They take the path of
 //! the public route. Nothing is stored except the request count and a content-free audit record.
-use super::{Decision, Error, Gateway, PACKS, Run, envelope, execute};
+use super::{Decision, Error, Gateway, PACKS, Run, Scope, envelope, execute};
 use crate::{
     playground::{Access, PLAYGROUND},
     text::{RunTrace, Thinking, ollama_model, refusal, thinking},
@@ -171,6 +171,7 @@ pub(super) async fn run_pinned(
     id: &str,
     request: &Run,
     target: &Candidate,
+    scope: Scope<'_>,
     trace: &mut RunTrace,
 ) -> Result<(Value, &'static str, Decision), Error> {
     let key = format!("capability.{id}@{}", request.version);
@@ -182,7 +183,7 @@ pub(super) async fn run_pinned(
     if let Some(settings) = &target.thinking {
         policy["task_overrides"][TASK]["max_ms"] = json!(settings.max_seconds * 1000);
     }
-    let result = execute(app, &policy, id, request, trace).await;
+    let result = execute(app, &policy, id, request, scope, trace).await;
     let paused = trace
         .attempts
         .last()
@@ -258,7 +259,15 @@ async fn run(
 
     let started = Instant::now();
     let mut trace = RunTrace::default();
-    let call = run_pinned(&app, policy, &id, &request, &target, &mut trace);
+    let call = run_pinned(
+        &app,
+        policy,
+        &id,
+        &request,
+        &target,
+        Scope::Live,
+        &mut trace,
+    );
     let result = if yields {
         tokio::select! {
             result = crate::gpu::background(call) => result,

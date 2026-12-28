@@ -68,6 +68,7 @@ type Output = {
 /** EvaluationSet. */
 export type EvaluationSet = {
   id: string;
+  locale?: string;
   version: string;
   title: string;
   capability_id: string;
@@ -81,6 +82,7 @@ export type EvaluationSet = {
 
 /** EvaluationRunRequest. */
 export type EvaluationPlan = {
+  glossary?: string;
   set_id: string;
   set_version: string;
   capability_version: string;
@@ -90,6 +92,7 @@ export type EvaluationPlan = {
 
 /** EvaluationRun. */
 export type EvaluationRun = {
+  glossary?: string;
   id: string;
   set: { id: string; version: string; title: string; sha256: string };
   capability_id: string;
@@ -107,10 +110,11 @@ export type EvaluationRun = {
   cancelled_by: string | null;
 };
 
-export type AutoMark = "correct" | "wrong_place" | "false" | "unscored";
+export type AutoMark = "correct" | "wrong_place" | "false" | "unscored" | "terminology";
 
 /** EvaluationTrial. `findings` is present only for a single case. */
 export type Trial = {
+  terminology?: "complete" | "limit_reached";
   position: number;
   case_id: string;
   slot: "A" | "B";
@@ -263,6 +267,7 @@ export async function completeSetup(body: { setup_token: string; password: strin
 const PROOFREAD = "/v1/admin/playground/capabilities/publishing.proofread";
 /** 0.2.0 adds the terminology check. Stored comparisons have their own versions. */
 export const VERSIONS = ["0.1.0", "0.2.0"];
+export const PLAYGROUND = "__platform_playground__";
 
 /** Reads configuration only. It calls no model. */
 export async function previewProofread(version: string, signal?: AbortSignal): Promise<Preview> {
@@ -332,6 +337,50 @@ export async function markFinding(
 export async function getTenants(signal?: AbortSignal): Promise<string[]> {
   const { tenants } = await (await request("GET", "/v1/admin/tenants", { signal })).json();
   return tenants.map((tenant: { tenant_id: string }) => tenant.tenant_id);
+}
+
+export type AccessFields = { name: string; permissions: string[] };
+export type AppAccess = AccessFields & {
+  access_id: string;
+  tenant_id: string;
+  status: "active" | "disabled" | "revoked";
+  secrets: {
+    secret_id: string;
+    status: "active" | "expired" | "revoked";
+    created_at: string;
+    expires_at: string | null;
+    last_used_at: string | null;
+  }[];
+};
+
+export type Issued = { access: AppAccess; secret_id: string; secret: string };
+export type AccessChange =
+  | { action: "create"; body: AccessFields }
+  | { action: "update"; id: string; body: Partial<AccessFields> | { disabled: boolean } }
+  | { action: "rotate"; id: string; body: { overlap_seconds: number } }
+  | { action: "revoke"; id: string; secret?: string };
+
+const accessPath = (tenant: string) => `/v1/admin/tenants/${encodeURIComponent(tenant)}/access`;
+
+export async function getAccess(tenant: string, signal?: AbortSignal): Promise<AppAccess[]> {
+  const { access } = await (await request("GET", accessPath(tenant), { signal })).json();
+  return access;
+}
+
+export async function changeAccess(tenant: string, change: AccessChange, csrf: string): Promise<Issued | AppAccess> {
+  const base = accessPath(tenant);
+  if (change.action === "create") return (await request("POST", base, { body: change.body, csrf })).json();
+  const path = `${base}/${encodeURIComponent(change.id)}`;
+  switch (change.action) {
+    case "update":
+      return (await request("PATCH", path, { body: change.body, csrf })).json();
+    case "rotate":
+      return (await request("POST", `${path}/rotate`, { body: change.body, csrf })).json();
+    case "revoke": {
+      const url = change.secret ? `${path}/secrets/${encodeURIComponent(change.secret)}` : path;
+      return (await request("DELETE", url, { csrf })).json();
+    }
+  }
 }
 
 const glossaryPath = (tenant: string) => `/v1/admin/tenants/${encodeURIComponent(tenant)}/glossary`;

@@ -38,25 +38,21 @@ impl Failure {
         }
     }
 
-    pub(crate) fn rejected(category: Category) -> Self {
-        Self::permanent("Job rejected", category)
-    }
-
     fn reject() -> Self {
-        Self::rejected(Category::Input)
+        Self::refused(Rejection::InputInvalid)
     }
 
     // The stored document carries the code to polling and the signed callback.
-    fn refused(rejection: Rejection) -> Self {
+    pub(crate) fn refused(rejection: Rejection) -> Self {
         Self {
             rejection: Some(rejection),
             result: Some(json!({"error_code":rejection.code()})),
-            ..Self::reject()
+            ..Self::permanent("Job rejected", rejection.category())
         }
     }
 
     fn invalid_output() -> Self {
-        Self::rejected(Category::Schema)
+        Self::refused(Rejection::WorkerResponseInvalid)
     }
 
     pub(crate) fn retry(error: &'static str, category: Category) -> Self {
@@ -78,7 +74,7 @@ impl Failure {
         match error {
             crate::worker::Failure::Unavailable => Self::unavailable(),
             crate::worker::Failure::Invalid => Self::invalid_output(),
-            crate::worker::Failure::Failed => Self::rejected(Category::Model),
+            crate::worker::Failure::Failed => Self::refused(Rejection::WorkerFailed),
         }
     }
 }
@@ -284,7 +280,7 @@ fn worker_result(mut data: Value) -> Outcome {
             Ok(data)
         }
         Some("failed") if data["error"] != "INVALID_RESPONSE" => {
-            Err(Failure::rejected(Category::Model))
+            Err(Failure::refused(Rejection::WorkerFailed))
         }
         _ => Err(Failure::invalid_output()),
     }
@@ -315,7 +311,7 @@ pub(crate) async fn execute(
     let tenant = policy["tenant_id"]
         .as_str()
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| Failure::rejected(Category::Authorization))?;
+        .ok_or_else(|| Failure::refused(Rejection::AccessDenied))?;
     let options = &payload["options"];
     match kind {
         "content.enrich" => {
@@ -452,7 +448,13 @@ mod tests {
             let error = worker_result(body).unwrap_err();
             assert_eq!(error.category, category);
             assert_eq!(error.error, "Job rejected");
-            assert!(!error.retryable && error.result.is_none());
+            assert!(!error.retryable);
+            let expected = if category == Category::Model {
+                "WORKER_FAILED"
+            } else {
+                "WORKER_RESPONSE_INVALID"
+            };
+            assert_eq!(error.result, Some(json!({"error_code":expected})));
         }
     }
 

@@ -11,6 +11,16 @@ from urllib.parse import urlsplit
 from tests.fixtures.fixture import fixed_worker
 from tests.parity.environment import ROOT, gateways
 
+CARGO_TEST = (
+    "cargo",
+    "test",
+    "--locked",
+    "--offline",
+    "-p",
+    "babilus-runtime",
+    "--test",
+    "admission",
+)
 FLAGS = (
     "text",
     "text_rewrite",
@@ -32,14 +42,7 @@ FLAGS = (
 
 async def run_cases(address, tokens, *filters):
     process = await asyncio.create_subprocess_exec(
-        "cargo",
-        "test",
-        "--locked",
-        "--offline",
-        "-p",
-        "babilus-runtime",
-        "--test",
-        "admission",
+        *CARGO_TEST,
         "--",
         "--include-ignored",
         *filters,
@@ -118,6 +121,10 @@ async def exercise(service, keys):
 
 
 async def main():
+    # A cold build can span both rate-limit buckets seeded in exercise().
+    build = await asyncio.create_subprocess_exec(*CARGO_TEST, "--no-run", cwd=ROOT)
+    if await build.wait():
+        raise RuntimeError("Rust admission tests failed to build")
     async with fixed_worker() as (worker, port), gateways(port) as (roles, keys, _):
         for role, service in roles.items():
             await exercise(service, keys)

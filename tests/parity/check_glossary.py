@@ -417,9 +417,10 @@ async def evaluation(service, keys, worker):
             assert response.status_code == status, response.text[:300]
             return response.json(), len(worker.payloads) - before
 
-        # Stored comparisons expect answers without terms and stay on the first version.
+        # A stored comparison needs its own pin, even with a workspace glossary.
         sets = (await client.get("/v1/admin/evaluations/sets")).json()["sets"]
-        assert [item["capability_versions"] for item in sets] == [["0.1.0"]]
+        assert [item["capability_versions"] for item in sets] == [["0.1.0", VERSION]]
+        before = len(worker.payloads)
         started = await client.post(
             "/v1/admin/evaluations/runs",
             json={
@@ -430,7 +431,9 @@ async def evaluation(service, keys, worker):
                 "repeats": 1,
             },
         )
-        assert started.status_code == 404, started.text[:300]
+        assert started.status_code == 422, started.text[:300]
+        assert started.json()["detail"]["error"]["code"] == "INVALID_REQUEST"
+        assert len(worker.payloads) == before
 
         answer = completed(MODEL)
         answer["output"] = json.dumps(reply(case["expected"]), ensure_ascii=False)

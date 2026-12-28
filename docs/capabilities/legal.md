@@ -2,7 +2,7 @@
 
 [Katalog](README.md) · [Paket sözleşmesi](PACK.md) · [Yol haritası](../roadmap/README.md)
 
-**Deneysel eşzamanlı API · Uzman kabulü bekliyor** · M2 açık alfa · Alan sorumlusu sözleşme inceleyen hukukçu
+**Deneysel eşzamanlı API · Uzman kabulü bekliyor** · Alan sorumlusu sözleşme inceleyen hukukçu
 
 ## Sözleşme yükümlülükleri ve istisnalar
 

@@ -179,6 +179,15 @@ async def run(role, service, keys, worker, receiver, port, target):
                 view = await client.get(f"/v1/jobs/{job}")
                 assert view.status_code == 200 and HIDDEN not in view.text
                 assert view.json()["error"] == EXPECTED[kind]
+                if EXPECTED[kind] == "Job rejected":
+                    code = (
+                        "WORKER_FAILED"
+                        if kind == "transform"
+                        else "WORKER_RESPONSE_INVALID"
+                    )
+                    assert event["error_code"] == view.json()["error_code"] == code
+                else:
+                    assert "error_code" not in event and "error_code" not in view.json()
                 assert view.json()["callback_delivery"]["callback_delivered"] is True
         # No stale queue entry, duplicate accounting or callback after permanent failure.
         assert await redis.zcard("queue:jobs:v2:normal") == 0

@@ -1,18 +1,20 @@
 import { Badge, Button } from "@publikit/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LogOut } from "lucide-react";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from "react";
 
 import { getSession, signOut, type Session } from "./api";
 import { Ask } from "./Ask";
 import { AuthPage, explain, FormError } from "./auth-form";
-import { Evaluate } from "./Evaluate";
-import { Glossary, type Unsaved } from "./Glossary";
+import type { Unsaved } from "./Glossary";
 import { Overview } from "./Overview";
 import { Setup } from "./Setup";
 import { SignIn } from "./SignIn";
 
 const SESSION = ["session"];
+const Applications = lazy(() => import("./Applications").then(({ Applications }) => ({ default: Applications })));
+const Evaluate = lazy(() => import("./Evaluate").then(({ Evaluate }) => ({ default: Evaluate })));
+const Glossary = lazy(() => import("./Glossary").then(({ Glossary }) => ({ default: Glossary })));
 
 /**
  * The setup token in `#setup=<token>`, or null on every other page. Browsers
@@ -110,9 +112,9 @@ export function App() {
 }
 
 /** The page name in the fragment. It never holds what someone typed. */
-const currentPage = () => window.location.hash.match(/^#(evaluate|resources)(?:\/|$)/)?.[1] ?? "overview";
+const currentPage = () => window.location.hash.match(/^#(evaluate|resources|applications)(?:\/|$)/)?.[1] ?? "overview";
 
-const WIDTH: Record<string, string> = { evaluate: "max-w-7xl", resources: "max-w-5xl" };
+const WIDTH: Record<string, string> = { evaluate: "max-w-7xl", resources: "max-w-5xl", applications: "max-w-5xl" };
 
 function Console({
   session,
@@ -129,7 +131,8 @@ function Console({
   const [asking, setAsking] = useState(false);
   // The gateway refuses a viewer too. This only keeps a dead end out of the navigation.
   const evaluates = session.user.role !== "viewer";
-  const page = hash === "evaluate" && !evaluates ? "overview" : hash;
+  const admin = session.user.role === "admin";
+  const page = (hash === "evaluate" && !evaluates) || (hash === "applications" && !admin) ? "overview" : hash;
   const leave = useMutation({
     mutationFn: () => signOut(session.csrf_token),
     onSuccess: onSignedOut,
@@ -160,6 +163,7 @@ function Console({
     { name: "overview", label: "Overview" },
     ...(evaluates ? [{ name: "evaluate", label: "Evaluate" }] : []),
     { name: "resources", label: "Resources" },
+    ...(admin ? [{ name: "applications", label: "Applications" }] : []),
   ];
   const visited = (name: string) => page === name || opened.includes(name);
   return (
@@ -190,7 +194,7 @@ function Console({
           Your changes to the glossary are not saved. Signing out removes them.
         </Ask>
       )}
-      <nav aria-label="Console" className="flex gap-1 border-b">
+      <nav aria-label="Console" className="flex flex-wrap gap-1 border-b">
         {pages.map(({ name, label }) => (
           <a
             key={name}
@@ -204,6 +208,12 @@ function Console({
       </nav>
       {leave.isError && <FormError>You are still signed in. {explain(leave.error)}</FormError>}
       <main>
+        {/* Unmount on navigation to discard any key shown once. */}
+        {page === "applications" && admin && (
+          <Suspense fallback={<p role="status">Loading applications…</p>}>
+            <Applications session={session} />
+          </Suspense>
+        )}
         {page === "overview" && (
           <div className="flex flex-col gap-6">
             <Overview />
@@ -212,13 +222,17 @@ function Console({
         {/* Stays mounted, because a look at the overview must not discard a text or its marks. */}
         {evaluates && visited("evaluate") && (
           <div className={page === "evaluate" ? "flex flex-col gap-6" : "hidden"}>
-            <Evaluate session={session} />
+            <Suspense fallback={<p role="status">Loading Evaluate…</p>}>
+              <Evaluate session={session} />
+            </Suspense>
           </div>
         )}
         {/* Stays mounted too, so an unsaved draft survives a look at another page. */}
         {visited("resources") && (
           <div className={page === "resources" ? "flex flex-col gap-6" : "hidden"}>
-            <Glossary session={session} unsaved={unsaved} />
+            <Suspense fallback={<p role="status">Loading resources…</p>}>
+              <Glossary session={session} unsaved={unsaved} />
+            </Suspense>
           </div>
         )}
       </main>

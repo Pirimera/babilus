@@ -2,11 +2,11 @@
 //! lease, so another or a restarted gateway continues where this one stopped. Queued
 //! jobs and local requests go first. A call given up for them counts as not made.
 use super::{
-    super::{PACKS, REFUSED, Run, evaluate},
+    super::{Behavior, PACKS, REFUSED, Run, Scope, evaluate},
     set,
 };
 use crate::{
-    Gateway,
+    Gateway, glossary,
     playground::{PLAYGROUND, defaults},
     text::RunTrace,
 };
@@ -100,6 +100,7 @@ struct Active {
     version: String,
     digest: String,
     targets: Vec<Value>,
+    glossary: Option<glossary::Glossary>,
     cases: HashMap<String, Value>,
     demand: watch::Receiver<usize>,
     away: u32,
@@ -134,6 +135,7 @@ impl Active {
             version: row.get(2),
             digest: row.get(3),
             targets: list(row.get(4)),
+            glossary: None,
             cases: list(row.get(5))
                 .into_iter()
                 .filter_map(|case| Some((case["id"].as_str()?.to_owned(), case)))
@@ -172,13 +174,13 @@ impl Active {
             Ok(Some(trial)) => trial,
         };
         let key = format!("capability.{}@{}", self.capability_id, self.version);
-        if PACKS
+        let Some(pack) = PACKS
             .0
             .get(&key)
-            .is_none_or(|pack| pack.digest() != self.digest)
-        {
+            .filter(|pack| pack.digest() == self.digest)
+        else {
             return self.finish(Some("capability_unavailable")).await;
-        }
+        };
         let Some(case) = self.cases.get(&trial.case_id).cloned() else {
             return self.finish(Some("capability_unavailable")).await;
         };
@@ -188,6 +190,30 @@ impl Active {
             .find(|t| t["slot"] == trial.slot)
             .cloned()
             .unwrap_or_default();
+        // Reload the immutable version once per lease. A missing reference must not
+        // block all later runs or silently switch this run to the active glossary.
+        if matches!(pack.behavior, Behavior::GlossaryFindings(_)) {
+            let Some(reference) = target["glossary"].as_str() else {
+                return self.finish(Some("glossary_unavailable")).await;
+            };
+            if self.targets.iter().any(|t| t["glossary"] != reference) {
+                return self.finish(Some("glossary_unavailable")).await;
+            }
+            if self.glossary.is_none() {
+                let Ok(db) = self.app.stores.pg.get().await else {
+                    return STORE;
+                };
+                let language = case["input"]["language"].as_str().unwrap_or_default();
+                match glossary::evaluation(&db, reference, language).await {
+                    Ok(version) => self.glossary = Some(version),
+                    Err(e) if e.code == "GLOSSARY_NOT_FOUND" => {
+                        drop(db);
+                        return self.finish(Some("glossary_unavailable")).await;
+                    }
+                    Err(_) => return STORE,
+                }
+            }
+        }
         let model = target["model"].as_str().unwrap_or_default();
         // The operator may have withdrawn or replaced the model since the start.
         let Ok(candidates) = evaluate::candidates(&self.app).await else {
@@ -264,8 +290,15 @@ impl Active {
         let started = Instant::now();
         let work = Box::pin(crate::gpu::background(async {
             let mut trace = RunTrace::default();
-            let answer =
-                evaluate::run_pinned(&app, defaults(&app), &id, &request, target, &mut trace);
+            let answer = evaluate::run_pinned(
+                &app,
+                defaults(&app),
+                &id,
+                &request,
+                target,
+                Scope::Comparison(self.glossary.as_ref()),
+                &mut trace,
+            );
             // A panic must not end the runner while the run still looks active.
             let result = AssertUnwindSafe(answer).catch_unwind().await;
             let counted = match &result {
@@ -297,6 +330,11 @@ impl Active {
                 let findings = output["findings"].take();
                 outcome.state = "answered";
                 outcome.score = set::score(case, &findings);
+                if let Some(score) = &mut outcome.score
+                    && let Some(status) = output["checks"]["terminology"]["status"].as_str()
+                {
+                    score["terminology"] = json!(status);
+                }
                 outcome.findings = Some(findings);
                 return Call::Finished(outcome);
             }
