@@ -2,16 +2,16 @@
 
 [Ürün yol haritası](../roadmap/README.md) · [Paket yazma rehberi](PACK.md)
 
-**Altı referans tasarımı ve 24 genişleme adayı.** Her alan sayfasında bir görevin girdisi, işleme kuralı, çıktısı, durma koşulu, insan kararı ve iki sentetik örneği var. Ardından dört ek fikir geliyor. İlk kullanılabilir alan paketi [kaynak gösteren editoryal özettir](../development/capability-api.md#kaynaklı-editoryal-özet). [Madde çıkarımı](legal.md) aynı eşzamanlı yolda kullanılabilir. [Metin içi tutarlılık denetimi](publishing.md#metin-içi-tutarlılık-denetimi) eşzamanlı veya kuyrukta çalışır. Diğer dört örnek öneri aşamasındadır. Bugünkü API kapsamı için [OpenAPI](../../contracts/openapi.yaml) geçerlidir.
+**Altı referans tasarımı ve 24 genişleme adayı.** Her alan sayfasında bir görevin girdisi, işleme kuralı, çıktısı, durma koşulu, insan kararı ve iki sentetik örneği var. Ardından dört ek fikir geliyor. İlk kullanılabilir alan paketi [kaynak gösteren editoryal özettir](../development/capability-api.md#kaynaklı-editoryal-özet). [Madde çıkarımı](legal.md) aynı eşzamanlı yolda kullanılabilir. [Metin içi tutarlılık denetimi](publishing.md#metin-içi-tutarlılık-denetimi) eşzamanlı veya kuyrukta çalışır. Diğer dört örnek öneri aşamasındadır. Bugünkü API kapsamı için [OpenAPI](../../contracts/openapi.yaml) geçerlidir. Çalışma sırasını [yol haritası](../roadmap/README.md) gösterir.
 
-| Alan | İlk paket | Özellikle sınanacak konu | Hedef |
+| Alan | İlk paket | Özellikle sınanacak konu | Durum |
 |---|---|---|---|
-| [Yayıncılık](publishing.md) | `publishing.brief` · Kaynak gösteren editoryal özet | Düzeltmeler, çelişki ve kaynak sadakati | M1 ilk örnek, M2 açık alfa |
-| [Hukuk](legal.md) | `legal.clauses` · Sözleşme yükümlülükleri ve istisnalar | Madde, istisna ve eksik ek | M2 açık alfa |
-| [Mali işler](finance.md) | `finance.invoice_match` · Fatura ve sipariş farklarını açıklama | Doğrulanmış sayılar ve inceleme | M3 · Ay 4 |
-| [İnsan kaynakları](hr.md) | `hr.policy_answer` · Kurum politikası için kaynaklı yanıt | Yetki, geçerlilik ve kişisel karar sınırı | M3 · Ay 4 |
-| [Satış](sales.md) | `sales.follow_up` · Görüşme sonrası takip taslağı | İhtiyaç ve taahhüt ayrımı | M3 · Ay 5 |
-| [Pazarlama](marketing.md) | `marketing.claim_check` · Kampanya iddialarını kanıtla karşılaştırma | İddianın kapsamı ve kanıt bağı | M3 · Ay 5 |
+| [Yayıncılık](publishing.md) | `publishing.brief` · Kaynak gösteren editoryal özet | Düzeltmeler, çelişki ve kaynak sadakati | Deneysel |
+| [Hukuk](legal.md) | `legal.clauses` · Sözleşme yükümlülükleri ve istisnalar | Madde, istisna ve eksik ek | Deneysel, uzman kabulü bekliyor |
+| [Mali işler](finance.md) | `finance.invoice_match` · Fatura ve sipariş farklarını açıklama | Doğrulanmış sayılar ve inceleme | Öneri |
+| [İnsan kaynakları](hr.md) | `hr.policy_answer` · Kurum politikası için kaynaklı yanıt | Yetki, geçerlilik ve kişisel karar sınırı | Öneri |
+| [Satış](sales.md) | `sales.follow_up` · Görüşme sonrası takip taslağı | İhtiyaç ve taahhüt ayrımı | Öneri |
+| [Pazarlama](marketing.md) | `marketing.claim_check` · Kampanya iddialarını kanıtla karşılaştırma | İddianın kapsamı ve kanıt bağı | Öneri |
 
 [Çalışan yetenek API’si](../development/capability-api.md) · [Deneysel paket dosyaları](../../capabilities/README.md) · [Çevrimdışı örnek](../../examples/quickstart/README.md)
 
