@@ -1,6 +1,6 @@
 //! A PostgreSQL session lock survives loss of the Redis key. A renewable lease
 //! protects a device if the database connection closes while the worker is active.
-use super::{Gateway, PROBE, Permit, SHARED, event, key};
+use super::{Gateway, PROBE, Permit, SHARED, event, key, queue::Ticket};
 use deadpool_postgres::Client;
 use redis::aio::ConnectionManager;
 use std::time::Duration;
@@ -189,9 +189,25 @@ pub(super) async fn admit(
     service: &str,
     group: &str,
     device: i32,
+    interactive: bool,
 ) -> Result<Permit, ()> {
     let shared = service == SHARED;
+    let ticket = Ticket::new(app, device, interactive);
     loop {
+        // Check even before joining a shared lease. The waiting text request
+        // may be in a different process from the owner of a vision batch.
+        let rank = ticket.rank().await?;
+        if rank != 0 {
+            // Fill a new batch promptly without letting late arrivals jump
+            // the queue. Only the next batch of waiters needs fast polling.
+            sleep(if shared && rank < app.gpu_shared.limit {
+                POLL / 10
+            } else {
+                POLL
+            })
+            .await;
+            continue;
+        }
         if shared && let Some(permit) = app.gpu_shared.join(device, Instant::now()) {
             return Ok(permit);
         }

@@ -1,6 +1,7 @@
 //! Physical GPU admission shared with the Python gateway and consumer.
 //! Keep the database fence while an upstream stream or inference future is alive.
 mod fence;
+mod queue;
 
 use crate::{Gateway, operations::Histogram};
 use serde_json::{Value, json};
@@ -309,8 +310,11 @@ fn text(service: &str) -> bool {
     matches!(service, "llm-service" | "vllm-llm")
 }
 
-fn budget(service: &str, remaining: Duration) -> Duration {
-    if text(service) {
+fn budget(service: &str, interactive: bool, remaining: Duration) -> Duration {
+    if interactive {
+        // Leave time for inference even when the current vision batch is slow.
+        remaining.min((remaining / 2).clamp(Duration::from_secs(5), Duration::from_secs(25)))
+    } else if text(service) {
         remaining.min((remaining / 4).clamp(Duration::from_secs(5), Duration::from_secs(15)))
     } else {
         remaining.min(Duration::from_secs(30))
@@ -347,12 +351,13 @@ pub(crate) async fn acquire(
         status: "cancelled",
         start,
     };
-    let limit = budget(service, remaining).saturating_sub(start.elapsed());
+    let interactive = text(service) && demand.is_some();
+    let limit = budget(service, interactive, remaining).saturating_sub(start.elapsed());
     if limit.is_zero() {
         wait.status = "timeout";
         return Err(());
     }
-    let result = timeout(limit, fence::admit(app, service, name, device)).await;
+    let result = timeout(limit, fence::admit(app, service, name, device, interactive)).await;
     wait.status = match &result {
         Err(_) => "timeout",
         Ok(Err(())) => "error",
@@ -414,10 +419,19 @@ mod tests {
     fn limits_match_worker_budget() {
         let seconds = Duration::from_secs;
         for (total, expected) in [(1, 1), (10, 5), (40, 10), (90, 15)] {
-            assert_eq!(budget("llm-service", seconds(total)), seconds(expected));
+            assert_eq!(
+                budget("llm-service", false, seconds(total)),
+                seconds(expected)
+            );
         }
-        assert_eq!(budget("tts-service", seconds(120)), seconds(30));
-        assert_eq!(budget("vlm-service", seconds(12)), seconds(12));
+        for (total, expected) in [(1, 1), (10, 5), (40, 20), (90, 25)] {
+            assert_eq!(
+                budget("llm-service", true, seconds(total)),
+                seconds(expected)
+            );
+        }
+        assert_eq!(budget("tts-service", false, seconds(120)), seconds(30));
+        assert_eq!(budget("vlm-service", false, seconds(12)), seconds(12));
     }
 
     #[tokio::test]

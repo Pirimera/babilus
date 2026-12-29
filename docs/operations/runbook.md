@@ -412,7 +412,21 @@ Config cross-reference validation (repo or `/opt/babilus` after bootstrap):
 1. Ops console → Queue tab
 2. Check the actual physical device for each group against `gpu_mutex.device_by_group` in [the active profile](../../config/devices/profiles.yaml). Use separate ordinals only after pinning workers accordingly. `single_heavy` serializes all heavy groups.
 3. New heavy work requires Valkey and a PostgreSQL session advisory lock. Use session affinity for this connection. A missing Valkey key alone cannot release a live session. Check `babilus_gpu_mutex_wait_ms` and `babilus_gpu_lease_events_total` before restarting anything.
-4. A simultaneous loss of both stores or inference that continues after its caller dies can outlive these locks. Confirm the device and workers are idle before reopening traffic. Never clear a live owner's key manually.
+4. The gateway and job consumer order heavy requests together on each physical GPU.
+   Interactive local text gets a 15-second head start. Jobs already waiting longer
+   than that retain precedence over incoming text. Running inference is never
+   interrupted to make room. Interactive text waits for up to half the remaining
+   request budget, bounded to 5–25 seconds and capped by the original deadline.
+   Queued text and background evaluations retain the shorter 5–15 second limit.
+   Inspect the wait histogram by component, group and status. A rise in timeouts
+   with no model calls points to admission pressure. Check the report's consistency
+   status even on HTTP 200.
+5. Both processes must run the updated version to observe the same order.
+   The two Valkey sorted sets per device contain random request IDs and times.
+   Disconnected waiters are removed on cancellation or after two seconds without
+   a heartbeat. A cleanup error increments the `wait_cleanup_failed` lease event.
+   Roll back both processes together. The temporary sets expire without a migration.
+6. A simultaneous loss of both stores or inference that continues after its caller dies can outlive these locks. Confirm the device and workers are idle before reopening traffic. Never clear a live owner's key manually.
 
 ### Stuck queued jobs (DB queued, Valkey empty)
 
@@ -565,8 +579,10 @@ Text and embeddings stay on Ollama.
 gateway uses the permitted cloud fallback, if any. It never falls back to Ollama.
 
 `VISION_CONCURRENCY` lets that many vision requests of one process share the GPU lease,
-because vLLM answers them in one batch. After 20 seconds no more requests join, so text
-and other processes get their turn. With Ollama the value stays 1.
+because vLLM answers them in one batch. Each additional request must be first in
+the device queue before it can join. This lets the batch drain when interactive
+text takes precedence, even across processes. The 20-second limit on new joins
+still applies. With Ollama the value stays 1.
 
 To go back, use the previous profile and run `up`, then stop the unused server with
 `docker stop`. The Ollama vision model must still be installed.

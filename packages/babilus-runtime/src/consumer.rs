@@ -271,7 +271,8 @@ async fn handle(app: Gateway, id: String, limits: Limits) -> Result<(), ()> {
     }
     // Each provider stage enforces its own deadline. A composite job can have
     // several sequential stages, all protected by the same renewable lease.
-    let computation = execute(&app, &job, job.attempts >= limits.attempts);
+    // Queued text jobs must not compete as interactive requests on the device.
+    let computation = crate::gpu::background(execute(&app, &job, job.attempts >= limits.attempts));
     tokio::pin!(computation);
     let interval = Duration::from_secs_f64((f64::from(limits.lease) / 3.0).clamp(0.1, 30.0));
     let result = loop {
