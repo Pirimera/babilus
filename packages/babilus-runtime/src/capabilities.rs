@@ -140,6 +140,23 @@ impl Pack {
     fn digest(&self) -> String {
         let mut canonical = String::new();
         babilus_core::compact(&self.data, &mut canonical);
+        // Stored comparisons must not resume with different worker instructions
+        // even when the signed-off pack itself has not changed.
+        if let Behavior::DocumentFindings(rules) | Behavior::GlossaryFindings(rules) =
+            &self.behavior
+        {
+            for locale in ["tr", "en"] {
+                for brief in [false, true] {
+                    canonical.push_str(&findings::instruction(rules, locale, brief));
+                }
+            }
+            if rules.conflicts() {
+                findings::Verification::pin(&mut canonical);
+                if matches!(self.behavior, Behavior::GlossaryFindings(_)) {
+                    findings::Reread::pin(&mut canonical);
+                }
+            }
+        }
         hex(canonical.as_bytes())
     }
 
@@ -158,14 +175,22 @@ impl Pack {
         )
     }
 
-    fn instruction(&self, locale: &str) -> Option<String> {
+    fn instruction(&self, request: &Run) -> Option<String> {
+        let locale = request.locale.as_str();
         let mut text = format!("{}\n", self.data["prompts"][locale].as_str()?.trim());
         match &self.behavior {
             Behavior::EvidenceDraft => {
                 babilus_core::compact(&self.detail()["output_schema"], &mut text)
             }
             Behavior::DocumentFindings(rules) | Behavior::GlossaryFindings(rules) => {
-                text.push_str(&findings::instruction(rules))
+                let Input::Document(document) = &request.input else {
+                    return None;
+                };
+                text.push_str(&findings::instruction(
+                    rules,
+                    locale,
+                    document.fits_one_quote(),
+                ))
             }
         }
         Some(text)
@@ -312,11 +337,11 @@ impl Run {
     }
 
     /// The source text alone, serialized apart from every instruction.
-    fn material(&self) -> String {
+    fn material(&self, index: Option<&[[&str; 2]]>) -> String {
         let mut text = String::new();
         babilus_core::compact(
             &match &self.input {
-                Input::Document(document) => json!({ "document": document }),
+                Input::Document(document) => document.material(index),
                 _ => json!({"sources":self.sources}),
             },
             &mut text,
@@ -700,7 +725,7 @@ async fn answer(
             owner,
             &request.locale,
             &source.text,
-            scope,
+            &scope,
             trace,
         )
         .await?;
@@ -739,9 +764,7 @@ async fn answer(
     };
     let scope = crate::text::LocalCapability {
         task: "text_generate",
-        instruction: &pack
-            .instruction(&request.locale)
-            .ok_or_else(Error::backend)?,
+        instruction: &pack.instruction(request).ok_or_else(Error::backend)?,
         reply_schema: pack.reply_schema(),
         decode: &|raw| pack.decode(request, raw),
         references: &references,
@@ -749,15 +772,79 @@ async fn answer(
         detail: &pack.data,
         data_class: decision.data_class,
     };
-    let result = crate::text::run_capability(
-        app,
-        policy,
-        owner,
-        &request.locale,
-        &request.material(),
-        scope,
-        trace,
-    )
+    let long = match (&pack.behavior, &request.input) {
+        (
+            Behavior::DocumentFindings(rules) | Behavior::GlossaryFindings(rules),
+            Input::Document(doc),
+        ) if rules.conflicts() && !doc.fits_one_quote() => Some(doc),
+        _ => None,
+    };
+    let result = async {
+        let index = long.map(findings::index);
+        let first = crate::text::run_capability(
+            app,
+            policy,
+            owner,
+            &request.locale,
+            &request.material(index.as_deref()),
+            &scope,
+            trace,
+        )
+        .await;
+        // Only the long-form glossary pack can recover an unusable review.
+        // Discard that reply completely. A review that missed a numeric
+        // comparison can use the same independent reading.
+        if let (Some(document), Some(pairs), Behavior::GlossaryFindings(rules)) =
+            (long, index.as_deref(), &pack.behavior)
+        {
+            let review = findings::Reread::new(document, pairs);
+            let needed = match &first {
+                Err(error) => error.code == REFUSED,
+                Ok((output, _)) => review.fills_gap(output),
+            };
+            if needed {
+                let retry = crate::text::LocalCapability {
+                    instruction: &review.instruction(),
+                    reply_schema: Some(review.schema()),
+                    decode: &|raw| review.decode(raw, rules, &request.locale),
+                    ..scope
+                };
+                trace.refusal = None;
+                return crate::text::run_capability(
+                    app,
+                    policy,
+                    owner,
+                    &request.locale,
+                    &review.input(),
+                    &retry,
+                    trace,
+                )
+                .await;
+            }
+        }
+        let (mut output, cache) = first?;
+        if let (Some(document), Some(pairs)) = (long, index)
+            && let Some(check) = findings::Verification::prepare(document, &output, &pairs)?
+        {
+            let confirm = crate::text::LocalCapability {
+                instruction: &check.instruction(),
+                reply_schema: Some(check.schema()),
+                decode: &|raw| check.confirm(raw, &output),
+                ..scope
+            };
+            (output, _) = crate::text::run_capability(
+                app,
+                policy,
+                owner,
+                &request.locale,
+                &check.input(),
+                &confirm,
+                trace,
+            )
+            .await?;
+        }
+        Ok::<_, Error>((output, cache))
+    }
     .await;
     let (output, cache) = match terminology {
         None => result?,
@@ -1060,7 +1147,7 @@ mod tests {
             let pack = &registry.0[key];
             let request: Run = serde_json::from_value(pack.detail()["example"].clone()).unwrap();
             assert!(request.valid() && pack.accepts(&request.input));
-            let instruction = pack.instruction(&request.locale).unwrap();
+            let instruction = pack.instruction(&request).unwrap();
             assert!(instruction.starts_with(pack.data["prompts"]["tr"].as_str().unwrap().trim()));
             pack.decode(&request, &reply.to_string())
                 .map(|output| (pack.code(&output), output))

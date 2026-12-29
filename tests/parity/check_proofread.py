@@ -51,6 +51,7 @@ class ProofreadWorker(Worker):
         super().__init__()
         self.payloads = []
         self.raw = "{}"
+        self.confirmation = None
         self.mode = "ok"
 
     async def respond(self, reader, writer, first, payload, start):
@@ -61,7 +62,12 @@ class ProofreadWorker(Worker):
         system, user = payload["messages"]
         # The general prompt of the task asks for a new text and must not lead.
         prompt, _, schema = system["content"].rpartition("\n")
-        assert prompt.startswith(PACK.prompt(payload["locale"]).strip())
+        material = json.loads(payload["input"])
+        verifying = "pairs" in material or "checklist" in material
+        if verifying:
+            assert self.confirmation is not None
+        else:
+            assert prompt.startswith(PACK.prompt(payload["locale"]).strip())
         assert json.loads(schema) == payload["response_schema"]
         assert user["content"].endswith(payload["input"])
         self.payloads.append(payload)
@@ -71,7 +77,10 @@ class ProofreadWorker(Worker):
         data = encode(
             {"status": "failed", "error": HIDDEN}
             if self.mode == "fail"
-            else {"status": "completed", "output": self.raw}
+            else {
+                "status": "completed",
+                "output": self.confirmation if verifying else self.raw,
+            }
         )
         writer.write(
             b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n"

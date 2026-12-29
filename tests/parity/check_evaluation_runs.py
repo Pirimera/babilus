@@ -106,6 +106,7 @@ class SetWorker(Worker):
     def __init__(self):
         super().__init__()
         self.sent = []
+        self.confirmations = []
         self.special = {}
         self.block = None
         self.blocked = asyncio.Event()
@@ -117,7 +118,42 @@ class SetWorker(Worker):
         assert first == b"post /infer http/1.1"
         model = THINKING if payload.get("thinking") else payload["model"]
         try:
-            document = json.loads(payload["input"])["document"]
+            data = json.loads(payload["input"])
+            if "pairs" in data or "checklist" in data:
+                # A second, bounded call within the current trial checks only
+                # source passages and must reuse the chosen model.
+                assert self.sent[-1][0] == model
+                self.confirmations.append(self.sent[-1])
+                assert REASON not in payload["input"]
+                reread = "checklist" in data
+                pairs = data["checklist" if reread else "pairs"]
+                assert (
+                    len(pairs)
+                    == payload["response_schema"]["properties"]["answers"]["minItems"]
+                )
+                if reread:
+                    assert data["article"]["body"] == INPUTS[self.sent[-1][1]]["body"]
+                    assert "document_revision" not in data["article"]
+                    assert "yayin-tr@" not in payload["input"]
+                    response = {
+                        "answers": [
+                            {"a": a[0], "b": b[0], "result": "compatible"}
+                            for a, b in pairs
+                        ],
+                        "other": [],
+                    }
+                else:
+                    answer = {"a": "bir", "b": "iki", "result": "conflict"}
+                    response = {"answers": [answer] * len(pairs)}
+                data = encode(completed(model, [], output=json.dumps(response)))
+                writer.write(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n"
+                    % len(data)
+                    + data
+                )
+                await writer.drain()
+                return True
+            document = data["document"]
         except ValueError:
             # A normal text request of a tenant.
             self.foreground += 1
@@ -269,6 +305,7 @@ async def full(client, db, redis, worker):
         ),
     }
     worker.sent.clear()
+    worker.confirmations.clear()
     run = await client.start()
     await client.call("POST", "/runs", 409, "EVALUATION_RUNNING", json=PLAN)
     await client.call("DELETE", f"/runs/{run}", 409, "EVALUATION_RUNNING")
@@ -290,6 +327,11 @@ async def full(client, db, redis, worker):
     expected = [(MODEL, name) for name in order] + [(SECOND, name) for name in order]
     expected[52 + again : 52 + again] = [(SECOND, failing)] * 2
     assert worker.sent == expected and worker.most == 1 and not worker.errors
+    assert worker.confirmations == [
+        (MODEL, name)
+        for name in order
+        if name in WRONG and len(INPUTS[name]["body"]) > 512
+    ]
 
     a, b = outcomes(report, "A"), outcomes(report, "B")
     assert {t["state"] for t in a.values()} == {"answered"}
@@ -370,7 +412,10 @@ async def full(client, db, redis, worker):
     assert not await cache_snapshot(redis)
     assert not await redis.keys("provider_circuit:*")
     assert not await db.fetchval("SELECT count(*) FROM capability_runs")
-    usage = await db.fetch("SELECT tenant_id,request_count FROM usage_daily")
+    # A comparison can run across UTC midnight and write two daily rows.
+    usage = await db.fetch(
+        "SELECT tenant_id,sum(request_count) FROM usage_daily GROUP BY tenant_id"
+    )
     assert [tuple(r) for r in usage] == [("__platform_playground__", 104 - 3 + 104)]
 
     await client.call("DELETE", f"/runs/{run}", 204)

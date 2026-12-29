@@ -2927,9 +2927,10 @@
      },
      "model": "qwen3:30b-a3b",
      "options": {
-      "num_predict": 1024
+      "num_predict": 1024,
+      "temperature": 0
      },
-     "prompt": "2119 characters, sha256:718ca3f39a0d293a73dd36d4921ffe187db85e1fe33c1341b9e4186fb719c659",
+     "prompt": "3172 characters, sha256:2160fcfaf971a8db7a453b777dca69849c296b7a9d45f1ab44920dd726b095ea",
      "stream": false,
      "think": false
     }
@@ -5998,7 +5999,7 @@
      "max_tokens": 1024,
      "messages": [
       {
-       "content": "1986 characters, sha256:be3e6ca0934c0a5d8641d2424c6e3d7f340e208cbc161f3eea3c1a080012cafe",
+       "content": "3039 characters, sha256:c97f0bfea82cb6d4c54bb80e78128da79e22dd2b66e76082238b92706aefb37f",
        "role": "system"
       },
       {

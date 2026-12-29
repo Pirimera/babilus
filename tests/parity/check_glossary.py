@@ -242,11 +242,14 @@ async def exercise(service, keys, worker):
     async with ContractClient(base_url=url, timeout=8, trust_env=False) as client:
         admin = Glossaries(client, keys)
 
-        async def run(status, code, output=None, document=first, tenant="normal"):
+        async def run(
+            status, code, output=None, document=first, tenant="normal", confirm=None
+        ):
             """output None means that the request must not reach the model."""
             nonlocal runs
             before = len(worker.payloads)
             worker.raw = json.dumps(output, ensure_ascii=False)
+            worker.confirmation = None if confirm is None else json.dumps(confirm)
             response = await client.post(
                 PATH + "/run",
                 headers={"Authorization": "Bearer " + keys[tenant]},
@@ -254,11 +257,31 @@ async def exercise(service, keys, worker):
             )
             assert response.status_code == status, (status, response.text[:300])
             assert HIDDEN not in response.text and not worker.errors
-            assert len(worker.payloads) == before + int(output is not None)
-            for payload in worker.payloads[before:]:
+            assert len(worker.payloads) == before + int(output is not None) + int(
+                confirm is not None
+            )
+            for phase, payload in enumerate(worker.payloads[before:]):
                 # The model gets the document and never the glossary.
                 sent = {k: v for k, v in document.items() if k != "document_revision"}
-                assert json.loads(payload["input"]) == {"document": sent}
+                data = json.loads(payload["input"])
+                if phase == 1 and "checklist" in data:
+                    assert data["article"] == sent
+                    assert data["checklist"] == [
+                        [
+                            ["12", document["title"]],
+                            ["13", "Zirve 13 Mayıs’ta başlayacak."],
+                        ]
+                    ]
+                    assert "bad-output" not in json.dumps(payload)
+                    assert payload["model"] == worker.payloads[before]["model"]
+                elif phase == 1:
+                    assert data == {
+                        "pairs": [[document["title"], "Zirve 13 Mayıs’ta başlayacak."]]
+                    }
+                else:
+                    if len(document["body"]) > 512:
+                        assert len(data.pop("index")) <= 3
+                    assert data == {"document": sent}
                 raw = json.dumps(payload, ensure_ascii=False)
                 for text in ("yayin-tr", "T01", "ısıtma çalışması", "Sentetik örnek"):
                     assert text not in raw, text
@@ -298,6 +321,29 @@ async def exercise(service, keys, worker):
         assert output["glossary"] is None
         assert output["checks"]["terminology"]["status"] == "not_configured"
 
+        # A model may quote two real positions but offer the same date twice.
+        # Preserve the independent terminology check and report incomplete review.
+        repeated = {
+            **first,
+            "title": "Panel 8 Nisan’da başlıyor",
+            "body": "Panel 8 Nisan’da başlayacak. Program bugün duyuruldu.",
+        }
+        unsupported = {
+            **good["findings"][0],
+            "spans": [
+                {"field": field, "text": "8 Nisan"} for field in ("title", "body")
+            ],
+        }
+        output = await run(200, "PARTIAL_RESULT", {"findings": [unsupported]}, repeated)
+        assert output["checks"]["consistency"] == {
+            "status": "invalid_reply",
+            "fields": [],
+        }
+        assert output["findings"] == []
+        assert output["checks"]["terminology"]["status"] == "not_configured"
+        clean = await run(200, "NO_FINDINGS", {"findings": []}, repeated)
+        assert clean["status"] == clean["checks"]["consistency"]["status"] == "complete"
+
         assert await admin.ready(3) == "yayin-tr@4"
         await admin.select("yayin-tr@4", required=True)
         detail = await client.get(
@@ -306,6 +352,62 @@ async def exercise(service, keys, worker):
         )
         assert detail.json()["capability"]["modes"] == ["sync", "job"]
         assert detail.json()["example"]["input"] == first
+        # Confirmation is part of one request and leaves the terminology
+        # report intact. A malformed verdict cannot turn it into an all-clear.
+        long_doc = {**first, "body": first["body"] + " Arka plan bilgisi." * 35}
+        for verdict, code in (
+            ("compatible", "FINDINGS_REPORTED"),
+            ("conflict", "FINDINGS_REPORTED"),
+            (None, "PARTIAL_RESULT"),
+        ):
+            confirm = (
+                {"answers": [{"a": "12 Mayıs", "b": "13 Mayıs", "result": verdict}]}
+                if verdict
+                else {"answers": []}
+            )
+            checked = await run(200, code, good, long_doc, confirm=confirm)
+            assert checked["checks"]["terminology"]["status"] == "complete"
+            assert checked["checks"]["consistency"]["status"] == (
+                "complete" if verdict else "invalid_reply"
+            )
+            assert [f["kind"] for f in checked["findings"]] == (
+                ["meaning_conflict", "terminology"]
+                if verdict == "conflict"
+                else ["terminology"]
+            )
+        # An empty first reply or a bad quote cannot settle competing values.
+        # Review the original article once, with the same grant and usage record.
+        conflict = {
+            "answers": [{"a": "12", "b": "13", "result": "conflict"}],
+            "other": [],
+        }
+        bad = {**good["findings"][0], "replacement": "bad-output"}
+        for initial in [{"findings": []}, {"findings": [bad]}]:
+            output = await run(
+                200, "FINDINGS_REPORTED", initial, long_doc, confirm=conflict
+            )
+            assert [item["kind"] for item in output["findings"]] == [
+                "meaning_conflict",
+                "terminology",
+            ]
+            assert [span["text"] for span in output["findings"][0]["spans"]] == [
+                "12",
+                "13",
+            ]
+            assert output["findings"][0]["replacement"] is None
+        for malformed in (
+            {"answers": [], "other": []},
+            {"answers": [{"a": "12", "b": "14", "result": "compatible"}], "other": []},
+            {**conflict, "replacement": "13"},
+        ):
+            output = await run(
+                200, "PARTIAL_RESULT", {"findings": [bad]}, long_doc, confirm=malformed
+            )
+            assert output["checks"]["consistency"]["status"] == "invalid_reply"
+            assert [item["kind"] for item in output["findings"]] == ["terminology"]
+        await policy(grant=False)
+        await run(404, "CAPABILITY_NOT_FOUND", document=long_doc)
+        await policy()
         outputs = Draft202012Validator(detail.json()["output_schema"])
         for case in CASES:
             expected = case["expected"]

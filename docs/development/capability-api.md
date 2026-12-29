@@ -217,7 +217,21 @@ JSON
 
 **Konum.** `start` ve `end`, gönderilen alanda sıfırdan sayılan Unicode kod noktalarıdır. Başlangıç dahil, bitiş hariçtir. JavaScript dizgeleri UTF-16 birimleri kullandığı için `Array.from(text).slice(start, end)` ile kesin. Model konum vermez. Metni alıntılar, geçit konumu hesaplar. Belgede bulunmayan veya yeri kesin olmayan alıntı yanıtın tamamını geçersiz kılar. Alanda bir kez geçen alıntıda modelin verdiği sıra numarası önemsizdir. Birden çok kez geçen alıntı için geçerli bir sıra numarası gerekir. Yanıttaki numaralardan biri bile olanaksızsa hiçbiri yer seçmek için kullanılmaz. Kıvrık kesme ve tırnak işaretinin düz yazılması, yer tekse kabul edilir. Rapordaki metin her zaman belgeden gelir. Belge değiştiyse eski konumları kullanmayın.
 
-**Model isteği.** Kurumun `text_generate` istem düzenlemesi bu denetime eklenmez. Model yalnızca paketin istemini, yanıt kurallarını ve belgeyi alır. Ollama yanıtı paketin yanıt şemasına göre kısıtlar. Geçit her yanıtı yine de denetler.
+**Model isteği.** Kurumun `text_generate` istem düzenlemesi bu denetime eklenmez. Geçit, paketin istemine yanıt kurallarını ekler. Gövde tek bir alıntıya sığıyorsa (en çok 512 Unicode kod noktası) kısa örneklerle tekrar ve çelişki arasındaki farkı gösterir. Ollama yanıtı şemaya göre kısıtlar. Düşünme modu kapalıyken bu şemalı isteklerde `temperature` sıfırdır.
+
+**Uzun haberler.** Gövde 512 Unicode kod noktasını aştığında geçit belgenin tamamını gönderir. Başlık ve gövdedeki ilk 180 parçadan ortak sözcük, ifade ve ölçü birimlerine göre en fazla üç cümle çifti seçer. Her cümlenin ilk 180 karakterini ek bir dizinde yan yana gösterir. Dizin modelin dikkatini uzak paragraflara çekmek içindir. Tek başına bulgu üretemez.
+
+İlk yanıttaki alıntılar doğrulandıktan sonra, en az bir çelişki adayı varsa geçit aynı yerel modele bir kez daha başvurur. Aday doğrulamasında geçit ilgili bölümleri doğrudan kaynak metinden alır. Bir bulgu başlıkla birlikte birden fazla bölüme işaret ediyorsa geçit bu bölümleri okuma sırasına dizer ve başlığı işaretler. Başlıktaki değeri doğrulayan başka bir cümle dizinde yer alıyorsa geçit gerektiğinde o cümleyi de bağlama ekler. Bu ek cümle tek başına işaretlenemez. Model, saatlerin hangi eylemlere ait olduğunu ve aynı kişiye atfedilen ifadelerin aynı konuyla ilgili olup olmadığını kontrol eder. Alıntıyı izleyen cümlede açık bir düzeltme işareti varsa bu cümle de bağlama eklenir. Model her grup için bir karar verir. Yalnızca doğrulanan adaylar ilk konumlarıyla yayımlanır. Eksik, fazla veya geçersiz karar tutarlılık denetimini geçersiz kılar. Terim denetimi ayrı yürür.
+
+**0.2.0 sürümünde yeniden okuma.** Uzun haberde ilk yanıt geçersizse geçit bu yanıtı atar ve aynı modele özgün belgenin tamamını yeniden gönderir. Geçit, dizindeki ortak bağlam ve birime sahip farklı tam sayıları ve aynı görevle anılan farklı adları eşleştirir. Modelden her çifti ayrı değerlendirmesini ister. Böylece aynı yazıdaki tarih ve katılımcı sayısı iki ayrı bulgu olabilir.
+
+İlk yanıt boş döndüğünde karşılaştırılacak çiftler varsa veya bu çiftler ilk bulguların tümünü kapsadığı halde sayıları daha fazlaysa geçit yine bu yolu kullanır. Daha geniş alıntıların aynı sayıyı aynı birimle tekrarlaması da yeniden okumayı tetikleyebilir. Geçit yalnızca sayıların eşitliğine bakarak denetimi tamamlamaz.
+
+İkinci çağrıda geçit ya adayları doğrulatır ya da haberin tamamını yeniden okutur. Model her çifti sırayla yanıtlamalı ve iki değeri de aynen alıntılamalıdır. Geçit her alıntıyı karşılaştırılan kaynak bölümde konumlandırır. Model başka çelişkiler de bildirebilir. Bu alıntıların her biri belgede tek bir yere karşılık gelmelidir. Eksik karar, hatalı alıntı veya metin değişikliği önerisi bütün ikinci yanıtı geçersiz kılar. Süre aşımı, yetki veya sağlayıcı hatası yeniden okuma başlatmaz.
+
+İki çağrı aynı süre sınırını paylaşır. Her aşamada yönlendirme, izin ve cihaz kapasitesi yeniden kontrol edilir. Doğrulama gecikmeyi ve modelin işlediği metin miktarını artırabilir. Tamamlanan denetim için tek kullanım kaydı yazılır. Devam eden kayıtlı karşılaştırmaların aynı istemle bitmesi için dağıtımı bu çalışmalar tamamlandıktan sonra yapın.
+
+**Çelişki kanıtı.** Başlık ve gövdede aynı tarihin tekrarlanması çelişki oluşturmaz. Aynı etkinlik için farklı başlangıç saatleri verilmişse model saatleri işaretlemelidir. Geçit, yalnızca aynı ifadeyi farklı konumlarda alıntılayan bir çelişkiyi geçersiz yanıt sayar. Bu durumda 0.1.0 rapor üretmez. 0.2.0 sürümünde son model yanıtı geçersizse `checks.consistency.status` alanında `invalid_reply` bildirilir. Tamamlanan sözlük denetimi korunur.
 
 **Boş liste.** `checks` yalnızca tamamlanan denetimleri ve karşılaştırılan alanları listeler. Başlık yoksa `fields` yalnızca `body` içerir. HTTP 200 ile gelen boş `findings`, bu denetimlerde bulgu çıkmadığını belirtir. Metnin hatasız olduğunu göstermez. Terim denetimi [0.2.0](#terim-denetimi) ile gelir.
 
@@ -230,7 +244,7 @@ JSON
 
 Saklanan karşılaştırmada reddedilen yanıtın kodu ilk bozulan kuralı gösterir, örneğin `QUOTE_NOT_FOUND`. Yanıt metni saklanmaz.
 
-Bu sürümde kısmi sonuç yoktur. Tek bir bulgu bile geçersizse rapor ve kullanım kaydı oluşmaz. Testler sabit model yanıtları kullanır. Gerçek modelin çelişki bulma başarısı henüz ölçülmedi.
+Bu sürümde kısmi sonuç yoktur. Tek bir bulgu bile geçersizse rapor ve kullanım kaydı oluşmaz. Otomatik sözleşme testleri sabit model yanıtları kullanır. Model kalitesini ayrıca [sentetik haber kümesiyle](../../contracts/evaluation-sets/README.md) ölçün. Tutarlı metinlerdeki yanlış uyarıları, yakalanan çelişkileri ve tamamlanamayan denetimleri ayrı raporlayın.
 
 [Karşılaştırma testi](../../tests/parity/check_proofread.py) · [Kuyruk testi](../../tests/e2e/check_proofread_jobs.py)
 

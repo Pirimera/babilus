@@ -171,6 +171,25 @@ def test_only_a_gateway_schema_replaces_the_json_format() -> None:
     assert sent(options={"response_format": schema}) is None
 
 
+@pytest.mark.parametrize("stream", [False, True])
+def test_only_schema_constrained_reviews_use_greedy_decoding(stream: bool) -> None:
+    schema = {"type": "object", "required": ["findings"]}
+
+    def options(**fields: Any) -> object:
+        request = Generation.from_payload({"model": "m", "prompt": "p", **fields})
+        return ollama_client._payload(request, stream=stream)["options"]
+
+    mode = {"response_format": "json", "max_tokens": 80, "temperature": 1}
+    default = {"num_predict": 80}
+    assert options(options=mode, response_schema=schema) == {
+        **default,
+        "temperature": 0,
+    }
+    assert options(options={**mode, "response_schema": schema}) == default
+    assert options(options=mode, response_schema=schema, thinking=True) == default
+    assert options(options={"max_tokens": 80}, response_schema=schema) == default
+
+
 @pytest.mark.parametrize(
     ("mode", "data"),
     [
