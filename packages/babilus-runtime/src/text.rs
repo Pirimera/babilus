@@ -547,6 +547,8 @@ pub(crate) struct RunTrace {
     pub attempts: Vec<Value>,
     pub timeout: bool,
     pub refusal: Option<&'static str>,
+    // All phases of one capability share the first model's time budget.
+    deadline: Option<Instant>,
 }
 
 pub(crate) async fn run_capability(
@@ -555,7 +557,7 @@ pub(crate) async fn run_capability(
     tenant: &str,
     locale: &str,
     input: &str,
-    scope: LocalCapability<'_>,
+    scope: &LocalCapability<'_>,
     trace: &mut RunTrace,
 ) -> Result<(Value, Option<CacheWrite>), Error> {
     app.config.require_local_engine()?;
@@ -565,12 +567,23 @@ pub(crate) async fn run_capability(
         input: input.to_owned(),
         options: Map::new(),
     };
-    let plan = Plan::load(app, scope.task, request, policy, tenant, Some(&scope)).await?;
+    let mut plan = Plan::load(app, scope.task, request, policy, tenant, Some(scope)).await?;
+    if let Some(limit) = trace.deadline {
+        plan.deadline = plan.deadline.min(limit);
+        // Reload policy and admission for verification, but never switch models.
+        let first = trace.attempts.last().ok_or_else(Error::backend)?;
+        plan.targets
+            .retain(|t| first["model"] == t.label() && t.local());
+        if plan.targets.is_empty() {
+            return Err(Error::task_unavailable());
+        }
+    }
+    trace.deadline = Some(plan.deadline);
     let deadline = plan.deadline;
     let failed = || Error::inference(Vec::new());
     let result = timeout_at(
         deadline,
-        run_plan(app, policy, plan, Some(&scope), &mut trace.attempts),
+        run_plan(app, policy, plan, Some(scope), &mut trace.attempts),
     )
     .await;
     trace.timeout = Instant::now() >= deadline;

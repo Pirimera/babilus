@@ -208,6 +208,10 @@ impl Input<'_> {
                 body["options"] = json!({"num_predict":limit});
                 if self.json_mode() {
                     body["format"] = self.schema.cloned().unwrap_or_else(|| json!("json"));
+                    // Match the worker for gateway-constrained reviews only.
+                    if !self.thinking && self.schema.is_some() {
+                        body["options"]["temperature"] = json!(0);
+                    }
                 }
             }
             Engine::Vllm => {
@@ -545,6 +549,12 @@ mod tests {
             ..request
         };
         assert_eq!(constrained.body(Engine::Ollama, false)["format"], schema);
+        for stream in [true, false] {
+            assert_eq!(
+                constrained.body(Engine::Ollama, stream)["options"],
+                json!({"num_predict":45,"temperature":0})
+            );
+        }
         assert_eq!(
             constrained.body(Engine::Vllm, false)["response_format"],
             json!({"type":"json_object"})
@@ -554,6 +564,7 @@ mod tests {
             ..constrained
         };
         let body = thinking.body(Engine::Ollama, false);
+        assert_eq!(body["options"], json!({"num_predict":45}));
         assert_eq!((&body["think"], &body["format"]), (&json!(true), &schema));
         let body = thinking.body(Engine::Vllm, false);
         assert_eq!(

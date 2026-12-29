@@ -25,12 +25,21 @@ def _payload(request: Generation, *, stream: bool) -> dict[str, object]:
     if request.messages:
         parts = [message["content"].strip() for message in request.messages]
         prompt = "\n\n".join(part for part in parts if part)
+    options = {"num_predict": request.max_tokens}
+    # Only the gateway supplies a review schema. Keep free generation and
+    # explicitly approved thinking runs on their existing sampling settings.
+    if (
+        request.json_mode
+        and request.response_schema is not None
+        and not request.thinking
+    ):
+        options["temperature"] = 0
     payload: dict[str, object] = {
         "model": resolve_model(request.ollama_model, request.model),
         "prompt": prompt,
         "stream": stream,
         "think": request.thinking,
-        "options": {"num_predict": request.max_tokens},
+        "options": options,
     }
     if request.json_mode:
         payload["format"] = request.response_schema or "json"
