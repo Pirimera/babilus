@@ -19,6 +19,7 @@ Open a new session at the repository root after changing the guide. For a quick 
 
 - For a cross-cutting invariant, change [AGENTS.md](../../AGENTS.md). For an implementation fact, prefer a link to the owning contract, config, CI workflow or runbook. Keep planned changes in the [roadmap](../roadmap/README.md).
 - For a reusable procedure, edit or add `.agents/skills/<name>/SKILL.md` using the [Agent Skills format](https://agentskills.io/specification). Give it a matching lowercase name, a specific trigger description and a link from the guide's matching section. Use file-relative Markdown links and root-relative shell commands.
+- Skills listed in [skills-lock.json](../../.agents/skills-lock.json) are shared across Pirimera projects and maintained in `Pirimera/agent-skills`. Change them there and install the new release with its `update` command. [skills.json](../../.agents/skills.json) selects them. The tests reject local edits. Put Babilus rules in the guide or a separate skill.
 - Put area-specific requirements in [Rules by change](../../AGENTS.md#rules-by-change). Describe when each section applies so all clients can select it directly. Keep client entry points limited to importing or linking the shared guide.
 - Keep private notes and local tool permissions outside tracked guidance. A personal `AGENTS.override.md` can shadow this guide. Check for overrides when diagnosing unexpected behavior. Repository text does not grant tool permissions.
 
