@@ -9,8 +9,8 @@ Build the platform through Agents, then tune the models and check each task for 
 | 3 | [Connect](#3-connect) | First read-only pilot running |
 | 4 | [Studio and workflows](#4-studio-and-workflows) | First read-only workflow verified |
 | 5 | [Hub](#5-hub) | Offline workflow verified |
-| 6 | [MCP](#6-mcp) | In progress, current focus |
-| 7 | [Agents](#7-agents) | Planned |
+| 6 | [MCP](#6-mcp) | Incoming catalog pilot verified |
+| 7 | [Agents](#7-agents) | In progress, current focus |
 | 8 | [Model and task optimization](#8-model-and-task-optimization) | After platform scope |
 | 9 | [Product acceptance and stability](#9-product-acceptance-and-stability) | Before regular use |
 | Alongside | [Contributions and quality measurement](#alongside) | Ongoing |
@@ -95,13 +95,19 @@ Experimental tasks can inform platform work while quality remains open. Keep hum
 
 **Verified locally.** [Adapter checks](../../tools/ci/test_mcp_stdio.py) cover the closed defaults and invalid decisions. [Gateway comparisons](../../tests/parity/check_mcp.py) cover both database histories, application isolation, permission removal during a session, credential revocation and content-free audit events.
 
-**Next.** Review the read-only integration with an approved application. Keep outbound tool execution, model calls and external actions disabled in the adapter.
+**Application verification.** A signed-in editor used the incoming catalog with a temporary grant on one workspace and application. Only the granted proofreading version and its languages were listed. The same editor was denied before and after the test. Both original grant sets were restored. Outgoing discovery remains covered by isolated tests only. The adapter cannot execute external tools or call models.
 
 **Done when** both directions are off by default and tests show that allowing one leaves the other closed.
 
 ## 7. Agents
 
-**Planned.** Allow a bounded set of actions through the workflow controls.
+**First local implementation.** The [review agent](../development/capability-api.md#sınırlandırılmış-inceleme-ajanı) uses the existing workflow controls. Both the workspace and the application must explicitly grant the agent and every reachable task. One step produces a source-backed brief. Two steps allow proofreading only after a supported draft and a fresh permission check. Human review is always required.
+
+**Verified locally.** [Gateway tests](../../tests/parity/check_agent.py) check the step limit, missing grants, permission withdrawal between steps, usage and audit records on fresh and upgraded databases with synthetic model replies.
+
+**Real model verification.** In an isolated run, the four synthetic brief cases produced the expected decisions with both step limits on fresh and upgraded databases, three times each. The agent stopped before proofreading on conflicting or insufficient evidence, an oversized draft, loss of permission or exhausted quota. These checks cover the selected examples. Editorial quality remains open.
+
+**Next.** Review the results with a pilot application team before granting access. Check how the application presents early stops, source references and the human review requirement.
 
 **Done when** an agent can use only the capabilities it was granted, stops at a set limit, and tests cover both.
 

@@ -58,6 +58,31 @@ def operations():
     assert not result.is_valid(example | {"status": "partial"})
     assert not result.is_valid(example | {"proofread": None})
     assert not result.is_valid(example | {"status": "stopped"})
+    agent = SPEC["paths"]["/v1/agents/publishing.review/run"]["post"]
+    assert agent["operationId"] == "runPublishingReviewAgent"
+    request = schema_validator(schemas["ReviewAgentRequest"])
+    sample = agent["requestBody"]["content"]["application/json"]["example"]
+    request.validate(sample)
+    request.validate(sample | {"max_steps": 2})
+    for extra in (
+        {"max_steps": 0},
+        {"max_steps": 3},
+        {"max_steps": True},
+        {"tools": []},
+        {"callback_url": "https://example.invalid"},
+    ):
+        assert not request.is_valid(sample | extra)
+    answer = schema_validator(schemas["ReviewAgentResult"])
+    stopped = agent["responses"]["200"]["content"]["application/json"]["example"]
+    answer.validate(stopped)
+    for extra in (
+        {"steps_used": 2},
+        {"max_steps": 2},
+        {"status": "complete"},
+        {"stop_reason": "REVIEW_REQUIRED"},
+        {"proofread": example["proofread"]},
+    ):
+        assert not answer.is_valid(stopped | extra)
     mcp = SPEC["paths"]["/v1/mcp/authorize"]["post"]
     assert mcp["operationId"] == "authorizeMcp"
     admission = schema_validator(schemas["McpAccessRequest"])
@@ -81,7 +106,7 @@ def operations():
             ],
         }
     )
-    assert len(OPERATIONS) == sum(len(item) for item in SPEC["paths"].values()) == 106
+    assert len(OPERATIONS) == sum(len(item) for item in SPEC["paths"].values()) == 107
     return {
         name: (method.upper(), path) for name, (method, path, _) in OPERATIONS.items()
     }
@@ -277,7 +302,7 @@ async def main():
                                 ), table
                             assert not await redis.keys("queue:jobs:*")
         assert not worker.calls
-    print("106 HTTP operations, route labels, identity and per-tenant rate limits OK")
+    print("107 HTTP operations, route labels, identity and per-tenant rate limits OK")
 
 
 if __name__ == "__main__":

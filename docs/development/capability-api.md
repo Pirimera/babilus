@@ -219,6 +219,32 @@ Geçersiz veya iptal edilmiş anahtar için 401, kurum anahtarı için `403 APPL
 
 `workflow.step` denetim kaydı uygulamayı, kurumu, akış ve adım kimliklerini ve karar kodunu içerir. Kaynak metni, taslak, bulgular ve anahtar bu kayda yazılmaz. İsteğe bağlı [çalıştırma defterinin](#çalıştırma-kayıtları) kaynak kimliği kuralları her adım için geçerlidir.
 
+## Sınırlandırılmış inceleme ajanı
+
+`POST /v1/agents/publishing.review/run` uygulama anahtarıyla çalışır. Sunucu, verilen kaynaklardan önce bir taslak hazırlar. Yalnızca kanıta dayalı bir taslak oluşur ve bir adım daha kalırsa Son Okuma'ya geçer. Kaynak metni ve model yanıtı yeni bir görev seçemez. Tüm sonuçlar insan incelemesi gerektirir.
+
+Her çalıştırma için `max_steps` zorunludur. Aşağıdaki izinleri hem çalışma alanının `features` alanında hem de uygulamanın `permissions` listesinde açıkça tanımlayın. Her iki düzeyde de `agent.publishing.review@0.1.0` gereklidir.
+
+| Adım sınırı | Ek görev izinleri | Beklenen sonuç |
+| --- | --- | --- |
+| 1 | `capability.publishing.brief@0.1.0` | Geçerli taslakta `STEP_LIMIT` ile durur. Son Okuma çalışmaz. |
+| 2 | Taslak izni ve `capability.publishing.proofread@0.2.0` | İki izin de başlangıçta denetlenir. Geçerli taslakta aynı anahtar ve güncel izinler tekrar kontrol edilir. |
+
+```json
+{
+  "version": "0.1.0",
+  "max_steps": 1,
+  "locale": "tr",
+  "sources": [{"ref": "notice@1", "text": "Atölye cumartesi açılacak."}]
+}
+```
+
+Çelişkili veya yetersiz kaynaklar için `REVIEW_REQUIRED` veya `INSUFFICIENT_EVIDENCE` nedeni adım sınırından önce gelir. İkinci adıma sığmayan metin `DRAFT_TOO_LONG` ile durur. Duran yanıtta `status` değeri `stopped`, `proofread` değeri `null` olur. Tamamlanan adım sayısını `steps_used` gösterir. Tekrar gönderilen istek yeni bir çalıştırma başlatır.
+
+Her adım mevcut [iş akışının](#uygulama-ile-iş-akışı) yerel model, kota ve çıktı denetimlerini kullanır. İkinci adımda yetki kaybı HTTP hatası döndürür. İlk adımın kullanımı sayılır, ara içerik dönmez. `agent.step` kaydı, çalıştırma kimliği, adım sırası, sınır ve sonuç kodunu içerir. Kaynaklar ve sonuç metinleri bu kayda yazılmaz. Ajan metni değiştiremez, yayın yapamaz ve dış araç çağıramaz.
+
+Erişimi kapatmak için iki düzeyden birindeki ajan iznini geri alın. Tekil görev izinleri ayrıca geçerlidir. Mevcut iş akışında değişiklik yapmanız gerekmez.
+
 ## Metin içi tutarlılık denetimi
 
 Başlık 12 Mayıs, gövde 13 Mayıs diyor. `publishing.proofread` sürüm `0.1.0` iki yeri de işaretler. Hangi tarihin doğru olduğunu seçmez ve metni yeniden yazmaz. Yönetici tam politikada `"capability.publishing.proofread@0.1.0": true` iznini açar. Model, yerel yürütme ve görev koşulları editoryal özetle aynıdır.
