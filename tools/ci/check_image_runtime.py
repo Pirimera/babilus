@@ -39,6 +39,13 @@ def check_worker(role: str) -> None:
     if main.SERVICE != f"{role}-service" or not callable(main.app):
         raise SystemExit(f"Unexpected app for {role}")
 
+    if role in {"vlm", "face", "ocr", "video", "transform"}:
+        from PIL import features
+
+        for feature in ("jpg", "zlib", "webp", "avif", "libtiff", "freetype2"):
+            if not features.check(feature):
+                raise SystemExit(f"Missing Pillow feature: {feature}")
+
     if role == "tts":
         ready = next(route for route in main.app.routes if route.path == "/ready")
         status = asyncio.run(ready.endpoint())

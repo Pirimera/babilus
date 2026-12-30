@@ -125,6 +125,13 @@ jobs:
         with:
           python-version: "3.11"
 
+      - &pillow_build
+        name: Install Pillow build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends build-essential pkg-config libjpeg-dev zlib1g-dev \
+            libwebp-dev libtiff-dev libavif-dev libfreetype-dev liblcms2-dev
+
       - name: Install locked tools and validate config
         run: bash ./tools/ci/validate-config.sh
 
@@ -150,10 +157,9 @@ jobs:
             tools/release/build_bundle.py tools/release/public_inventory.py tests/distribution.py deploy/install/portable.py deploy/install/babilusctl.py tools/lib/rollout.py \
             tools/lib/release.py tools/lib/test_release.py
 
+      # OSV checks the pinned Pillow snapshot even before it is listed on PyPI.
       - name: Audit locked tools
-        # Pillow 13.0.0 has no fixed release yet. CVE-2026-137940 needs ImageMath, which
-        # Babilus does not use. Remove this exception when Pillow 13.1.0 is available.
-        run: tools/.venv/bin/pip-audit --ignore-vuln CVE-2026-137940
+        run: tools/.venv/bin/pip-audit --vulnerability-service osv
 
       - name: Check disposable store recipes
         if: needs.scope.outputs.gateway == 'true' && (inputs.release || github.event_name == 'pull_request')
@@ -216,15 +222,14 @@ jobs:
         with:
           path: ~/.cache/uv
           key: uv-${{ runner.os }}-${{ runner.arch }}-py311-${{ matrix.name }}-${{ hashFiles('uv.lock', 'pyproject.toml', 'tools/dev/sync-python.py', 'packages/babilus-shared/**') }}
+      - *pillow_build
       - name: Verify wheels, source and dependencies
         run: |
           python tools/dev/sync-python.py "$PROJECT" --dev
           python tools/dev/sync-python.py "$PROJECT" --check-wheel
           python tools/dev/fetch-models.py "$PROJECT"
           "$PROJECT/.venv/bin/ruff" check "$PROJECT"
-          # Pillow 13.0.0 has no fixed release yet. CVE-2026-137940 needs ImageMath, which
-          # Babilus does not use. Remove this exception when Pillow 13.1.0 is available.
-          "$PROJECT/.venv/bin/pip-audit" --ignore-vuln CVE-2026-137940
+          "$PROJECT/.venv/bin/pip-audit" --vulnerability-service osv
       - name: Run source tests on push
         if: github.event_name == 'push' && !inputs.release
         env:
@@ -260,6 +265,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
+      - *pillow_build
       - name: Prepare Rust and isolated test tools
         run: |
           rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
@@ -325,6 +331,7 @@ jobs:
           rustup toolchain install 1.100.1 --profile minimal
           rustup override set 1.100.1
           cargo fetch --locked
+      - *pillow_build
       - name: Prepare isolated test tools
         run: python tools/dev/sync-python.py tools --dev
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -366,6 +373,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
+      - *pillow_build
       - name: Prepare isolated test tools
         run: python tools/dev/sync-python.py tools --dev
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

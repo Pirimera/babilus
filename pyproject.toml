@@ -7,6 +7,14 @@ exclude = ["workers/tests", "workers/Dockerfile", "workers/worker-images.yaml"]
 
 [tool.uv.sources]
 babilus-shared = { workspace = true }
+# CVE-2026-137940: pin upstream PR 10641 until the fixed 13.1.0 wheels ship.
+pillow = { url = "https://github.com/python-pillow/Pillow/archive/f1d7ae17507a9131ee5f7599dd045a6ef4d40e08.tar.gz" }
+
+[tool.uv.config-settings-package.pillow]
+tiff = "enable"
+webp = "enable"
+avif = "enable"
+freetype = "enable"
 
 [dependency-groups]
 checks = ["pip-audit", "pyyaml>=6.0.2", "ruff>=0.17.8"]
