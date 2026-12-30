@@ -46,6 +46,19 @@ Use [design-capability](.agents/skills/design-capability/SKILL.md) for package d
 
 Use [verify-release](.agents/skills/verify-release/SKILL.md) for CI, images, Compose and the ops proxy. Packaging work grants no access to a running installation. For provisioning or reinstalls follow [fresh-install](.agents/skills/fresh-install/SKILL.md). For device audits, network access or secrets follow [device-security](.agents/skills/device-security/SKILL.md) and the operating boundaries below.
 
+### General workflows
+
+These apply to any area. Combine them with the matching section above, whose commands and limits take precedence.
+
+- [codebase-exploration](.agents/skills/codebase-exploration/SKILL.md) to trace unfamiliar behavior and its consumers.
+- [debug-investigation](.agents/skills/debug-investigation/SKILL.md) for a failure or regression.
+- [feature-planning](.agents/skills/feature-planning/SKILL.md) for a new capability or substantial change.
+- [architecture-review](.agents/skills/architecture-review/SKILL.md) for boundaries and dependency direction.
+- [refactoring](.agents/skills/refactoring/SKILL.md) for structural changes that preserve behavior.
+- [database-changes](.agents/skills/database-changes/SKILL.md) for schema changes and data backfills.
+- [review-changes](.agents/skills/review-changes/SKILL.md) for a diff or pull request.
+- [security-audit](.agents/skills/security-audit/SKILL.md) for access control and data exposure in the source. Use device-security for hosts.
+
 ## Work and verification
 
 - Inspect the current diff and nearby tests. Preserve unrelated changes. Keep a change focused on the requested outcome and update affected examples and runbooks.

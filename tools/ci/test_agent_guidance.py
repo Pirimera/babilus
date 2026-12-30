@@ -1,5 +1,7 @@
 """Check agent discovery paths without starting a client or executing its instructions."""
 
+import hashlib
+import json
 import re
 import unittest
 from pathlib import Path
@@ -54,6 +56,22 @@ class AgentGuidanceTests(unittest.TestCase):
                 description = fields["description"]
                 self.assertIsInstance(description, str)
                 self.assertTrue(0 < len(str(description).strip()) <= 1024)
+
+    def test_shared_skills_match_the_lock(self) -> None:
+        lock = json.loads((SKILLS.parent / "skills-lock.json").read_text("utf-8"))
+        self.assertTrue(lock["skills"])
+        for name, expected in lock["skills"].items():
+            with self.subTest(skill=name):
+                folder = SKILLS / name
+                # The lock hashes LF content, whatever line endings Git checked out.
+                actual = {
+                    path.relative_to(folder).as_posix(): hashlib.sha256(
+                        path.read_bytes().replace(b"\r\n", b"\n")
+                    ).hexdigest()
+                    for path in folder.rglob("*")
+                    if path.is_file()
+                }
+                self.assertEqual(actual, expected, "Change it in Pirimera/agent-skills")
 
     def test_guidance_links_stay_in_the_checkout_and_resolve(self) -> None:
         headings = re.findall(

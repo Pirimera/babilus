@@ -1,0 +1,30 @@
+{
+  "source": "Pirimera/agent-skills",
+  "version": "0.2.1",
+  "skills": {
+    "architecture-review": {
+      "SKILL.md": "5ce5522d0d35bf18b09d507be8e599805f34f052747e819f6ec1fda1e95395e9"
+    },
+    "codebase-exploration": {
+      "SKILL.md": "cdbb1847cec20b420c36f8059f9bcc8b08ce88a3d267f61b956518c3582e682c"
+    },
+    "database-changes": {
+      "SKILL.md": "87244111029dbd17bdf52ad0b740d12267ee497a34c9314bb436351bf48c5816"
+    },
+    "debug-investigation": {
+      "SKILL.md": "a49f194c494a3992ee2ab97c1b908dfd98dc4933fc0240dc4d2b28c380dd9132"
+    },
+    "feature-planning": {
+      "SKILL.md": "017f19a3bf9198f860fc6f43928f7b0be8513a34828095a3c69a85506db859ed"
+    },
+    "refactoring": {
+      "SKILL.md": "2e59f514ab69c2145daa447a401500ed4bfa7f191f8f4d58f840d01d5489ab77"
+    },
+    "review-changes": {
+      "SKILL.md": "4e87a8edd60a39764ecb3069cdc8781ff4cb69db1f474e3278b46255d3f6a1a1"
+    },
+    "security-audit": {
+      "SKILL.md": "a34cc4b0082b2aed47029bfe43f09557ff3ae4d67724a7a394398fc048ed67a8"
+    }
+  }
+}

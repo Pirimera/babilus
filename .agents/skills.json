@@ -1,0 +1,11 @@
+{
+  "source": "Pirimera/agent-skills",
+  "version": "0.2.1",
+  "presets": [
+    "core"
+  ],
+  "include": [],
+  "exclude": [
+    "agents-memory-policy"
+  ]
+}
