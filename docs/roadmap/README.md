@@ -7,8 +7,8 @@ Build the platform through Agents, then tune the models and check each task for 
 | 1 | [Core](#1-core) | Done |
 | 2 | [Evaluate](#2-evaluate) | Tools complete |
 | 3 | [Connect](#3-connect) | First read-only pilot running |
-| 4 | [Studio and workflows](#4-studio-and-workflows) | In progress, current focus |
-| 5 | [Hub](#5-hub) | Planned |
+| 4 | [Studio and workflows](#4-studio-and-workflows) | First read-only workflow verified |
+| 5 | [Hub](#5-hub) | Offline workflow verified, current focus |
 | 6 | [MCP](#6-mcp) | Planned |
 | 7 | [Agents](#7-agents) | Planned |
 | 8 | [Model and task optimization](#8-model-and-task-optimization) | After platform scope |
@@ -65,13 +65,13 @@ Experimental tasks can inform platform work while quality remains open. Keep hum
 
 ## 4. Studio and workflows
 
-**In progress.** Start with a fixed, read-only workflow in [Console Studio](../../apps/console/README.md#studio). Turn sources into a draft with `publishing.brief@0.1.0`, then check the draft with `publishing.proofread@0.2.0`. Show the sources, the claims and the findings together for review.
+**First workflow verified.** [Console Studio](../../apps/console/README.md#studio) turns sources into a draft with `publishing.brief@0.1.0`, then checks the draft with `publishing.proofread@0.2.0`. It shows sources, claims and findings together for review.
 
 **First implementation.** The console sequences two ordinary playground requests. This lets operators test the handoff with existing model checks and usage counts. The browser must stay open. Each public capability request or `capability.run` job still runs one capability.
 
 **Application access.** The [workflow API](../development/capability-api.md#uygulama-ile-iş-akışı) runs the same handoff in the gateway using the calling application's key. Both steps require exact grants from that application and its workspace. The [regression test](../../tests/parity/check_workflow.py) changes access between steps and checks usage and content-free audit records.
 
-**Next.** Verify the workflow with an approved application on a local model and review the draft, source references and findings together. Keep task quality measurement separate from platform acceptance.
+**Application verification.** A signed-in editor ran synthetic cases with an approved application key and a local model. A corrected date reached proofreading and linked back to the correction. Conflicting sources and a withdrawn announcement stopped before the second step. The editor left the original unchanged. Access was denied before and after the temporary grants. Task quality and editorial acceptance remain open in phases 8 and 9.
 
 **Done when**
 
@@ -81,7 +81,11 @@ Experimental tasks can inform platform work while quality remains open. Keep hum
 
 ## 5. Hub
 
-**Planned.** Share [task packages](../capabilities/PACK.md) and accept contributions. The existing `/v1/admin/hub` operations search and download models separately.
+**Offline workflow verified.** The [offline Hub](../capabilities/HUB.md) checks versioned [task packages](../capabilities/PACK.md) and their licenses. A recipient saves a contribution, records technical and domain decisions, verifies both, installs the chosen version and compares the installed files with the reviewed copy. The existing `/v1/admin/hub` operations search and download models separately.
+
+**Evidence.** A synthetic contribution from outside the checkout passed the offline flow with simulated reviewer identities. The installed version, digests, license and attribution matched. The [regressions](../../tools/ci/test_pack_hub.py) cover incomplete and rejected reviews, changed files, reused decisions and an unchanged runtime registry.
+
+**Open.** A first third-party contribution still needs independent technical and domain reviewers. Confirm their identities outside the tool and keep decisions in recipient-controlled storage. Offline review grants no runtime access.
 
 **Done when** a contributed package shows its version, license and digest and passes the offline checks. Installing it grants no permission.
 

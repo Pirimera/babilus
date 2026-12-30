@@ -17,6 +17,14 @@ complete with `callback_verified: true`. If startup fails, check that
 `pg_config --bindir` contains initdb and pg_ctl. Set PG_BIN to that directory
 and VALKEY_SERVER to the valkey-server executable if necessary.
 
+## Review a task package offline
+
+After preparing the tools environment, run `tools/.venv/bin/python -I tools/dev/pack_hub.py catalog`.
+Check the version, license, package digest and bundle digest. The
+[offline Hub guide](../../docs/capabilities/HUB.md) covers submission, both review
+decisions and verification after installation. Run
+`tools/.venv/bin/python -m unittest tools.ci.test_pack_hub -v` for an offline exercise.
+
 ## Try the same quote on a development gateway
 
 Use a tenant token with the explicit `capability.evidence.quote@1.0.0` grant.

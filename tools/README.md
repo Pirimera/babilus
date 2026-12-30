@@ -12,6 +12,8 @@ Run `tools/.venv/bin/python -I tools/dev/demo.py` from a prepared checkout. The 
 
 ## Offline capability catalog
 
+The [offline Hub](../docs/capabilities/HUB.md) checks a contribution's license and package files. Use `tools/.venv/bin/python -I tools/dev/pack_hub.py catalog` to review available versions. For an external contribution, use `submit`, record both decisions with `review`, then run `verify`, `install` and `verify --installed`. Keep the receiving team's `--review-dir` separate from incoming files. All commands work without a gateway.
+
 From the repository root, run `tools/.venv/bin/python -I tools/lib/capability_packs.py` with the locked tools development environment. To inspect a subset or an external copy, pass one or more pack directories containing `capability.yaml`. The [reader](lib/capability_packs.py) validates the entire selection before printing a JSON index. See the [quickstart](../examples/quickstart/README.md) for examples and the [format guide](../docs/capabilities/PACK.md) for limits. This command never activates packages.
 
 Run `tools/.venv/bin/python -m tools.lib.runtime_packs` to compare the bundled registry with the pinned source and OpenAPI. Use `--write` after reviewing a new revision. The [editor workflow](../docs/development/capability-api.md#editör-değerlendirmesi) uses `python -m tools.diagnostics.score_brief` to score a separate review of a synthetic case.

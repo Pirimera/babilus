@@ -50,7 +50,9 @@ tools/.venv/bin/python -I tools/lib/capability_packs.py
 tools/.venv/bin/python -m unittest tools.ci.test_capabilities -v
 ```
 
-İlk komut geliştirme ortamını hazırlar. Sonraki iki komut çevrimdışı çalışır. Okuyucu altı paketin kimliğini, sürümünü, dillerini ve SHA-256 özetini JSON dizisi olarak verir. Testler örneklerdeki kaynak sürümlerini, alan rehberlerini ve B04 envanteriyle tutarlılığı da kontrol eder.
+İlk komut geliştirme ortamını hazırlar. Sonraki iki komut çevrimdışı çalışır. Okuyucu her paketin kimliğini, sürümünü, dillerini ve SHA-256 özetini JSON dizisi olarak verir. Testler örneklerdeki kaynak sürümlerini, alan rehberlerini ve B04 envanteriyle tutarlılığı da kontrol eder.
+
+Paketleri lisanslarıyla birlikte listelemek için `tools/.venv/bin/python -I tools/dev/pack_hub.py catalog` çalıştırın. [Çevrimdışı Hub kılavuzu](../../docs/capabilities/HUB.md) dış katkıyı almayı, iki inceleme kararını kaydetmeyi ve kurulan dosyaları doğrulamayı anlatır. Akışı sentetik örnekle sınamak için `tools/.venv/bin/python -m unittest tools.ci.test_pack_hub -v` çalıştırın.
 
 Yalnızca iki paketi incelemek için dizinleri açıkça verin.
 

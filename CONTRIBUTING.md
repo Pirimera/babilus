@@ -42,6 +42,8 @@ Keep the change focused. Include the affected contract, a failing example, the f
 
 Read [security reporting](SECURITY.md) before sharing a sensitive finding. The [current license](README.md#license) still applies.
 
+For a task package, follow the [offline Hub review](docs/capabilities/HUB.md). Supply the package ID, version, license, notices, synthetic cases and bundle digest. The recipient creates a fresh review and records separate technical and domain decisions before installation. A package contribution leaves runtime selection and tenant permissions unchanged.
+
 ## Independent first runs and translation review
 
 Two people should independently follow the [Turkish](examples/quickstart/README.md)
