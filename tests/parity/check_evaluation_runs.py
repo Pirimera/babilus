@@ -171,7 +171,17 @@ class SetWorker(Worker):
                 ]
                 raw = json.dumps(payload, ensure_ascii=False)
                 assert "yayin-tr@" not in raw and "T01" not in raw
-                assert name not in raw and "conflicts" not in raw
+                assert name not in raw
+                # Instructions can discuss conflicts. Neither the label key
+                # nor the scoring data may appear in the document payload.
+                assert '"conflicts"' not in raw and r"\"conflicts\"" not in raw
+                assert "conflicts" not in payload["input"]
+                if "schedule_change" in data:
+                    assert set(data) == {"document", "schedule_change"}
+                    schedule = data["schedule_change"]
+                    assert set(schedule) == {"current", "superseded"}
+                    assert schedule["current"] != schedule["superseded"]
+                    assert all(v and v in document["body"] for v in schedule.values())
                 assert "document_revision" not in document
                 note = LABELS[name]["note"]
                 assert not note or note not in raw, "an expected result reached a model"
