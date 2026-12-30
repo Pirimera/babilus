@@ -15,6 +15,7 @@ const SESSION = ["session"];
 const Applications = lazy(() => import("./Applications").then(({ Applications }) => ({ default: Applications })));
 const Evaluate = lazy(() => import("./Evaluate").then(({ Evaluate }) => ({ default: Evaluate })));
 const Glossary = lazy(() => import("./Glossary").then(({ Glossary }) => ({ default: Glossary })));
+const Studio = lazy(() => import("./Studio").then(({ Studio }) => ({ default: Studio })));
 
 /**
  * The setup token in `#setup=<token>`, or null on every other page. Browsers
@@ -112,9 +113,11 @@ export function App() {
 }
 
 /** The page name in the fragment. It never holds what someone typed. */
-const currentPage = () => window.location.hash.match(/^#(evaluate|resources|applications)(?:\/|$)/)?.[1] ?? "overview";
+const currentPage = () => window.location.hash.match(/^#(evaluate|studio|resources|applications)(?:\/|$)/)?.[1] ?? "overview";
 
-const WIDTH: Record<string, string> = { evaluate: "max-w-7xl", resources: "max-w-5xl", applications: "max-w-5xl" };
+const WIDTH: Record<string, string> = {
+  evaluate: "max-w-7xl", studio: "max-w-6xl", resources: "max-w-5xl", applications: "max-w-5xl",
+};
 
 function Console({
   session,
@@ -132,7 +135,8 @@ function Console({
   // The gateway refuses a viewer too. This only keeps a dead end out of the navigation.
   const evaluates = session.user.role !== "viewer";
   const admin = session.user.role === "admin";
-  const page = (hash === "evaluate" && !evaluates) || (hash === "applications" && !admin) ? "overview" : hash;
+  const restricted = ((hash === "evaluate" || hash === "studio") && !evaluates) || (hash === "applications" && !admin);
+  const page = restricted ? "overview" : hash;
   const leave = useMutation({
     mutationFn: () => signOut(session.csrf_token),
     onSuccess: onSignedOut,
@@ -161,7 +165,7 @@ function Console({
 
   const pages = [
     { name: "overview", label: "Overview" },
-    ...(evaluates ? [{ name: "evaluate", label: "Evaluate" }] : []),
+    ...(evaluates ? [{ name: "evaluate", label: "Evaluate" }, { name: "studio", label: "Studio" }] : []),
     { name: "resources", label: "Resources" },
     ...(admin ? [{ name: "applications", label: "Applications" }] : []),
   ];
@@ -226,6 +230,12 @@ function Console({
               <Evaluate session={session} />
             </Suspense>
           </div>
+        )}
+        {/* Leaving Studio cancels the handoff and discards its sources. */}
+        {page === "studio" && evaluates && (
+          <Suspense fallback={<p role="status">Loading Studio…</p>}>
+            <Studio csrf={session.csrf_token} />
+          </Suspense>
         )}
         {/* Stays mounted too, so an unsaved draft survives a look at another page. */}
         {visited("resources") && (

@@ -137,23 +137,25 @@ JSON
 
 `tr` ve `en` desteklenir. Her çağrıda 1–8 kaynak gönderin. Her kaynakta `ref` en çok 96, `text` en çok 4.096 karakterdir. Yinelenen veya sürümsüz kaynak HTTP 422 ile reddedilir. Kaynak erişimini ve metnin verilen sürüme ait olduğunu gönderen uygulama denetler. Geçit harici bir belge sistemine bağlanmaz.
 
+Model, kaynakları belge sınırları korunarak numaralanmış metin parçaları halinde görür. En fazla sekiz parça seçer. Geçit her parçayı ve o parçanın sürümlü kaynak kimliğini aynı girdiden alır. İddialar kaynak sırasını ve özgün dili korur. `locale` inceleme notunun dilini belirler. Bir kaynak 32 parçayı aşarsa sonradan gelen bir düzeltmenin kaybolmaması için tek parça olarak sunulur.
+
 Örneğin üst düzey `review_status` alanı `required` olarak kalırken `output` aşağıdaki gibi olabilir.
 
 ```json
-{"status":"draft","items":[{"claim":"Atölyenin yeni açılış tarihi 10 Mayıs.","evidence":["duzeltme@2"]}],"missing":[]}
+{"status":"draft","items":[{"claim":"Atölye 10 Mayıs'ta açılacak.","evidence":["duzeltme@2"]}],"missing":[]}
 ```
 
 | `output.status` | `decision.code` | Beklenen içerik |
 | --- | --- | --- |
 | `draft` | `EVIDENCE_DRAFT` | En az bir iddia, boş `missing` |
-| `review_required` | `REVIEW_REQUIRED` | En az bir bulgu ve en az bir eksik dayanak. Örneğin iki çelişkili tarihi kaynaklarıyla belirtir. |
+| `review_required` | `REVIEW_REQUIRED` | Çelişen ifadeler kendi kaynaklarıyla ayrı maddelerde gösterilir. Geçit `missing` alanına inceleme notunu ekler. |
 | `insufficient_evidence` | `INSUFFICIENT_EVIDENCE` | Boş `items` ve en az bir eksik dayanak |
 
-Her iddianın `evidence` listesi dolu olmalı ve tekrarsız tam referanslar içermelidir. Model tek bir maddede bile `duzeltme@1` veya bilinmeyen bir kaynak verirse yanıtın tamamı HTTP 502 `SCHEMA_VALIDATION_FAILED` ile reddedilir. Kısmi taslak ve kullanım kaydı oluşmaz. Geçerli üç durumun her biri bir günlük istek hakkı tüketir. Geri almak için sürüm iznini kaldırın, tam politikayı eşitleyin ve katalogdan kalktığını doğrulayın. Veri geçişi gerekmez.
+Her iddianın `evidence` listesinde tek bir tam kaynak kimliği bulunur. Model yanıtında serbest iddia metni, geçersiz veya tekrarlanan parça numarası ya da kararla uyuşmayan bir seçim varsa geçit yanıtın tamamını HTTP 502 `SCHEMA_VALIDATION_FAILED` ile reddeder. Kısmi taslak dönmez, günlük istek sayısı artmaz. Geçerli üç durumun her biri bir günlük istek hakkı tüketir. Geri almak için sürüm iznini kaldırın, tam politikayı eşitleyin ve katalogdan kalktığını doğrulayın. Veri geçişi gerekmez.
 
 ### Editör değerlendirmesi
 
-**Doğru atıf, yanlış iddiayla birlikte gelebilir.** Örneğin “Atölye 8 Mayıs'ta açılacak” ifadesi `duzeltme@2` ile teknik denetimi geçebilir. Editör [kaynağı ve beklenen anlamı](../../capabilities/publishing/brief/eval/cases.jsonl) [ölçütlere](../../capabilities/publishing/brief/eval/rubric.md) göre karşılaştırır. Eski tarihi güncel gösteren bu iddia için `superseded_fact` seçer.
+**Kaynakta geçen bir bilgi güncelliğini yitirmiş olabilir.** Örneğin 8 Mayıs tarihi yalnızca `duyuru@1` içinde yer alır. Model düzeltmeyi gözden kaçırıp bu eski cümleyi seçebilir. Editör [kaynağı ve beklenen anlamı](../../capabilities/publishing/brief/eval/cases.jsonl) [ölçütlere](../../capabilities/publishing/brief/eval/rubric.md) göre karşılaştırır. Eski tarihi güncel gösteren bir iddia için `superseded_fact` seçer.
 
 [Çevrimdışı ortamı](../../examples/quickstart/README.md) hazırladıktan sonra depo kökünde yalnızca sentetik vaka kullanın. Aşağıdaki örnek, hazır beklenen çıktıyla formun nasıl çalıştığını gösterir. Model değerlendirmesinde aynı vakanın kaynaklarını modele gönderin ve aday yanıtın yalnızca `output` nesnesini ayrı dosyaya kaydedin. Beklenen yanıtı modele vermeyin.
 
@@ -174,6 +176,48 @@ Dosyadaki `claims` anahtarları 1’den başlayan madde numaralarıdır. Her bir
 Herhangi bir kritik hata veya yanlış durum ya da eksik dayanak değerlendirmesi `blocked: true` ve çıkış kodu 1 üretir. Eksik, farklı vaka, paket veya çıktıya ait formlar kod 2 ile reddedilir. Kod 0 yalnızca bu vakanın girilen puanlarıyla geçtiğini gösterir. Araç editör kimliğini doğrulamaz, onay vermez ve yayın yapmaz. Gerçek model ve uzman kabulü ayrıca ölçülür.
 
 [İki geçidi karşılaştıran test](../../tests/parity/check_evidence.py) · [Paket sürümünü doğrulama](../capabilities/PACK.md)
+
+## Uygulama ile iş akışı
+
+`POST /v1/workflows/publishing.brief_proofread/run` sürüm `1.0.0`, kaynaklı özet ve Son Okuma adımlarını geçitte tek eşzamanlı istekle çalıştırır. Nihai kararı editör verir. Akış kaynakları değiştirmez, yayın yapmaz ve kuyrukta iş oluşturmaz.
+
+Uygulamanın sunucusunda [kendi erişim anahtarını](../operations/runbook.md#application-access) kullanın. Yönetici, **Applications → Brief and proofread** ile eksik izinleri seçebilir. Kaydetmeden önce uygulama kaydında ve kurumun tam politikasındaki `features` alanında iki izni de doğrulayın.
+
+| Adım | Gereken izin | Girdi |
+| --- | --- | --- |
+| Kaynaklı özet | `capability.publishing.brief@0.1.0` | Sürüm numaralı, benzersiz kaynaklar |
+| Son Okuma | `capability.publishing.proofread@0.2.0` | Taslaktaki iddiaların sırayla tek satır sonuyla birleştirilmiş metni |
+
+Bu izinler aynı yetenekleri ayrı ayrı çalıştırmaya da izin verir. Kurumda `text`, `text_generate` ve `capability.run` açık olmalıdır. Her iki sürümün etkinlik kuralları geçerlidir. Kurum politikasını yalnızca mevcut tam politikayı koruyarak `PUT /v1/admin/tenants/{tenant_id}/policy` ile eşitleyin. Uygulama model, sağlayıcı, adım listesi veya geri çağrı adresi gönderemez.
+
+Aşağıdaki sentetik örnekte `BABILUS_URL` uygulama geçididir. `APP_TOKEN` değerini uygulamanın gizli bilgi deposundan alın. İstek `tr` veya `en` dilinde, her biri en çok 4.096 karakterlik bir ile sekiz kaynak kabul eder. İsteğe bağlı `tenant_id` sorguda veya gövdede verilirse anahtarın kurumuyla eşleşmelidir.
+
+```bash
+printf 'Authorization: Bearer %s\n' "$APP_TOKEN" | curl -sS --fail-with-body \
+  -H @- -H 'Content-Type: application/json' \
+  "$BABILUS_URL/v1/workflows/publishing.brief_proofread/run" \
+  --data-binary '{
+    "version": "1.0.0",
+    "locale": "tr",
+    "sources": [
+      {"ref": "notice@1", "text": "Atölye cumartesi açılacak."}
+    ]
+  }'
+```
+
+Yanıttaki `run_id` akışa aittir. `brief` ve `proofread` alanları [tekil işlemlerle](../../contracts/openapi.yaml) aynı sonuç biçimini kullanır. İkinci adımın `output.document_revision` alanı ilk adımın `run_id` değeridir. Kaynakları, eksik bilgi listesini ve alıntı referanslarını ikinci modele göndermeyin. Geçit yalnızca iddia metinlerini aktarır.
+
+| `status` | Uygulamanın göstereceği sonuç |
+| --- | --- |
+| `complete` | Kaynaklı taslak ve kontrol raporu. Etkin sözlük yoksa `checks.terminology.status` değeri `not_configured` olur. |
+| `partial` | Taslak ve tamamlanan kontroller. Yarım kalan denetimi belirtin. Boş bulgu listesi hatasızlık kanıtı değildir. |
+| `stopped` | Yalnızca özet sonucu. `proofread` boştur. `stop_reason` değeri `INSUFFICIENT_EVIDENCE`, `REVIEW_REQUIRED` veya `DRAFT_TOO_LONG` olur. 16.384 karakteri aşan taslak kesilmez. |
+
+Geçit ilk çağrıdan önce iki izni de doğrular. İkinci adımdan önce aynı anahtarı, uygulama kaydını ve kurum politikasını yeniden okur. Her adım kendi yerel yönlendirmesini ve kurum kotasını kullanır. Son Okuma kurumun etkin sözlüğünü kullanır. Eksik zorunlu sözlük `409 GLOSSARY_REQUIRED` döndürür.
+
+Geçersiz veya iptal edilmiş anahtar için 401, kurum anahtarı için `403 APPLICATION_KEY_REQUIRED`, eşleşmeyen kurum için `403 TENANT_MISMATCH` ve eksik sürüm izni için `404 CAPABILITY_NOT_FOUND` döner. Hata yanıtında ara metin bulunmaz. Her adımın kimlik denetimi dakika sınırına, her başarılı adım günlük kullanıma sayılır. İkinci adım reddedilse bile ilk adımın kullanımı korunur. Yeniden göndermek yeni bir akış başlatır.
+
+`workflow.step` denetim kaydı uygulamayı, kurumu, akış ve adım kimliklerini ve karar kodunu içerir. Kaynak metni, taslak, bulgular ve anahtar bu kayda yazılmaz. İsteğe bağlı [çalıştırma defterinin](#çalıştırma-kayıtları) kaynak kimliği kuralları her adım için geçerlidir.
 
 ## Metin içi tutarlılık denetimi
 

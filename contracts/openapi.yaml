@@ -57,6 +57,7 @@ servers:
 tags:
   - name: health
   - name: capabilities
+  - name: workflows
   - name: text
   - name: vision
   - name: audio
@@ -265,6 +266,111 @@ paths:
         "503":
           $ref: "#/components/responses/InferenceUnavailable"
 
+  /v1/workflows/publishing.brief_proofread/run:
+    post:
+      tags: [workflows]
+      operationId: runBriefProofreadWorkflow
+      summary: Draft and proofread a brief with an application key
+      description: |
+        Synchronous workflow 1.0.0. Requires an active application secret and both
+        capability.publishing.brief@0.1.0 and capability.publishing.proofread@0.2.0
+        on its access record and in its tenant policy. The tenant key alone receives
+        403 APPLICATION_KEY_REQUIRED. The optional tenant_id must match the key.
+        Both versions are checked before the first step. Each step uses runCapability
+        admission, local routing, output validation and usage accounting. The same
+        credential is authenticated again before proofreading. Each admission uses
+        one rate-limit slot and each successful step counts as a daily request,
+        even if a later step fails. Retries create new runs.
+
+        Only a draft with selected source passages proceeds. Each claim and
+        its versioned reference come from the same submitted source. The gateway joins the claims
+        in order with one newline, sets document_revision to the brief run_id and
+        checks the body in the requested locale with the workspace glossary.
+        A stopped workflow returns the brief and a null proofread. Partial reports
+        retain the check statuses. A failed admission or execution returns the
+        ordinary HTTP error without intermediate results. Always require human
+        review. No model selection, callbacks, job creation or external actions.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CapabilityTenant"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BriefProofreadRequest"
+            example:
+              version: "1.0.0"
+              locale: tr
+              sources: [{ref: "notice@1", text: "Atölye cumartesi açılacak."}]
+      responses:
+        "200":
+          description: Results of the completed steps for human review
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BriefProofreadResult"
+              example:
+                workflow_id: publishing.brief_proofread
+                version: "1.0.0"
+                run_id: "e36f520f-1622-4c39-bf4c-05f6cce117f4"
+                status: complete
+                review_status: required
+                brief:
+                  run_id: "a6e5617d-435f-4efa-912f-7980979e1b35"
+                  capability_id: publishing.brief
+                  version: "0.1.0"
+                  locale: tr
+                  output:
+                    status: draft
+                    items: [{claim: "Atölye cumartesi açılacak.", evidence: ["notice@1"]}]
+                    missing: []
+                  review_status: required
+                  decision: {code: EVIDENCE_DRAFT, execution: local, external_actions: false}
+                proofread:
+                  run_id: "d6388950-a735-4106-89fc-8ead4340d196"
+                  capability_id: publishing.proofread
+                  version: "0.2.0"
+                  locale: tr
+                  output:
+                    document_revision: "a6e5617d-435f-4efa-912f-7980979e1b35"
+                    status: complete
+                    glossary: null
+                    checks:
+                      consistency: {status: complete, fields: [body]}
+                      terminology: {status: not_configured, fields: []}
+                    findings: []
+                  review_status: required
+                  decision: {code: NO_FINDINGS, execution: local, external_actions: false}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Application key required, disabled application or workspace, or tenant mismatch
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+              example:
+                detail:
+                  error: {code: APPLICATION_KEY_REQUIRED, message: Application key required}
+        "404":
+          $ref: "#/components/responses/CapabilityNotFound"
+        "409":
+          $ref: "#/components/responses/GlossaryRequired"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "502":
+          description: Invalid local reply or inference failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+
   /v1/capabilities/{capability_id}/run:
     post:
       tags: [capabilities]
@@ -292,8 +398,12 @@ paths:
         Supply one to eight sources. Only the pinned local text generation path
         is eligible. No result caching. Every item must cite one or more distinct
         exact input references including versions. An invalid citation rejects
-        the whole output with SCHEMA_VALIDATION_FAILED. A matching reference is
-        not proof that the source supports the claim. An editor must review it.
+        the whole output with SCHEMA_VALIDATION_FAILED. For publishing.brief
+        the model selects numbered passages. The gateway copies the selected
+        text and attaches its exact source reference. An unresolved conflict
+        includes a review note. Insufficient evidence produces no claims.
+        Invalid selections or free-form model claims are rejected. An editor
+        must still verify relevance, context, attribution and currency.
 
         publishing.proofread 0.1.0 requires text_generate access, a document input
         and no sources. It uses the same pinned local path without result caching.
@@ -4958,6 +5068,59 @@ components:
             anyOf:
               - properties: {consistency: {properties: {status: {enum: [timeout, failed, invalid_reply]}}}}
               - properties: {terminology: {properties: {status: {const: limit_reached}}}}
+    BriefProofreadRequest:
+      type: object
+      additionalProperties: false
+      required: [version, locale, sources]
+      properties:
+        version: {const: "1.0.0"}
+        locale: {enum: [tr, en]}
+        tenant_id: {type: string, minLength: 1}
+        sources:
+          type: array
+          description: Use a distinct versioned reference for each authorized source.
+          minItems: 1
+          maxItems: 8
+          items: {$ref: "#/components/schemas/QuoteSource"}
+    BriefProofreadResult:
+      type: object
+      additionalProperties: false
+      required: [workflow_id, version, run_id, review_status, status, brief, proofread]
+      properties:
+        workflow_id: {const: publishing.brief_proofread}
+        version: {const: "1.0.0"}
+        run_id: {type: string, format: uuid}
+        review_status: {const: required}
+        status: {enum: [complete, partial, stopped]}
+        stop_reason: {enum: [REVIEW_REQUIRED, INSUFFICIENT_EVIDENCE, DRAFT_TOO_LONG]}
+        brief:
+          allOf:
+            - $ref: "#/components/schemas/CapabilityRunResult"
+            - properties:
+                capability_id: {const: publishing.brief}
+                version: {const: "0.1.0"}
+                output: {$ref: "#/components/schemas/EvidenceDraft"}
+        proofread:
+          oneOf:
+            - {type: "null"}
+            - allOf:
+                - $ref: "#/components/schemas/CapabilityRunResult"
+                - properties:
+                    capability_id: {const: publishing.proofread}
+                    version: {const: "0.2.0"}
+                    output: {$ref: "#/components/schemas/GlossaryFindingReport"}
+      if: {properties: {status: {const: stopped}}}
+      then:
+        required: [stop_reason]
+        properties: {proofread: {type: "null"}}
+      else:
+        not: {required: [stop_reason]}
+        properties:
+          brief: {properties: {output: {properties: {status: {const: draft}}}}}
+          proofread: {type: object}
+        if: {properties: {status: {const: partial}}}
+        then: {properties: {proofread: {properties: {output: {properties: {status: {const: partial}}}}}}}
+        else: {properties: {proofread: {properties: {output: {properties: {status: {const: complete}}}}}}}
     CapabilityRunRequest:
       type: object
       additionalProperties: false
@@ -5071,7 +5234,7 @@ components:
           locale: tr
           output:
             status: draft
-            items: [{claim: "Atölyenin yeni açılış tarihi 10 Mayıs.", evidence: ["duzeltme@2"]}]
+            items: [{claim: "Atölye 10 Mayıs'ta açılacak.", evidence: ["duzeltme@2"]}]
             missing: []
           review_status: required
           decision: {code: EVIDENCE_DRAFT, execution: local, external_actions: false}
@@ -7254,6 +7417,7 @@ components:
                 - POLICY_KEY_CONFLICT
                 - TENANT_NOT_SYNCED
                 - ACCESS_DISABLED
+                - APPLICATION_KEY_REQUIRED
                 - ACCESS_NOT_FOUND
                 - ACCESS_REVOKED
                 - ROTATION_IN_PROGRESS

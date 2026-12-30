@@ -35,6 +35,7 @@ import {
 import { Ask } from "./Ask";
 import { explain, FormError } from "./auth-form";
 import { when } from "./runs";
+import { WORKFLOW_PERMISSIONS } from "./workflow";
 
 const ERRORS = {
   INVALID_REQUEST: "Check the name and permissions. Use exact task names, without groups or job aliases.",
@@ -249,6 +250,7 @@ function AccessEditor({ action, pending, error, cancel, save }: {
   const failure = error && <FormError>{error}</FormError>;
   if (action.kind === "create" || action.kind === "edit") {
     const permissions = tasks.split(/\s+/).filter(Boolean);
+    const missing = WORKFLOW_PERMISSIONS.filter((task) => !permissions.includes(task));
     const valid = permissions.length > 0 && permissions.length <= 64 &&
       permissions.every((token) => /^[a-z0-9_.@-]{1,128}$/.test(token)) &&
       permissions.length === new Set(permissions).size;
@@ -285,7 +287,15 @@ function AccessEditor({ action, pending, error, cancel, save }: {
               </Button>
             );
           })}
+          <Button variant="outline" disabled={pending || !missing.length || permissions.length + missing.length > 64}
+            onClick={() => setTasks([...permissions, ...missing].join("\n"))}>
+            <Plus aria-hidden /> Brief and proofread
+          </Button>
         </div>
+        <p className="text-sm text-muted-foreground">
+          Brief and proofread adds both steps. The application can also run each step separately.
+          The workspace must allow both versions for the workflow to run.
+        </p>
         {tasks && !valid && <FormError>Use up to 64 distinct names with lowercase letters, numbers, dots, underscores, @ or hyphens.</FormError>}
         {failure}
       </Ask>

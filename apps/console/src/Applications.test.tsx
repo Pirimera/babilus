@@ -122,6 +122,19 @@ it("creates only the selected grant, keeps the issued value out of caches and di
   expect(await screen.findByText("Editor")).toBeTruthy();
 });
 
+it("adds only missing workflow permissions and leaves existing grants intact until save", async () => {
+  const { writes } = open("admin", { ...record(), permissions: ["text_embed", PERMISSION] });
+  await screen.findByText("Editor");
+  press("Edit access");
+  press("Brief and proofread");
+  const permissions = ["text_embed", PERMISSION, "capability.publishing.brief@0.1.0"];
+  expect(screen.getByRole("textbox", { name: "Permissions" })).toHaveProperty("value", permissions.join("\n"));
+  expect(button("Brief and proofread")).toHaveProperty("disabled", true);
+  expect(writes).toEqual([]);
+  press("Save changes");
+  await waitFor(() => expect(writes).toEqual([["PATCH", BASE + "/app", "csrf", { permissions }]]));
+});
+
 it("updates permissions, disables and enables access with explicit confirmation", async () => {
   const { writes } = open("admin", record());
   await screen.findByText("Editor");

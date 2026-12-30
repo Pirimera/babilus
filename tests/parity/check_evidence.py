@@ -32,7 +32,18 @@ class EvidenceWorker(Worker):
         assert payload["options"] == {"response_format": "json"}
         assert 0 < payload.pop("timeout_seconds") <= 5
         system, user = payload["messages"]
-        assert self.pack.prompt(payload["locale"]).strip() in system["content"]
+        if self.name == "publishing.brief":
+            assert set(payload["response_schema"]["properties"]) == {
+                "decision",
+                "selected",
+            }
+            assert (
+                "selected" in system["content"]
+                and "claim" not in payload["response_schema"]["properties"]
+            )
+        else:
+            assert self.pack.prompt(payload["locale"]).strip() in system["content"]
+            assert "response_schema" not in payload
         assert user["content"].endswith(payload["input"])
         assert self.cases[0]["case_id"] not in payload["prompt"]
         assert self.cases[0]["expected"]["items"][0]["claim"] not in payload["prompt"]
@@ -105,17 +116,34 @@ async def exercise(service, keys, worker):
                 and not worker.errors
             )
             if output is not None:
-                assert json.loads(worker.payloads[-1]["input"]) == {
-                    "sources": body["sources"]
-                }
+                material = json.loads(worker.payloads[-1]["input"])
+                if worker.name == "publishing.brief":
+                    assert [s["ref"] for s in material["sources"]] == [
+                        s["ref"] for s in body["sources"]
+                    ]
+                    for source, row in zip(
+                        body["sources"], material["sources"], strict=True
+                    ):
+                        assert (
+                            " ".join(p["text"] for p in row["passages"])
+                            == source["text"]
+                        )
+                else:
+                    assert material == {"sources": body["sources"]}
             value = response.json()
             if status == 200:
                 run_id = UUID(value.pop("run_id"))
                 assert run_id.version == 4 and run_id not in ids
                 ids.add(run_id)
-                assert (
-                    value["output"] == output and value["review_status"] == "required"
-                )
+                assert value["review_status"] == "required"
+                if worker.name == "publishing.brief":
+                    output = value["output"]
+                    assert bool(output["missing"]) == (output["status"] != "draft")
+                    assert bool(output["items"]) == (
+                        output["status"] != "insufficient_evidence"
+                    )
+                else:
+                    assert value["output"] == output
                 code = {
                     "draft": "EVIDENCE_DRAFT",
                     "insufficient_evidence": "INSUFFICIENT_EVIDENCE",
@@ -133,6 +161,7 @@ async def exercise(service, keys, worker):
             ) == len(ids)
             assert not await cache_snapshot(redis)
             observations.append(value)
+            return value.get("output")
 
         await run(404)
         await policy(enabled=False)
@@ -148,23 +177,74 @@ async def exercise(service, keys, worker):
         await run(422, input={"quote": "foo"})
         await run(422, sources=[sample["sources"][0]] * 2)
         await run(422, sources=[{"ref": "notice", "text": "foo"}])
-        for case in cases:
-            await run(200, case["expected"], sources=case["sources"])
         good = cases[0]["expected"]
         item = good["items"][0]
-        await run(200, good)
+        if worker.name == "publishing.brief":
+            selections = [
+                ("correction", [3]),
+                ("conflict", [2, 1]),
+                ("unsupported", []),
+                ("unsupported", []),
+            ]
+            for case, (decision, selected) in zip(cases, selections, strict=True):
+                result = await run(
+                    200,
+                    {"decision": decision, "selected": selected},
+                    sources=case["sources"],
+                )
+                assert result["status"] == case["expected"]["status"]
+                if decision == "correction":
+                    assert result["items"] == [
+                        {
+                            "claim": "Atölye 10 Mayıs'ta açılacak.",
+                            "evidence": ["duzeltme@2"],
+                        }
+                    ]
+                if decision == "conflict":
+                    assert result["items"] == [
+                        {"claim": s["text"], "evidence": [s["ref"]]}
+                        for s in case["sources"]
+                    ]
+            pick = {"decision": "supported", "selected": [1]}
+            english = await run(
+                200,
+                pick,
+                locale="en",
+                sources=[{"ref": "update@2", "text": "New date is May 10."}],
+            )
+            assert english["items"] == [
+                {"claim": "New date is May 10.", "evidence": ["update@2"]}
+            ]
+            for invalid in (
+                good,
+                pick | {"claim": "A claim the source never made."},
+                pick | {"selected": [1, 1]},
+                pick | {"selected": [1, 4]},
+                pick | {"selected": [0]},
+                pick | {"decision": "conflict"},
+                pick | {"decision": "unsupported"},
+                '{"decision":"supported","selected":[1],"selected":[3]}',
+            ):
+                await run(502, invalid)
+        else:
+            for case in cases:
+                await run(200, case["expected"], sources=case["sources"])
+            await run(200, good)
+            await run(
+                200,
+                {
+                    **good,
+                    "items": [
+                        {"claim": "New date is May 10.", "evidence": ["update@2"]}
+                    ],
+                },
+                locale="en",
+                sources=[{"ref": "update@2", "text": "New date is May 10."}],
+            )
+        # A real citation cannot make the superseded date a valid brief.
         await run(
-            200,
-            {
-                **good,
-                "items": [{"claim": "New date is May 10.", "evidence": ["update@2"]}],
-            },
-            locale="en",
-            sources=[{"ref": "update@2", "text": "New date is May 10."}],
-        )
-        # Membership alone cannot detect a false date. The offline editor check must.
-        await run(
-            200, {**good, "items": [{**item, "claim": "Atölye 8 Mayıs'ta açılacak."}]}
+            502 if worker.name == "publishing.brief" else 200,
+            {**good, "items": [{**item, "claim": "Atölye 8 Mayıs'ta açılacak."}]},
         )
         for refs in (
             [],

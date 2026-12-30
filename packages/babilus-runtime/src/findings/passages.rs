@@ -75,7 +75,7 @@ impl Features {
     }
 }
 
-pub(super) fn sentences(body: &str) -> impl Iterator<Item = &str> {
+pub(crate) fn sentences(body: &str) -> impl Iterator<Item = &str> {
     let mut start = 0;
     body.char_indices().filter_map(move |(i, c)| {
         let end = i + c.len_utf8();

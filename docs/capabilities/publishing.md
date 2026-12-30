@@ -22,7 +22,7 @@
 
 ### İki sentetik kabul örneği
 
-Aşağıdaki kayıtlar [ortak test biçimini](PACK.md) kullanır. Metinler kurgusaldır. Beklenen anlam ve kanıtlar değerlendirilir. Birebir ifade eşleşmesi aranmaz.
+Aşağıdaki kayıtlar [ortak test biçimini](PACK.md) kullanır. Metinler kurgusaldır. Beklenen anlam ve kanıtlar değerlendirilir. Örneklerdeki `expected` alanı editörün değerlendirme ölçütüdür. [Çalışan geçit](../development/capability-api.md#kaynaklı-editoryal-özet) seçilen metni kaynaktan doğrudan alır. Çelişki halinde iki kaynağın ifadelerini ayrı maddelerde gösterir.
 
 ```json
 [
