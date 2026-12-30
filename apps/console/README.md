@@ -1,6 +1,6 @@
 # Console
 
-React successor to the [ops console](../ops-console/). It signs people in with their own [console account](../../docs/operations/runbook.md#console-accounts), sets up new accounts, shows gateway readiness, compares local models and manages workspace glossaries and application access. The ops console remains available for other administration.
+React successor to the [ops console](../ops-console/). It signs people in with their own [console account](../../docs/operations/runbook.md#console-accounts), sets up new accounts, shows gateway readiness, compares local models, runs the [Studio workflow](#studio) and manages workspace glossaries and application access. The ops console remains available for other administration.
 
 The [image](Dockerfile) serves the built files with Nginx and forwards `/v1/admin`, `/v1/console` and `/ready` to the gateway's console listener. It holds no credentials. Follow [Console accounts](../../docs/operations/runbook.md#console-accounts) to run it.
 
@@ -38,9 +38,26 @@ The report shows counts next to rates, and each number opens the texts behind it
 
 Only the synthetic set, the answers and the marks are stored. Own texts cannot be added. The thinking text is never stored. The report names the target that had thinking on and its limits. Reports from before this setting show thinking as off, which was always the case.
 
+## Studio
+
+An `operator` or `admin` can open **Studio** at `#studio` to draft and check a Turkish brief. This first workflow runs in the platform playground. It uses the console session, platform defaults and the playground glossary. Workspace keys and workspace glossaries stay separate.
+
+1. Choose **Load example** for two synthetic notices, or enter one to eight approved sources of up to 4,096 Unicode characters each. References such as `source-1@1` identify the inputs within this run.
+2. Choose a local model approved for both steps and select **Run workflow**. The browser calls `publishing.brief` 0.1.0. The gateway copies the selected passages from their sources. Studio checks each claim against its cited source before forwarding it. Review the context and check for later corrections. Insufficient evidence, missing information or an oversized draft stops the workflow before proofreading.
+3. For a complete draft, Studio joins the claims in order with a single newline between them. It uses the first run ID as the document revision for `publishing.proofread` 0.2.0. Only the claims enter the body. Source references and missing information stay out. The second step checks the draft for internal consistency. A reviewer must still verify the facts against the sources.
+4. Read the check status and any marked passages. A missing glossary leaves terms unchecked. An incomplete report identifies its limits. Mark findings **Correct** or **False** for this view. No action changes the source or publishes a result.
+
+Both steps use the existing [playground capability API](../../contracts/openapi.yaml). The gateway checks the session, CSRF token, model and resource limits for each run. A preview grants no access. Each successful step counts as one request, even when the next step fails. Studio never retries or changes models automatically.
+
+Keep Studio open during a run. **Stop workflow** prevents the next step and stops waiting for the current request. A request already sent can still finish on the gateway. Editing inputs, refreshing models or starting again clears the report and marks. Leaving Studio clears the inputs too. There is no background job or saved workflow.
+
+An application can run the same two steps through [the workflow API](../../docs/development/capability-api.md#uygulama-ile-iş-akışı). Its server sends one request using its own application key. The gateway chooses eligible local models according to workspace policy and uses the workspace glossary. Never enter an application key into Studio.
+
 ## Applications
 
 Only an `admin` can open **Applications**. Choose the workspace and **New application**, enter a display name and list exact task names. The proofreading buttons add one version at a time. A permission works only when workspace policy also allows it. See [Application access](../../docs/operations/runbook.md#application-access) for job ownership and key handling.
+
+Choose **Brief and proofread** to add the missing permissions for `publishing.brief` 0.1.0 and `publishing.proofread` 0.2.0. Review the list before saving. These permissions also allow the two individual calls. This shortcut leaves workspace policy unchanged.
 
 Store each new key securely before leaving this page. The list shows key IDs, expiry and last use. Rotation gives the old key 24 hours by default. Revoking a key also stops jobs and callbacks accepted under that key. Disabling an application is reversible. Revoking access permanently retires the entire record.
 

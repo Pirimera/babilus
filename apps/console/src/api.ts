@@ -51,18 +51,36 @@ export type Preview = {
 /** The terminology check of GlossaryFindingReport. */
 export type Terms = { glossary: string | null; status: "complete" | "limit_reached" | "not_configured" };
 
-/** PlaygroundCapabilityResult for a document capability. */
-export type Evaluation = {
+/** PlaygroundCapabilityResult. The output schema belongs to the pinned version. */
+export type PlaygroundResult<T> = {
   model: string;
   duration_ms: number;
-  result: { capability_id: string; version: string; output: Output };
+  result: {
+    run_id: string;
+    capability_id: string;
+    version: string;
+    locale: Language;
+    review_status: "required";
+    decision: { execution: "local"; external_actions: false };
+    output: T;
+  };
+};
+
+export type Evaluation = PlaygroundResult<Output>;
+export type Source = { ref: string; text: string };
+export type Brief = {
+  status: "draft" | "review_required" | "insufficient_evidence";
+  items: { claim: string; evidence: string[] }[];
+  missing: string[];
 };
 
 /** FindingReport or GlossaryFindingReport. Only the second one has a glossary. */
 type Output = {
+  document_revision: string;
+  status: "complete" | "partial";
   findings: Finding[];
   glossary?: string | null;
-  checks?: { terminology?: { status: Terms["status"] } };
+  checks?: { consistency: { status: string; fields: Field[] }; terminology?: { status: Terms["status"] } };
 };
 
 /** EvaluationSet. */
@@ -264,14 +282,39 @@ export async function completeSetup(body: { setup_token: string; password: strin
   await request("POST", "/v1/console/setup/complete", { body });
 }
 
-const PROOFREAD = "/v1/admin/playground/capabilities/publishing.proofread";
+const PACKS = "/v1/admin/playground/capabilities";
+export const BRIEF = "publishing.brief";
+export const PROOFREAD = "publishing.proofread";
+type Pack = typeof BRIEF | typeof PROOFREAD;
 /** 0.2.0 adds the terminology check. Stored comparisons have their own versions. */
 export const VERSIONS = ["0.1.0", "0.2.0"];
 export const PLAYGROUND = "__platform_playground__";
 
 /** Reads configuration only. It calls no model. */
-export async function previewProofread(version: string, signal?: AbortSignal): Promise<Preview> {
-  return (await request("GET", `${PROOFREAD}/versions/${version}`, { signal })).json();
+export async function previewPack(pack: Pack, version: string, signal?: AbortSignal): Promise<Preview> {
+  return (await request("GET", `${PACKS}/${pack}/versions/${version}`, { signal })).json();
+}
+
+export function previewProofread(version: string, signal?: AbortSignal) {
+  return previewPack(PROOFREAD, version, signal);
+}
+
+async function runPack<T>(
+  pack: Pack,
+  model: string,
+  run: object,
+  csrf: string,
+  signal: AbortSignal,
+): Promise<PlaygroundResult<T>> {
+  const answer = await (await request("POST", `${PACKS}/${pack}/run`, { body: { model, run }, csrf, signal })).json();
+  if (answer.model !== model) {
+    throw new ApiError(502, "MODEL_MISMATCH", "Another model answered");
+  }
+  return answer;
+}
+
+export function runBrief(version: string, model: string, sources: Source[], csrf: string, signal: AbortSignal) {
+  return runPack<Brief>(BRIEF, model, { version, locale: "tr", sources, input: {} }, csrf, signal);
 }
 
 export async function runProofread(
@@ -280,16 +323,11 @@ export async function runProofread(
   { title, body }: Text,
   csrf: string,
   signal: AbortSignal,
+  revision = "console",
 ): Promise<Evaluation> {
-  const input = { document_revision: "console", language: "tr", ...(title.trim() && { title }), body };
+  const input = { document_revision: revision, language: "tr", ...(title.trim() && { title }), body };
   const run = { version, locale: "tr", input };
-  const answer: Evaluation = await (
-    await request("POST", `${PROOFREAD}/run`, { body: { model, run }, csrf, signal })
-  ).json();
-  if (answer.model !== model) {
-    throw new ApiError(502, "MODEL_MISMATCH", "Another model answered");
-  }
-  return answer;
+  return runPack<Output>(PROOFREAD, model, run, csrf, signal);
 }
 
 const EVALUATIONS = "/v1/admin/evaluations";

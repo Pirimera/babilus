@@ -1,28 +1,27 @@
 # Babilus roadmap
 
-This page shows the approved order of work. It is a plan and promises no dates. The [HTTP contract](../../contracts/openapi.yaml) and the [service tests](../../tests/README.md) describe current behavior. This page is updated with every group of changes.
+Build the platform through Agents, then tune the models and check each task for regular use. Keep measuring quality throughout development. The [HTTP contract](../../contracts/openapi.yaml) and the [service tests](../../tests/README.md) describe current behavior. Update this page with each group of changes.
 
 | Order | Block | Status |
 | --- | --- | --- |
-| 1 | [First focus: one task](#1-first-focus-one-task) | In progress |
-| 2 | [Core](#2-core) | Done |
-| 3 | [Evaluate](#3-evaluate) | In progress. The tools are done, proofreading quality is open |
-| 4 | [Connect](#4-connect) | Planned, next |
-| 5 | [Studio and workflows](#5-studio-and-workflows) | Planned |
-| 6 | [Hub, MCP and agents](#6-hub-mcp-and-agents) | Planned |
-| Alongside | [Contributions and task quality](#alongside) | In progress |
+| 1 | [Core](#1-core) | Done |
+| 2 | [Evaluate](#2-evaluate) | Tools complete |
+| 3 | [Connect](#3-connect) | First read-only pilot running |
+| 4 | [Studio and workflows](#4-studio-and-workflows) | In progress, current focus |
+| 5 | [Hub](#5-hub) | Planned |
+| 6 | [MCP](#6-mcp) | Planned |
+| 7 | [Agents](#7-agents) | Planned |
+| 8 | [Model and task optimization](#8-model-and-task-optimization) | After platform scope |
+| 9 | [Product acceptance and stability](#9-product-acceptance-and-stability) | Before regular use |
+| Alongside | [Contributions and quality measurement](#alongside) | Ongoing |
 
-## 1. First focus: one task
+## Working rule
 
-**In progress.** Teams that adopt Babilus prove quality on one task before anything broader. The first task is proofreading with `publishing.proofread`. The other blocks open one after another around it.
+Fix access and isolation failures, data loss, outages, GPU contention, contract violations and blocked workflows as they arise. Record individual false warnings, missed contradictions and other task errors for the optimization phase. Use synthetic or approved, de-identified regression cases. Keep private pilot material outside the repository.
 
-**Today.** [Version 0.1.0](../../capabilities/publishing/proofread/README.md) marks contradictions inside one document. [Version 0.2.0](../../capabilities/publishing/proofread-0.2.0/README.md) adds a terminology check. Both are experimental, run [directly or as a job](../development/capability-api.md#metin-içi-tutarlılık-denetimi) and leave every decision to an editor.
+Experimental tasks can inform platform work while quality remains open. Keep human review in place. A successful integration alone cannot establish accuracy or authorize publication.
 
-**Done when**
-
-- One team has tried the task on its own texts, and its editor has accepted the results for regular use against limits set before the trial.
-
-## 2. Core
+## 1. Core
 
 **Done.** A workspace is the only management level for now. The contract calls it a tenant and identifies it by `tenant_id`.
 
@@ -37,9 +36,9 @@ This page shows the approved order of work. It is a plan and promises no dates. 
 - An application key reaches only its own jobs and permitted tasks. The [application access check](../../tests/e2e/check_app_access.py) covers this.
 - An interrupted job or callback finishes after a restart, and the receiver can verify its signature. The [consumer](../../tests/e2e/check_consumer.py) and [restart](../../tests/e2e/check_rollback.py) checks cover this.
 
-## 3. Evaluate
+## 2. Evaluate
 
-**In progress.** The comparison tools are done. Proofreading quality is not yet good enough for editors.
+**Tools complete.** The team can measure proofreading quality and review the results. Editorial acceptance remains open in [phase 9](#9-product-acceptance-and-stability).
 
 **Today**
 
@@ -50,42 +49,65 @@ This page shows the approved order of work. It is a plan and promises no dates. 
 
 **Done when**
 
-- Limits for false warnings and missed contradictions are agreed with an editor before the run, and one approved local model stays within them on a stored set in every repeat.
-- An editor has marked every finding of that comparison.
+- A reviewer can repeat a stored comparison on the same set, inspect individual answers and record a verdict for each finding.
+- The report distinguishes automatic contradiction scores, terminology findings and unfinished checks.
 
-## 4. Connect
+## 3. Connect
 
-**Planned, next.** The next step is the first use by a real application. An application uses a capability through its access record. Babilus knows no particular application, so mapping its data stays in the application. Read-only integrations come first.
+**Pilot running.** One application has used its own access record to check real articles and display findings to an editor without changing the source. The pilot is local to that integration. Its mapping and operational details stay outside this repository.
 
-**Today.** The [capability API](../development/capability-api.md#keşif-ve-çalıştırma) and [access records](../operations/runbook.md#application-access) are available. This repository contains no integration with a particular application.
+**Today.** The application uses the [capability API](../development/capability-api.md#keşif-ve-çalıştırma) and [access records](../operations/runbook.md#application-access). [Proofreading 0.1.0](../../capabilities/publishing/proofread/README.md) checks a document for contradictions. [0.2.0](../../capabilities/publishing/proofread-0.2.0/README.md) adds a terminology check when a glossary is active. Both versions remain experimental.
 
 **Done when**
 
 - One application runs `publishing.proofread` with its own key and shows the findings to an editor without changing the source text.
 - That use needs no code, setting or contract field in Babilus that names the application.
 
-## 5. Studio and workflows
+## 4. Studio and workflows
 
-**Planned.** Single and combined tasks use the same capability contract. Limited agent use is considered later.
+**In progress.** Start with a fixed, read-only workflow in [Console Studio](../../apps/console/README.md#studio). Turn sources into a draft with `publishing.brief@0.1.0`, then check the draft with `publishing.proofread@0.2.0`. Show the sources, the claims and the findings together for review.
 
-**Today.** A capability request or a `capability.run` job runs one capability. An application that needs several steps combines them itself.
+**First implementation.** The console sequences two ordinary playground requests. This lets operators test the handoff with existing model checks and usage counts. The browser must stay open. Each public capability request or `capability.run` job still runs one capability.
+
+**Application access.** The [workflow API](../development/capability-api.md#uygulama-ile-iş-akışı) runs the same handoff in the gateway using the calling application's key. Both steps require exact grants from that application and its workspace. The [regression test](../../tests/parity/check_workflow.py) changes access between steps and checks usage and content-free audit records.
+
+**Next.** Verify the workflow with an approved application on a local model and review the draft, source references and findings together. Keep task quality measurement separate from platform acceptance.
 
 **Done when**
 
-- Two capabilities run as one workflow, and each step uses the same contract as a single call.
-- Permissions are checked at every step, and a denied step starts no model call or later step.
+- Two capabilities run in order with the same contracts as individual calls. Only a valid draft can reach the second step.
+- A denied step starts no model call or later step. Failures and partial checks remain visible. Completed work is counted once per successful step.
+- Reviewers can trace a finding to the draft and its sources. No step publishes or edits the original.
 
-## 6. Hub, MCP and agents
+## 5. Hub
 
-**Planned**, in this order.
+**Planned.** Share [task packages](../capabilities/PACK.md) and accept contributions. The existing `/v1/admin/hub` operations search and download models separately.
 
-**Today.** None of the three exists. The [package format](../capabilities/PACK.md) describes experimental task packages. The `/v1/admin/hub` operations in the contract search and download models and are separate from this plan.
+**Done when** a contributed package shows its version, license and digest and passes the offline checks. Installing it grants no permission.
 
-| Part | Plan | Done when |
-| --- | --- | --- |
-| Hub | Packages, community and contributions | A contributed package shows its version, license and digest and passes the offline checks. Installing it grants no permission. |
-| MCP | Separate permissions for each direction | Incoming and outgoing access are off by default, and tests show that allowing one does not open the other. |
-| Agents | Limited use after workflows | An agent can use only the capabilities it was granted, stops at a set limit, and tests cover both. |
+## 6. MCP
+
+**Planned.** Give incoming and outgoing connections separate permissions.
+
+**Done when** both directions are off by default and tests show that allowing one leaves the other closed.
+
+## 7. Agents
+
+**Planned.** Allow a bounded set of actions through the workflow controls.
+
+**Done when** an agent can use only the capabilities it was granted, stops at a set limit, and tests cover both.
+
+## 8. Model and task optimization
+
+**Planned.** Group the cases collected during platform work by failure type. With reviewers, set limits for false warnings and missed contradictions before comparing candidates. Test model selection, prompt changes and task rules against the same versioned cases, including previously passing cases.
+
+**Done when** the chosen configuration meets the agreed limits in every repeat on the stored set. Report unfinished checks, latency and resource use separately. Retain the previous configuration for rollback.
+
+## 9. Product acceptance and stability
+
+**Planned.** Repeat the full workflow with representative traffic and a team using its own approved inputs. Verify access boundaries, recovery and operation under load on supported profiles.
+
+**Done when** the team accepts the results for regular use against the agreed limits. For proofreading, an editor reviews every finding in the stored comparison and checks for missed contradictions. Record acceptance separately for each task and keep unaccepted tasks experimental.
 
 ## Alongside
 
@@ -94,7 +116,7 @@ These two run next to every block.
 | Work | Today | Done when |
 | --- | --- | --- |
 | Contributions without a server | [Offline examples, package checks and a simulated demo](../../examples/quickstart/README.md) and a [contributor guide](../../CONTRIBUTING.md) | Two people have independently completed the [first run](../../CONTRIBUTING.md#independent-first-runs-and-translation-review), and one outside package change has been reviewed with the offline checks alone. |
-| Quality on a single task | [Stored comparisons](../../apps/console/README.md#comparisons) for proofreading | Each new prompt or model for the task is compared with the current one on the same set before it replaces it. |
+| Quality measurement | [Stored comparisons](../../apps/console/README.md#comparisons) and reviewer feedback | Keep a baseline and regression cases throughout. Compare any replacement prompt or model with the current one on the same set before switching. |
 
 ## Current limits
 

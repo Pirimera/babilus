@@ -5,7 +5,7 @@ mod reread;
 mod schedule;
 mod verification;
 use crate::glossary::{self, Glossary};
-pub(crate) use passages::index;
+pub(crate) use passages::{index, sentences};
 pub(crate) use reread::Reread;
 pub(crate) use schedule::{ScheduleChange, brief_review};
 use serde::{Deserialize, Serialize};
@@ -43,6 +43,15 @@ pub(crate) struct Document {
 }
 
 impl Document {
+    pub(crate) fn draft(document_revision: String, language: String, body: String) -> Self {
+        Self {
+            document_revision,
+            language,
+            title: None,
+            body,
+        }
+    }
+
     pub(crate) fn valid(&self) -> bool {
         (1..=64).contains(&self.document_revision.len())
             && self

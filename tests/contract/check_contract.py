@@ -37,7 +37,28 @@ def operations():
     ):
         code.validate(reason)
     assert not code.is_valid("untrusted worker text")
-    assert len(OPERATIONS) == sum(len(item) for item in SPEC["paths"].values()) == 104
+    workflow = SPEC["paths"]["/v1/workflows/publishing.brief_proofread/run"]["post"]
+    assert workflow["operationId"] == "runBriefProofreadWorkflow"
+    request = schema_validator(schemas["BriefProofreadRequest"])
+    sample = workflow["requestBody"]["content"]["application/json"]["example"]
+    request.validate(sample)
+    for changes in (
+        {"version": "latest"},
+        {"sources": []},
+        {"sources": sample["sources"] * 9},
+        {"sources": [{"ref": "notice", "text": "a"}]},
+        {"model": "other"},
+        {"steps": []},
+        {"tenant_id": None},
+    ):
+        assert not request.is_valid(sample | changes)
+    result = schema_validator(schemas["BriefProofreadResult"])
+    example = workflow["responses"]["200"]["content"]["application/json"]["example"]
+    result.validate(example)
+    assert not result.is_valid(example | {"status": "partial"})
+    assert not result.is_valid(example | {"proofread": None})
+    assert not result.is_valid(example | {"status": "stopped"})
+    assert len(OPERATIONS) == sum(len(item) for item in SPEC["paths"].values()) == 105
     return {
         name: (method.upper(), path) for name, (method, path, _) in OPERATIONS.items()
     }
@@ -233,7 +254,7 @@ async def main():
                                 ), table
                             assert not await redis.keys("queue:jobs:*")
         assert not worker.calls
-    print("104 HTTP operations, route labels, identity and per-tenant rate limits OK")
+    print("105 HTTP operations, route labels, identity and per-tenant rate limits OK")
 
 
 if __name__ == "__main__":

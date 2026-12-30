@@ -53,11 +53,7 @@ BOTH = ("chat", "stream")
 RELEASE_SECONDS = 1
 MODES = ("unset", "ollama", "vllm", "auto")
 PACKS = {
-    "publishing.brief": {
-        "status": "insufficient_evidence",
-        "items": [],
-        "missing": ["Tarih"],
-    },
+    "publishing.brief": {"decision": "unsupported", "selected": []},
     "publishing.proofread": {"findings": []},
 }
 ENRICHED = {
@@ -197,7 +193,7 @@ def protocol(engine):
     yield from case("reasoning-only", answer(*HIDDEN_PARTS), apis=("text",))
     enriched = json.dumps(ENRICHED, ensure_ascii=False)
     yield from case("enrich", answer(enriched), enriched, ("job",))
-    # Only the review of one document sends its own reply schema to Ollama.
+    # Both packs send the worker a response schema chosen by the gateway.
     for name, reply in PACKS.items():
         output = json.dumps(reply)
         yield from case(name, answer(output), output, ("pack",), body={"pack": name})

@@ -96,6 +96,55 @@ async def untouched(db, redis):
     return await db.fetch("SELECT * FROM tenant_policies ORDER BY tenant_id")
 
 
+async def studio(client, db, worker):
+    """The two ordinary playground calls used by Studio on both database histories."""
+    brief = "/v1/admin/playground/capabilities/publishing.brief"
+    source = {"ref": "source-1@1", "text": "Atölye cumartesi açılacak."}
+    draft = {
+        "status": "draft",
+        "items": [{"claim": source["text"], "evidence": [source["ref"]]}],
+        "missing": [],
+    }
+    usage = "SELECT request_count FROM usage_daily WHERE tenant_id='__platform_playground__'"
+    count = await db.fetchval(usage)
+    start = len(worker.payloads)
+    worker.replies[MODEL] = completed(
+        MODEL, output='{"decision":"supported","selected":[1]}'
+    )
+    first = await client.post(brief + "/run", json=body(MODEL, {}, sources=[source]))
+    assert first.status_code == 200, first.text
+    result = first.json()["result"]
+    assert result["output"] == draft and result["review_status"] == "required"
+    assert len(worker.payloads) == start + 1
+    document = {
+        "document_revision": result["run_id"],
+        "language": "tr",
+        "body": "\n".join(item["claim"] for item in result["output"]["items"]),
+    }
+    # A successful draft confers no right to use another target.
+    denied = await client.post(
+        BASE + "/run", json=body("tool-model", document, version="0.2.0")
+    )
+    assert denied.status_code == 403
+    assert denied.json()["detail"]["error"]["code"] == "TARGET_NOT_ALLOWED"
+    assert len(worker.payloads) == start + 1
+    assert await db.fetchval(usage) == count + 1
+
+    worker.replies[MODEL] = completed(MODEL, output='{"findings":[]}')
+    second = await client.post(
+        BASE + "/run", json=body(MODEL, document, version="0.2.0")
+    )
+    assert second.status_code == 200, second.text
+    report = second.json()["result"]
+    assert report["review_status"] == "required"
+    assert report["output"]["document_revision"] == result["run_id"]
+    assert report["output"]["checks"]["consistency"]["status"] == "complete"
+    assert report["output"]["checks"]["terminology"]["status"] == "not_configured"
+    assert len(worker.payloads) == start + 2
+    assert await db.fetchval(usage) == count + 2
+    assert "Atölye" not in str(await db.fetch("SELECT * FROM audit_log"))
+
+
 async def exercise(service, keys, worker):
     _, url, db, redis = service
     admin = {"Authorization": "Bearer " + keys["admin"]}
@@ -224,6 +273,9 @@ async def exercise(service, keys, worker):
             )
             == 4
         )
+
+        await studio(client, db, worker)
+        assert await untouched(db, redis) == before
 
         # An application cannot choose a model, with its own key or in the request.
         start = len(worker.payloads)

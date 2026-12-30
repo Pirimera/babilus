@@ -156,6 +156,14 @@ def compile_registry(root: Path = ROOT) -> dict[str, Any]:
             raise PackError("unapproved pack revision or execution requirements")
         # Both functions describe behaviour already reviewed in the Rust runtime.
         detail = (_evidence if evidence else _findings)(pack, schemas)
+        behavior = pack.manifest.get("result", {"behavior": EVIDENCE})
+        # Only the reviewed editorial brief uses passage selection. The legal
+        # and other evidence packs retain their own model response format.
+        if (name, version) == ("publishing.brief", "0.1.0"):
+            behavior = {"behavior": "extractive_draft"}
+            detail["limitations"].append(
+                "Claims are selected source passages. Check context and currency."
+            )
         request = detail.pop("request")
         output = pack.schema("output")
         output.pop("$schema", None)
@@ -166,7 +174,7 @@ def compile_registry(root: Path = ROOT) -> dict[str, Any]:
         result[f"capability.{name}@{version}"] = seal(
             {
                 "sha256": digest,
-                "result": pack.manifest.get("result", {"behavior": EVIDENCE}),
+                "result": behavior,
                 "prompts": dict(pack.prompts),
                 "detail": {
                     "capability": {

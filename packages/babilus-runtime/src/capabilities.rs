@@ -1,6 +1,8 @@
 //! Tenant-scoped local capabilities. Pinned packs select a reviewed behaviour as data.
+mod brief;
 mod evaluate;
 mod evaluations;
+mod workflow;
 
 use crate::{
     Error, Gateway,
@@ -53,6 +55,7 @@ static SUMMARY_DETAIL: LazyLock<Value> = LazyLock::new(|| {
 #[serde(tag = "behavior", rename_all = "snake_case")]
 enum Behavior {
     EvidenceDraft,
+    ExtractiveDraft,
     DocumentFindings(Rules),
     /// The rules bind the model. Terminology is added by the glossary check.
     GlossaryFindings(Rules),
@@ -147,6 +150,9 @@ impl Pack {
         babilus_core::compact(&self.data, &mut canonical);
         // Stored comparisons must not resume with different worker instructions
         // even when the signed-off pack itself has not changed.
+        if matches!(self.behavior, Behavior::ExtractiveDraft) {
+            brief::pin(&mut canonical);
+        }
         if let Behavior::DocumentFindings(rules) | Behavior::GlossaryFindings(rules) =
             &self.behavior
         {
@@ -186,11 +192,13 @@ impl Pack {
     fn accepts(&self, input: &Input) -> bool {
         matches!(
             (&self.behavior, input),
-            (Behavior::EvidenceDraft, Input::Empty {})
-                | (
-                    Behavior::DocumentFindings(_) | Behavior::GlossaryFindings(_),
-                    Input::Document(_)
-                )
+            (
+                Behavior::EvidenceDraft | Behavior::ExtractiveDraft,
+                Input::Empty {}
+            ) | (
+                Behavior::DocumentFindings(_) | Behavior::GlossaryFindings(_),
+                Input::Document(_)
+            )
         )
     }
 
@@ -202,6 +210,8 @@ impl Pack {
             Behavior::EvidenceDraft => {
                 babilus_core::compact(&self.detail()["output_schema"], &mut text)
             }
+            // The public draft format is assembled after selection, never generated.
+            Behavior::ExtractiveDraft => text = brief::INSTRUCTION.to_owned(),
             Behavior::DocumentFindings(rules) | Behavior::GlossaryFindings(rules) => {
                 let Input::Document(document) = &request.input else {
                     return None;
@@ -226,10 +236,11 @@ impl Pack {
         })
     }
 
-    /// The engine enforces this format. Other behaviours keep the general JSON mode.
+    /// The engine constrains generation. The gateway still validates every reply.
     fn reply_schema(&self) -> Option<Value> {
         match &self.behavior {
             Behavior::EvidenceDraft => None,
+            Behavior::ExtractiveDraft => Some(brief::schema()),
             Behavior::DocumentFindings(rules) | Behavior::GlossaryFindings(rules) => {
                 Some(findings::reply_schema(rules))
             }
@@ -238,6 +249,9 @@ impl Pack {
 
     fn decode(&self, request: &Run, raw: &str) -> Result<Value, &'static str> {
         match (&self.behavior, &request.input) {
+            (Behavior::ExtractiveDraft, Input::Empty {}) => {
+                brief::output(request, raw).ok_or(REFUSED)
+            }
             (Behavior::EvidenceDraft, Input::Empty {}) => {
                 let refs: Vec<_> = request.references();
                 evidence_output(raw, &refs.iter().map(String::as_str).collect::<Vec<_>>())
@@ -253,11 +267,13 @@ impl Pack {
 
     fn code(&self, output: &Value) -> &'static str {
         match self.behavior {
-            Behavior::EvidenceDraft => match output["status"].as_str() {
-                Some("draft") => "EVIDENCE_DRAFT",
-                Some("review_required") => "REVIEW_REQUIRED",
-                _ => "INSUFFICIENT_EVIDENCE",
-            },
+            Behavior::EvidenceDraft | Behavior::ExtractiveDraft => {
+                match output["status"].as_str() {
+                    Some("draft") => "EVIDENCE_DRAFT",
+                    Some("review_required") => "REVIEW_REQUIRED",
+                    _ => "INSUFFICIENT_EVIDENCE",
+                }
+            }
             Behavior::DocumentFindings(_) | Behavior::GlossaryFindings(_) => {
                 if output["status"] == "partial" {
                     "PARTIAL_RESULT"
@@ -290,6 +306,10 @@ pub fn routes() -> Router<Gateway> {
             get(detail),
         )
         .route("/v1/capabilities/{capability_id}/run", post(run))
+        .route(
+            "/v1/workflows/publishing.brief_proofread/run",
+            post(workflow::run),
+        )
         .merge(evaluate::routes())
         .merge(evaluations::routes())
 }
@@ -572,11 +592,24 @@ async fn run(
     if let Some(supplied) = &request.tenant_id {
         require_tenant_match(&policy, supplied)?;
     }
-    let key = format!("capability.{id}@{}", request.version);
     let run_id = Uuid::new_v4().to_string();
+    run_live(&app, &policy, &id, &request, &run_id)
+        .await
+        .map(Json)
+}
+
+/// A standalone call and each workflow step have the same admission, ledger and usage.
+async fn run_live(
+    app: &Gateway,
+    policy: &Value,
+    id: &str,
+    request: &Run,
+    run_id: &str,
+) -> Result<Value, Error> {
+    let key = format!("capability.{id}@{}", request.version);
     let started = std::time::Instant::now();
     let mut trace = crate::text::RunTrace::default();
-    let result = execute(&app, &policy, &id, &request, Scope::Live, &mut trace).await;
+    let result = execute(app, policy, id, request, Scope::Live, &mut trace).await;
     let owner = policy["tenant_id"].as_str().ok_or_else(Error::backend)?;
     let ledger = std::env::var("BABILUS_RUN_LEDGER").as_deref() == Ok("1");
     let recorded = if ledger
@@ -627,11 +660,9 @@ async fn run(
         ));
     }
     if let Some(write) = cache {
-        write.publish(&app).await;
+        write.publish(app).await;
     }
-    Ok(Json(envelope(
-        &run_id, &id, &request, output, code, &decision,
-    )))
+    Ok(envelope(run_id, id, request, output, code, &decision))
 }
 
 fn envelope(
@@ -847,12 +878,17 @@ async fn answer(
             .await;
         }
         let index = long.map(findings::index);
+        let material = if matches!(pack.behavior, Behavior::ExtractiveDraft) {
+            brief::material(&request.sources)
+        } else {
+            request.material(index.as_deref(), prompt.schedule_change.as_ref())
+        };
         let first = crate::text::run_capability(
             app,
             policy,
             owner,
             &request.locale,
-            &request.material(index.as_deref(), prompt.schedule_change.as_ref()),
+            &material,
             &scope,
             trace,
         )
