@@ -2,6 +2,7 @@
 mod brief;
 mod evaluate;
 mod evaluations;
+mod mcp;
 mod workflow;
 
 use crate::{
@@ -301,6 +302,10 @@ pub fn routes() -> Router<Gateway> {
     Router::new()
         .route("/v1/runs/{run_id}/outcomes", post(outcome))
         .route("/v1/capabilities", get(list))
+        .route(
+            "/v1/mcp/authorize",
+            post(mcp::authorize).layer(axum::extract::DefaultBodyLimit::max(2048)),
+        )
         .route(
             "/v1/capabilities/{capability_id}/versions/{version}",
             get(detail),

@@ -58,6 +58,7 @@ tags:
   - name: health
   - name: capabilities
   - name: workflows
+  - name: mcp
   - name: text
   - name: vision
   - name: audio
@@ -259,6 +260,63 @@ paths:
           $ref: "#/components/responses/InferenceForbidden"
         "404":
           $ref: "#/components/responses/CapabilityNotFound"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+
+  /v1/mcp/authorize:
+    post:
+      tags: [mcp]
+      operationId: authorizeMcp
+      summary: Check current application access for one MCP direction
+      description: |
+        Requires a live application key. Both identifiers must match the authenticated
+        record. Both workspace features and application permissions must explicitly
+        grant mcp.incoming or mcp.outgoing for the requested direction.
+        A successful decision applies to the current check only. Never cache it.
+        Incoming checks return only active runtime packages with exact capability
+        grants at both levels. Outgoing discovery returns no packages. Neither check
+        authorizes inference, tool execution or contacting a peer. No job is created.
+        Uses the workspace rate limit and checks maintenance and quota without
+        consuming inference usage. The JSON body is limited to 2048 bytes.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CapabilityTenant"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/McpAccessRequest"}
+            example: {tenant_id: example, access_id: "28bd45ce-61a2-41b0-b957-c6cffb06f207", direction: incoming}
+      responses:
+        "200":
+          description: Current permission for the authenticated application only.
+          headers:
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/McpAccessDecision"}
+              example:
+                tenant_id: example
+                access_id: "28bd45ce-61a2-41b0-b957-c6cffb06f207"
+                direction: incoming
+                allowed: true
+                packages: []
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Disabled access, identity mismatch, missing direction grant or workspace key.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/HTTPErrorResponse"}
+              example:
+                detail:
+                  error: {code: FEATURE_DISABLED, message: MCP direction not allowed}
         "422":
           $ref: "#/components/responses/InvalidRequest"
         "429":
@@ -4692,6 +4750,35 @@ components:
               entry_ids: {type: array, minItems: 2, maxItems: 2, items: {type: string}}
               reason: {enum: [SAME_VARIANT, PREFERRED_IS_VARIANT, EXCEPTION_IS_VARIANT]}
         entries: {type: array, items: {$ref: "#/components/schemas/GlossaryEntry"}}
+    McpAccessRequest:
+      type: object
+      additionalProperties: false
+      required: [tenant_id, access_id, direction]
+      properties:
+        tenant_id: {type: string, minLength: 1}
+        access_id: {type: string, format: uuid}
+        direction: {type: string, enum: [incoming, outgoing]}
+    McpAccessDecision:
+      type: object
+      additionalProperties: false
+      required: [tenant_id, access_id, direction, allowed, packages]
+      properties:
+        tenant_id: {type: string, minLength: 1}
+        access_id: {type: string, format: uuid}
+        direction: {type: string, enum: [incoming, outgoing]}
+        allowed: {type: boolean, const: true}
+        packages:
+          type: array
+          uniqueItems: true
+          items:
+            type: object
+            additionalProperties: false
+            required: [permission, sha256]
+            properties:
+              permission: {type: string, pattern: '^capability[.][a-z0-9_]+[.][a-z0-9_]+@[0-9]+[.][0-9]+[.][0-9]+$'}
+              sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+      if: {properties: {direction: {const: outgoing}}}
+      then: {properties: {packages: {maxItems: 0}}}
     AppAccessName:
       type: string
       minLength: 1
@@ -4705,7 +4792,8 @@ components:
       uniqueItems: true
       items: {type: string, pattern: '^[a-z0-9_.@-]{1,128}$'}
       description: |
-        Exact tasks and capability versions, using the feature names of the tenant policy.
+        Exact tasks, capability versions and MCP directions use the feature names of the tenant policy.
+        mcp.incoming and mcp.outgoing are independent and require matching workspace grants.
         Examples are chat_completions, text_summarize, text_embed, content_enrich,
         vision_analyze, labels, ocr, recognize, transform, video_keyframe, audio_tts and
         capability.publishing.proofread@0.1.0. A request needs every task it selects, so
@@ -6396,6 +6484,8 @@ components:
             tts: {type: boolean}
             transform: {type: boolean}
             video_keyframe: {type: boolean}
+            mcp.incoming: {type: boolean, default: false, description: "Read granted package metadata over local MCP."}
+            mcp.outgoing: {type: boolean, default: false, description: "Discover tools on an operator-approved local MCP peer."}
             capability.run: {type: boolean, description: "Global capability switch. Still requires an explicit version grant."}
             capability.evidence.quote@1.0.0: {type: boolean, default: false}
             capability.text.summarize@1.0.0: {type: boolean, default: false}
@@ -7418,6 +7508,7 @@ components:
                 - TENANT_NOT_SYNCED
                 - ACCESS_DISABLED
                 - APPLICATION_KEY_REQUIRED
+                - ACCESS_MISMATCH
                 - ACCESS_NOT_FOUND
                 - ACCESS_REVOKED
                 - ROTATION_IN_PROGRESS

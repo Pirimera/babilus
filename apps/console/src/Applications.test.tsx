@@ -135,6 +135,25 @@ it("adds only missing workflow permissions and leaves existing grants intact unt
   await waitFor(() => expect(writes).toEqual([["PATCH", BASE + "/app", "csrf", { permissions }]]));
 });
 
+it("edits MCP directions independently and leaves workspace policy and existing tasks intact", async () => {
+  const { writes } = open("admin", { ...record(), permissions: [PERMISSION, "mcp.incoming"] });
+  await screen.findByText("Editor");
+  press("Edit access");
+  const incoming = screen.getByRole("checkbox", { name: /Incoming MCP/ });
+  const outgoing = screen.getByRole("checkbox", { name: /Outgoing MCP/ });
+  expect(incoming).toHaveProperty("checked", true);
+  expect(outgoing).toHaveProperty("checked", false);
+  fireEvent.click(outgoing);
+  expect(incoming).toHaveProperty("checked", true);
+  fireEvent.click(incoming);
+  expect(outgoing).toHaveProperty("checked", true);
+  expect(writes).toEqual([]);
+  press("Save changes");
+  await waitFor(() => expect(writes).toEqual([
+    ["PATCH", BASE + "/app", "csrf", { permissions: [PERMISSION, "mcp.outgoing"] }],
+  ]));
+});
+
 it("updates permissions, disables and enables access with explicit confirmation", async () => {
   const { writes } = open("admin", record());
   await screen.findByText("Editor");

@@ -8,8 +8,8 @@ Build the platform through Agents, then tune the models and check each task for 
 | 2 | [Evaluate](#2-evaluate) | Tools complete |
 | 3 | [Connect](#3-connect) | First read-only pilot running |
 | 4 | [Studio and workflows](#4-studio-and-workflows) | First read-only workflow verified |
-| 5 | [Hub](#5-hub) | Offline workflow verified, current focus |
-| 6 | [MCP](#6-mcp) | Planned |
+| 5 | [Hub](#5-hub) | Offline workflow verified |
+| 6 | [MCP](#6-mcp) | In progress, current focus |
 | 7 | [Agents](#7-agents) | Planned |
 | 8 | [Model and task optimization](#8-model-and-task-optimization) | After platform scope |
 | 9 | [Product acceptance and stability](#9-product-acceptance-and-stability) | Before regular use |
@@ -91,7 +91,11 @@ Experimental tasks can inform platform work while quality remains open. Keep hum
 
 ## 6. MCP
 
-**Planned.** Give incoming and outgoing connections separate permissions.
+**Read-only access implemented.** The [local stdio adapter](../development/mcp.md) requires matching workspace and application grants plus explicit local permission. Incoming clients see metadata only for granted, active package versions with matching digests. Outgoing discovery lists tool names on a locally approved server.
+
+**Verified locally.** [Adapter checks](../../tools/ci/test_mcp_stdio.py) cover the closed defaults and invalid decisions. [Gateway comparisons](../../tests/parity/check_mcp.py) cover both database histories, application isolation, permission removal during a session, credential revocation and content-free audit events.
+
+**Next.** Review the read-only integration with an approved application. Keep outbound tool execution, model calls and external actions disabled in the adapter.
 
 **Done when** both directions are off by default and tests show that allowing one leaves the other closed.
 
