@@ -315,6 +315,10 @@ pub fn routes() -> Router<Gateway> {
             "/v1/workflows/publishing.brief_proofread/run",
             post(workflow::run),
         )
+        .route(
+            "/v1/agents/publishing.review/run",
+            post(workflow::run_agent),
+        )
         .merge(evaluate::routes())
         .merge(evaluations::routes())
 }

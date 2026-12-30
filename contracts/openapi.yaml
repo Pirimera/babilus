@@ -58,6 +58,7 @@ tags:
   - name: health
   - name: capabilities
   - name: workflows
+  - name: agents
   - name: mcp
   - name: text
   - name: vision
@@ -321,6 +322,99 @@ paths:
           $ref: "#/components/responses/InvalidRequest"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/InferenceUnavailable"
+
+  /v1/agents/publishing.review/run:
+    post:
+      tags: [agents]
+      operationId: runPublishingReviewAgent
+      summary: Review sources with a bounded read-only application agent
+      description: |
+        Requires an application key. Both the workspace and the application must
+        explicitly grant agent.publishing.review@0.1.0 and the exact capabilities
+        the run can use. With max_steps 1 the only action is publishing.brief@0.1.0.
+        With max_steps 2 the gateway also requires publishing.proofread@0.2.0
+        before starting. A missing agent grant returns 403 FEATURE_DISABLED.
+        The optional tenant_id must match the authenticated workspace.
+
+        Each step is a single synchronous capability run with the same limits,
+        local execution, usage and review rules as runBriefProofreadWorkflow.
+        A brief requiring review or more evidence stops immediately. A supported
+        draft stops with STEP_LIMIT if no step remains. Otherwise the gateway
+        rechecks the original key and both grant sets before proofreading.
+        Only cited claims cross steps. No model selects actions. No callbacks,
+        external tools, publishing or background jobs. A retry is a new run.
+        Failure returns the ordinary error without intermediate content. Completed
+        steps still count towards usage.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CapabilityTenant"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviewAgentRequest"
+            example:
+              version: "0.1.0"
+              max_steps: 1
+              locale: tr
+              sources: [{ref: "notice@1", text: "Atölye cumartesi açılacak."}]
+      responses:
+        "200":
+          description: Bounded run for human review, including early stops
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReviewAgentResult"
+              example:
+                agent_id: publishing.review
+                version: "0.1.0"
+                run_id: "e36f520f-1622-4c39-bf4c-05f6cce117f4"
+                max_steps: 1
+                steps_used: 1
+                status: stopped
+                stop_reason: STEP_LIMIT
+                review_status: required
+                brief:
+                  run_id: "a6e5617d-435f-4efa-912f-7980979e1b35"
+                  capability_id: publishing.brief
+                  version: "0.1.0"
+                  locale: tr
+                  output:
+                    status: draft
+                    items: [{claim: "Atölye cumartesi açılacak.", evidence: ["notice@1"]}]
+                    missing: []
+                  review_status: required
+                  decision: {code: EVIDENCE_DRAFT, execution: local, external_actions: false}
+                proofread: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Missing agent grant, wrong credential type, disabled access or tenant mismatch
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
+              example:
+                detail:
+                  error: {code: FEATURE_DISABLED, message: Review agent not allowed}
+        "404":
+          $ref: "#/components/responses/CapabilityNotFound"
+        "409":
+          $ref: "#/components/responses/GlossaryRequired"
+        "422":
+          $ref: "#/components/responses/InvalidRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "502":
+          description: Invalid local reply or inference failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPErrorResponse"
         "503":
           $ref: "#/components/responses/InferenceUnavailable"
 
@@ -5156,6 +5250,64 @@ components:
             anyOf:
               - properties: {consistency: {properties: {status: {enum: [timeout, failed, invalid_reply]}}}}
               - properties: {terminology: {properties: {status: {const: limit_reached}}}}
+    ReviewAgentRequest:
+      type: object
+      additionalProperties: false
+      required: [version, max_steps, locale, sources]
+      properties:
+        version: {const: "0.1.0"}
+        max_steps: {type: integer, enum: [1, 2]}
+        locale: {enum: [tr, en]}
+        tenant_id: {type: string, minLength: 1}
+        sources:
+          type: array
+          minItems: 1
+          maxItems: 8
+          items: {$ref: "#/components/schemas/QuoteSource"}
+    ReviewAgentResult:
+      type: object
+      additionalProperties: false
+      required: [agent_id, version, run_id, max_steps, steps_used, review_status, status, brief, proofread]
+      properties:
+        agent_id: {const: publishing.review}
+        version: {const: "0.1.0"}
+        run_id: {type: string, format: uuid}
+        max_steps: {type: integer, enum: [1, 2]}
+        steps_used: {type: integer, enum: [1, 2]}
+        review_status: {const: required}
+        status: {enum: [complete, partial, stopped]}
+        stop_reason: {enum: [STEP_LIMIT, REVIEW_REQUIRED, INSUFFICIENT_EVIDENCE, DRAFT_TOO_LONG]}
+        brief: {$ref: "#/components/schemas/BriefProofreadResult/properties/brief"}
+        proofread: {$ref: "#/components/schemas/BriefProofreadResult/properties/proofread"}
+      if: {properties: {status: {const: stopped}}}
+      then:
+        required: [stop_reason]
+        properties: {steps_used: {const: 1}, proofread: {type: "null"}}
+        oneOf:
+          - properties:
+              stop_reason: {const: STEP_LIMIT}
+              max_steps: {const: 1}
+              brief: {properties: {output: {properties: {status: {const: draft}}}}}
+          - properties:
+              stop_reason: {const: DRAFT_TOO_LONG}
+              max_steps: {const: 2}
+              brief: {properties: {output: {properties: {status: {const: draft}}}}}
+          - properties:
+              stop_reason: {const: REVIEW_REQUIRED}
+              brief: {properties: {output: {properties: {status: {const: review_required}}}}}
+          - properties:
+              stop_reason: {const: INSUFFICIENT_EVIDENCE}
+              brief: {properties: {output: {properties: {status: {const: insufficient_evidence}}}}}
+      else:
+        not: {required: [stop_reason]}
+        properties:
+          steps_used: {const: 2}
+          max_steps: {const: 2}
+          brief: {properties: {output: {properties: {status: {const: draft}}}}}
+          proofread: {type: object}
+        if: {properties: {status: {const: partial}}}
+        then: {properties: {proofread: {properties: {output: {properties: {status: {const: partial}}}}}}}
+        else: {properties: {proofread: {properties: {output: {properties: {status: {const: complete}}}}}}}
     BriefProofreadRequest:
       type: object
       additionalProperties: false
