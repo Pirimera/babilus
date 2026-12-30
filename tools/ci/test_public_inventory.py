@@ -121,6 +121,14 @@ class PublicInventoryTests(unittest.TestCase):
             len(report["dependencies"]["python_external"]),
         )
 
+    def test_pillow_source_requires_reviewed_archive_and_hash(self) -> None:
+        locks = {name: (self.root / name).read_bytes() for name in audit.LOCKS}
+        self.assertIn("pillow@13.1.0.dev0", audit.dependencies(locks)["python_external"])
+        for pin in (audit.PILLOW_FIX, audit.PILLOW_HASH):
+            with self.subTest(pin=pin), self.assertRaisesRegex(ValueError, "Unreviewed"):
+                modified = locks["uv.lock"].replace(pin.encode(), b"unreviewed")
+                audit.dependencies({**locks, "uv.lock": modified})
+
     def test_missing_notice_blocks_source_review(self) -> None:
         self.git("rm", "NOTICE")
         self.commit()

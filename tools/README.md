@@ -48,6 +48,16 @@ Run `python3 deploy/install/init-job-keys.py` for a fresh development database. 
 
 Run [sync-python.py](dev/sync-python.py) from the repository root with Python 3.11 or newer. The [root manifest](../pyproject.toml) pins uv. The installer reuses that version or installs it temporarily using pip. It selects a 3.11 interpreter for each service. The [lockfile](../uv.lock) contains the resolved versions and hashes for eight workers, training and check tools. The installer stops if a manifest no longer matches the lock.
 
+Until Pillow 13.1.0 ships, the lock pins the [upstream ImageMath fix](https://github.com/python-pillow/Pillow/pull/10641) by commit and SHA-256. Linux image workers and the Linux integration tests build Pillow from source. On Ubuntu 24.04, install these packages before syncing those environments or the development tools.
+
+```bash
+sudo apt-get update
+sudo apt-get install --no-install-recommends build-essential pkg-config libjpeg-dev zlib1g-dev \
+  libwebp-dev libtiff-dev libavif-dev libfreetype-dev liblcms2-dev
+```
+
+When fixed wheels are available, update the Pillow minimums, remove the source override and its inventory allowlist, regenerate the lock and retire the temporary build dependencies. Keep the codec checks and run the audits without exemptions.
+
 Each service owns a dedicated `.venv`. Sync can replace the interpreter and remove undeclared packages in that directory. Use `--environment /path/to/dedicated/venv` to target a separate deployment directory. Worker modules currently share the top-level name `src`. Run them from their own directories. The installer uses `--no-install-project` for the selected service. It installs [babilus-shared](../packages/babilus-shared/) as a wheel with `--no-editable`. After changing shared code, sync each affected environment again and restart the service. Omit `--dev` for a runtime-only environment.
 
 ```bash

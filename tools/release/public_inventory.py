@@ -21,6 +21,9 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 REGISTRY = "config/models/registry.yaml"
 LOCKS = ("uv.lock", "Cargo.lock")
+# Only the reviewed ImageMath fix may come from outside PyPI until Pillow 13.1.0.
+PILLOW_FIX = "https://github.com/python-pillow/Pillow/archive/f1d7ae17507a9131ee5f7599dd045a6ef4d40e08.tar.gz"
+PILLOW_HASH = "sha256:df52016021bf423b62e56a09d5feb303d3ff429c320df4b2dbe7dff6bff25e05"
 # Pin the reviewed examples independently of the installer contents.
 PACKS = {
     "capabilities/finance/invoice_match": "21f20062f44864ac7840756ed1dc62fb9729e552ccc873bc6381567186c156ad",
@@ -257,13 +260,19 @@ def dependencies(files: dict[str, bytes]) -> dict[str, list[str]]:
                 local = "editable" in source or (
                     source == {"virtual": "tools"} and package["name"] == "babilus-tools"
                 )
-                registry = source.get("registry") == "https://pypi.org/simple"
+                external_source = source == {"registry": "https://pypi.org/simple"} or (
+                    package["name"] == "pillow"
+                    and package["version"] == "13.1.0.dev0"
+                    and source == {"url": PILLOW_FIX}
+                    and package.get("sdist") == {"hash": PILLOW_HASH}
+                    and not package.get("wheels")
+                )
             else:
                 local = source is None
-                registry = (
+                external_source = (
                     source == "registry+https://github.com/rust-lang/crates.io-index"
                 )
-            if local == registry or not all(
+            if local == external_source or not all(
                 re.fullmatch(r"[a-zA-Z0-9.+_-]+", package[key])
                 for key in ("name", "version")
             ):

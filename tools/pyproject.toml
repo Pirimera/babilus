@@ -12,7 +12,10 @@ dependencies = [
 dev = [
     "pytest>=8.3.0", "pytest-asyncio>=0.24.0", "fakeredis>=2.26.0",
     "jsonschema>=4.23.0", "openapi-spec-validator>=0.7.2",
-    "httpx>=0.27.0", "pillow>=10.0.0", "fastapi>=0.118.0", "uvicorn>=0.32.0",
+    "httpx>=0.27.0", "fastapi>=0.118.0", "uvicorn>=0.32.0",
+    # Image fixtures run on Linux. Other hosts only type-check the shared media code.
+    "pillow>=13.1.0.dev0; sys_platform == 'linux'",
+    "types-Pillow==10.2.0.20240822; sys_platform != 'linux'",
     "mypy>=1.13.0", "types-PyYAML>=6.0.12", "asyncpg-stubs",
 ]
 
