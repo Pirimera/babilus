@@ -1,5 +1,5 @@
-//! Non-streaming worker transport. The caller's deadline includes admission,
-//! receiving the entire bounded response and validating the result.
+//! Non-streaming worker transport. Interactive calls have one deadline.
+//! Queued jobs can wait for the device before starting their worker deadline.
 use crate::Gateway;
 use axum::http::header;
 use reqwest::Response;
@@ -46,26 +46,44 @@ pub(crate) async fn infer(
     payload: &impl Serialize,
     budget: Duration,
 ) -> Result<Vec<u8>, Failure> {
+    admit(app, service, budget).await?.infer(payload).await
+}
+
+pub(crate) struct Admitted {
+    request: reqwest::RequestBuilder,
+    permit: crate::gpu::Permit,
+}
+
+pub(crate) async fn admit(
+    app: &Gateway,
+    service: &str,
+    budget: Duration,
+) -> Result<Admitted, Failure> {
     let worker = app.workers.url(service).ok_or(Failure::Unavailable)?;
-    let mut permit = crate::gpu::acquire(app, service, budget)
+    let permit = crate::gpu::acquire(app, service, budget)
         .await
         .map_err(|_| Failure::Unavailable)?;
     let request = app
         .http
         .post(format!("{worker}/infer"))
-        .header(header::ACCEPT_ENCODING, "identity")
-        .json(payload)
-        .send();
-    let response = permit
-        .run(request)
-        .await
-        .map_err(|_| Failure::Unavailable)?
-        .map_err(|_| Failure::Unavailable)?;
-    if !response.status().is_success() {
-        return Err(Failure::Unavailable);
+        .header(header::ACCEPT_ENCODING, "identity");
+    Ok(Admitted { request, permit })
+}
+
+impl Admitted {
+    pub(crate) async fn infer(mut self, payload: &impl Serialize) -> Result<Vec<u8>, Failure> {
+        let response = self
+            .permit
+            .run(self.request.json(payload).send())
+            .await
+            .map_err(|_| Failure::Unavailable)?
+            .map_err(|_| Failure::Unavailable)?;
+        if !response.status().is_success() {
+            return Err(Failure::Unavailable);
+        }
+        self.permit
+            .run(bounded(response, MAX_RESPONSE))
+            .await
+            .map_err(|_| Failure::Unavailable)?
     }
-    permit
-        .run(bounded(response, MAX_RESPONSE))
-        .await
-        .map_err(|_| Failure::Unavailable)?
 }

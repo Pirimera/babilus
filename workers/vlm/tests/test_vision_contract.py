@@ -244,6 +244,7 @@ def test_vllm_receives_the_registered_model_and_inline_bytes(
     assert post.await_args.args[0].endswith("/v1/chat/completions")
     payload = json.loads(post.await_args.kwargs["content"])
     assert payload["model"] == "registered-id"
+    assert "response_format" not in payload and "max_tokens" not in payload
     assert payload["messages"][0]["content"] == [
         {
             "type": "image_url",
@@ -251,6 +252,28 @@ def test_vllm_receives_the_registered_model_and_inline_bytes(
         },
         {"type": "text", "text": "Inspect"},
     ]
+
+
+def test_vllm_label_generation_is_bounded_and_still_requires_a_complete_reply(
+    vllm, image_base64
+) -> None:
+    labels = '[{"name":"tree","confidence":0.9}]'
+    result, post = vllm(_choice(labels), image_base64, task="labels")
+    assert result.json()["labels"] == json.loads(labels)
+    payload = json.loads(post.await_args.kwargs["content"])
+    assert payload["max_tokens"] == 768
+    fmt = payload["response_format"]
+    assert fmt["type"] == "json_schema"
+    schema = fmt["json_schema"]["schema"]
+    assert schema["type"] == "array" and schema["maxItems"] == 15
+    assert "name" in schema["items"]["required"]
+    for invalid in (
+        _choice(labels, "length"),
+        _choice('[{"name":"tree","confidence":2}]'),
+    ):
+        result, _ = vllm(invalid, image_base64, task="labels")
+        assert result.json()["error"] == "INVALID_RESPONSE"
+        assert "labels" not in result.json()
 
 
 def test_a_job_without_a_model_uses_the_configured_vllm_model(

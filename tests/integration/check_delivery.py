@@ -272,19 +272,23 @@ async def check_retries(service, keys, receiver):
     await exhaust(db, foreign)
     assert not foreign.calls
 
+    # Recovery can clear both copies of the signing material as soon as
+    # the retry window closes. Never try to reopen it on the same delivery.
+    expired = await receiver.seed(db, keys, status=503)
+    await exhaust(db, expired)
+    assert await secret_exists(db, expired)
+    await db.execute(
+        "UPDATE job_callback_secrets SET expires_at=now()-interval '1 hour' WHERE job_id=$1",
+        expired.job,
+    )
+    assert not await retry(service, keys, expired.delivery)
+    await state(db, expired, "exhausted", 4)
+    assert expired.calls == 4
+
     redirect = await receiver.seed(db, keys, status=307)
     await exhaust(db, redirect)
     assert redirect.calls == 4 and not receiver.failures
     assert await secret_exists(db, redirect)
-    await db.execute(
-        "UPDATE job_callback_secrets SET expires_at=now()-interval '1 hour' WHERE job_id=$1",
-        redirect.job,
-    )
-    assert not await retry(service, keys, redirect.delivery)
-    await db.execute(
-        "UPDATE job_callback_secrets SET expires_at=now()+interval '1 hour' WHERE job_id=$1",
-        redirect.job,
-    )
     release = redirect.pause()
     redirect.status = 204
     assert await retry(service, keys, redirect.delivery)
