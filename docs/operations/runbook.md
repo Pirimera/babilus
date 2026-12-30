@@ -584,6 +584,20 @@ the device queue before it can join. This lets the batch drain when interactive
 text takes precedence, even across processes. The 20-second limit on new joins
 still applies. With Ollama the value stays 1.
 
+For queued `recognize` and `recognize_and_transform` jobs the 60-second media
+deadline starts when an image slot is free. At most `VISION_CONCURRENCY + 1`
+images per process hold slots. A queued VLM call can wait up to 150 seconds
+for the device so the previous batch can drain. The 120-second worker
+deadline starts after admission. The consumer renews the job lease and checks
+access while waiting. Interactive requests keep their original deadlines.
+
+When investigating retries, compare the consumer's
+`babilus_gpu_mutex_wait_ms` histogram for group C with the engine's running
+and waiting counts. One long generation can hold a batch open even when
+the engine reports no waiters. For labels, vLLM receives a JSON schema for
+at most 15 entries and a 768-token output limit. An incomplete response still
+fails validation. Moderation uses its own output contract.
+
 To go back, use the previous profile and run `up`, then stop the unused server with
 `docker stop`. The Ollama vision model must still be installed.
 

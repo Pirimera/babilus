@@ -59,7 +59,7 @@ async def analyze(
     # Keep decoding and large JSON serialization off the event loop.
     body = await run_media_sync(
         lambda: ENGINE.request(
-            prompt, image_base64, model=model, ollama_model=ollama_model
+            prompt, image_base64, task=task, model=model, ollama_model=ollama_model
         )
     )
 

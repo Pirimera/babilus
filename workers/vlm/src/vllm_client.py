@@ -6,6 +6,7 @@ import json
 import os
 
 from babilus_shared.media import decode_image_base64, validate_image
+from babilus_shared.vision_schema import MAX_LABELS
 
 NAME = "vllm"
 URL = (
@@ -14,9 +15,30 @@ URL = (
 )
 TIMEOUT = float(os.environ.get("VLLM_TIMEOUT", "120"))
 
+# Bound generation as well as validating the complete reply. A runaway label
+# list can otherwise occupy the shared vision lease for the entire context.
+_LABELS = {
+    "type": "array",
+    "maxItems": MAX_LABELS,
+    "items": {
+        "type": "object",
+        "properties": {
+            "name": {"type": "string"},
+            "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+        },
+        "required": ["name"],
+        "additionalProperties": False,
+    },
+}
+
 
 def request(
-    prompt: str, image_base64: str, *, model: str | None, ollama_model: str | None
+    prompt: str,
+    image_base64: str,
+    *,
+    task: str,
+    model: str | None,
+    ollama_model: str | None,
 ) -> bytes:
     del ollama_model  # An Ollama tag has no meaning on this server.
     name = (model or os.environ.get("VLLM_VLM_MODEL", "")).strip()
@@ -25,8 +47,18 @@ def request(
     # The server would fetch a URL itself, so only checked bytes leave this worker.
     mime = validate_image(decode_image_base64(image_base64))
     image = {"url": f"data:{mime};base64,{image_base64}"}
+    options = {}
+    if task == "labels":
+        options = {
+            "max_tokens": 768,
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"name": "labels", "schema": _LABELS},
+            },
+        }
     return json.dumps(
         {
+            **options,
             "model": name,
             "messages": [
                 {

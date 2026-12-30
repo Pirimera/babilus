@@ -38,7 +38,7 @@ SECONDS = {
     "tests.integration.check_operations": 7,
     "tests.integration.check_platform": 35,
     "tests.integration.check_tenants": 3,
-    "tests.integration.check_vision_lease": 9,
+    "tests.integration.check_vision_lease": 73,
     "tests.integration.check_vllm_server": 7,
     "tests.parity.check_cloud_jobs": 4,
     "tests.parity.check_cloud": 14,

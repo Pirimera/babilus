@@ -222,6 +222,12 @@ impl Permit {
 const SHARED: &str = "vlm-service";
 /// A steady stream of vision requests must let other groups compete for the device.
 const JOIN: Duration = Duration::from_secs(20);
+// A request joining at the end of the window may still use its full worker
+// deadline. Allow time to release the old fence and acquire the next one.
+pub(crate) const JOB_WORKER_TIMEOUT: Duration = Duration::from_secs(120);
+pub(crate) const JOB_ADMISSION: Duration = JOB_WORKER_TIMEOUT
+    .saturating_add(JOIN)
+    .saturating_add(Duration::from_secs(10));
 
 tokio::task_local! {
     static BACKGROUND: ();
@@ -316,6 +322,8 @@ fn budget(service: &str, interactive: bool, remaining: Duration) -> Duration {
         remaining.min((remaining / 2).clamp(Duration::from_secs(5), Duration::from_secs(25)))
     } else if text(service) {
         remaining.min((remaining / 4).clamp(Duration::from_secs(5), Duration::from_secs(15)))
+    } else if service == SHARED && BACKGROUND.try_with(|()| ()).is_ok() {
+        remaining.min(JOB_ADMISSION)
     } else {
         remaining.min(Duration::from_secs(30))
     }
@@ -432,6 +440,23 @@ mod tests {
         }
         assert_eq!(budget("tts-service", false, seconds(120)), seconds(30));
         assert_eq!(budget("vlm-service", false, seconds(12)), seconds(12));
+    }
+
+    #[tokio::test]
+    async fn only_queued_vision_can_wait_for_a_full_batch() {
+        let seconds = Duration::from_secs;
+        assert_eq!(budget(SHARED, false, JOB_ADMISSION), seconds(30));
+        background(async {
+            assert_eq!(budget(SHARED, false, seconds(300)), JOB_ADMISSION);
+            assert!(JOB_ADMISSION > JOB_WORKER_TIMEOUT + JOIN);
+            assert_eq!(budget(SHARED, false, seconds(12)), seconds(12));
+            assert_eq!(
+                budget("image-gen-service", false, JOB_ADMISSION),
+                seconds(30)
+            );
+            assert_eq!(budget("llm-service", false, JOB_ADMISSION), seconds(15));
+        })
+        .await;
     }
 
     #[tokio::test]

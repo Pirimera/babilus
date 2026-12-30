@@ -11,7 +11,7 @@ import yaml
 
 from tests.e2e.check_consumer import Pipeline, wait_state
 from tests.fixtures.fixture import encode
-from tests.integration.check_gpu import HOLDER, KEY, replace
+from tests.integration.check_gpu import HOLDER, KEY, LOCK, UNLOCK, replace
 from tests.integration.check_operations import verify_private_stores
 from tests.parity.check_vision import GOOD, PNG, VisionWorker
 from tests.parity.compare import PATH, headers, request, totals
@@ -71,6 +71,7 @@ class Batch:
         self.started = asyncio.Event()
         self.release = asyncio.Event()
         self.order = []
+        self.downloads = 0
 
     async def handle(self, reader, writer):
         try:
@@ -79,6 +80,7 @@ class Batch:
             headers = BytesHeaderParser().parsebytes(raw)
             assert "Authorization" not in headers
             if line.startswith(b"GET /media/image "):
+                self.downloads += 1
                 data = PNG
             else:
                 assert line.startswith(b"POST /infer ")
@@ -101,6 +103,22 @@ class Batch:
             await writer.drain()
         finally:
             writer.close()
+
+
+async def submit(client, receiver, port):
+    response = await client.post(
+        "/v1/jobs/submit",
+        json={
+            "tenant_id": "normal",
+            "job_type": "recognize",
+            "callback_url": "https://receiver.invalid/receive",
+            "callback_secret": receiver.secret,
+            "input_urls": [{"url": f"http://127.0.0.1:{port}/media/image"}],
+            "options": {"tasks": ["labels"]},
+        },
+    )
+    assert response.status_code == 202
+    return response.json()["job_id"]
 
 
 async def mixed(role, service, keys, port, worker, receiver, callback):
@@ -130,21 +148,6 @@ async def mixed(role, service, keys, port, worker, receiver, callback):
         ),
     ):
 
-        async def submit():
-            response = await client.post(
-                "/v1/jobs/submit",
-                json={
-                    "tenant_id": "normal",
-                    "job_type": "recognize",
-                    "callback_url": "https://receiver.invalid/receive",
-                    "callback_secret": receiver.secret,
-                    "input_urls": [{"url": f"http://127.0.0.1:{port}/media/image"}],
-                    "options": {"tasks": ["labels"]},
-                },
-            )
-            assert response.status_code == 202
-            return response.json()["job_id"]
-
         async def text(tenant):
             return await client.post(
                 PATH, headers=headers(keys[tenant]), json=request("wait", False)
@@ -153,7 +156,7 @@ async def mixed(role, service, keys, port, worker, receiver, callback):
         # A dead waiter's position must not block a live consumer.
         for key in (order, live):
             await redis.zadd(key, {"gone": 1})
-        first = await submit()
+        first = await submit(client, receiver, port)
         await asyncio.wait_for(worker.started.wait(), 5)
         await pending(0)
         assert (await text("denied")).status_code == 403
@@ -176,7 +179,7 @@ async def mixed(role, service, keys, port, worker, receiver, callback):
             await pending(1)
             # The consumer still has spare batch capacity, but a different
             # process has requested the same physical device for text.
-            second = await submit()
+            second = await submit(client, receiver, port)
             await pending(2)
             assert await redis.zrank(order, ticket) == 0
             assert worker.order == ["vision"]
@@ -196,6 +199,51 @@ async def mixed(role, service, keys, port, worker, receiver, callback):
                 HOLDER, 0
             ):
                 await asyncio.sleep(0.01)
+
+
+async def backpressure(service, keys, port, receiver, callback):
+    _, url, db, redis = service
+    async with (
+        httpx.AsyncClient(
+            base_url=url, headers=headers(keys["normal"]), trust_env=False
+        ) as client,
+        consume(service, keys, port, callback, concurrency=3, attempts=1),
+    ):
+        # With one GPU slot, two jobs can hold image bytes. The third must
+        # wait for memory without starting a download. Hold a real fence past
+        # both the old 30s GPU wait and the 60s media deadline.
+        assert await db.fetchval(LOCK, 0)
+        try:
+            jobs = [await submit(client, receiver, port) for _ in range(3)]
+            async with asyncio.timeout(8):
+                while (
+                    await redis.zcard("gpu_wait:0:order") != 2
+                    or await db.fetchval(
+                        "SELECT count(*) FROM jobs WHERE status='processing'"
+                    )
+                    != 3
+                ):
+                    await asyncio.sleep(0.05)
+            await asyncio.sleep(61)
+            assert await redis.zcard("gpu_wait:0:order") == 2
+            assert (
+                await db.fetchval("SELECT count(*) FROM jobs WHERE status='processing'")
+                == 3
+            )
+            assert all(job not in receiver.deliveries for job in jobs)
+        finally:
+            assert await db.fetchval(UNLOCK, 0)
+        for job in jobs:
+            row = await wait_state(db, job)
+            assert (row["status"], row["attempts"], row["sends"]) == ("completed", 1, 1)
+            assert receiver.deliveries[job] == [row["body"]]
+        assert await db.fetchval("SELECT count(*) FROM job_usage_events") == 3
+        assert await totals(db) == {"normal": (3, 0)}
+        async with asyncio.timeout(3):
+            while await redis.exists(
+                "gpu_wait:0:order", "gpu_wait:0:live", KEY + "0"
+            ) or await db.fetchval(HOLDER, 0):
+                await asyncio.sleep(0.02)
 
 
 async def main():
@@ -231,6 +279,29 @@ async def main():
             await mixed(role, service, keys, port, worker, receiver, callback)
     assert not receiver.errors
     print("Interactive text precedes a new batch member in both installations")
+
+    worker = Batch()
+    worker.release.set()
+    receiver = Pipeline()
+    receiver.decline_first = False
+    server = await asyncio.start_server(worker.handle, "127.0.0.1", 0)
+    callbacks = await asyncio.start_server(receiver.serve, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    callback = callbacks.sockets[0].getsockname()[1]
+    async with server, callbacks, gateways(port, media=True) as (roles, keys, _):
+        for role, (_, _, db, redis) in roles.items():
+            await single_device(role, db, redis)
+        await asyncio.gather(
+            *(
+                backpressure(service, keys, port, receiver, callback)
+                for service in roles.values()
+            )
+        )
+    assert worker.downloads == 6 and worker.order == ["vision"] * 6
+    assert not receiver.errors
+    print(
+        "Queued jobs waited for memory and GPU without retrying in both installations"
+    )
 
 
 if __name__ == "__main__":

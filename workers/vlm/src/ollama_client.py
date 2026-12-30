@@ -14,8 +14,14 @@ _MODEL_ENV = ("OLLAMA_VLM_MODEL", "OLLAMA_MODEL")
 
 
 def request(
-    prompt: str, image_base64: str, *, model: str | None, ollama_model: str | None
+    prompt: str,
+    image_base64: str,
+    *,
+    task: str,
+    model: str | None,
+    ollama_model: str | None,
 ) -> bytes:
+    del task  # Ollama uses the task-specific prompt for both vision tasks.
     # Validate the image before forwarding, even if the internal endpoint is
     # called directly.
     decode_image_base64(image_base64)

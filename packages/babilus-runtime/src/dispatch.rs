@@ -1,7 +1,7 @@
 //! Asynchronous job dispatch. The consumer owns authorization, leases, usage and callbacks.
 //! A worker error string or input URL must never be copied into a failure message.
 use crate::{
-    Gateway,
+    Gateway, gpu,
     operations::{Category, Rejection},
     text,
     vision::{self, media},
@@ -9,7 +9,6 @@ use crate::{
 use futures_util::{StreamExt, stream::FuturesOrdered};
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::time::Duration;
 use tokio::time::timeout;
 use yaml_serde::Value as Yaml;
 
@@ -126,10 +125,15 @@ impl Job<'_> {
             return Err(Failure::unavailable());
         }
         let _span = crate::operations::provider_span();
-        timeout(Duration::from_secs(120), async {
-            let bytes = crate::worker::infer(self.app, service, payload, Duration::from_secs(120))
-                .await
-                .map_err(Failure::provider)?;
+        let worker = timeout(
+            gpu::JOB_ADMISSION,
+            crate::worker::admit(self.app, service, gpu::JOB_ADMISSION),
+        )
+        .await
+        .map_err(|_| Failure::unavailable())?
+        .map_err(Failure::provider)?;
+        timeout(gpu::JOB_WORKER_TIMEOUT, async {
+            let bytes = worker.infer(payload).await.map_err(Failure::provider)?;
             let data = tokio::task::spawn_blocking(move || crate::worker_json::decode(&bytes))
                 .await
                 .map_err(|_| Failure::unavailable())?
@@ -186,16 +190,15 @@ impl Job<'_> {
             .await
             .map_err(|_| Failure::refused(Rejection::SourceUrl))?;
         let ocr = selected.iter().any(|(task, _)| *task == "text");
-        let image = timeout(
-            Duration::from_secs(60),
-            media::prepare(self.app, source, ocr),
-        )
-        .await
-        .map_err(|_| Failure::retry("Provider unavailable", Category::Input))?
-        .map_err(|error| match error {
-            media::Error::Unavailable => Failure::retry("Provider unavailable", Category::Input),
-            media::Error::Rejected(reason) => Failure::refused(reason),
-        })?;
+        let image =
+            media::prepare_job(self.app, source, ocr)
+                .await
+                .map_err(|error| match error {
+                    media::Error::Unavailable => {
+                        Failure::retry("Provider unavailable", Category::Input)
+                    }
+                    media::Error::Rejected(reason) => Failure::refused(reason),
+                })?;
         if image.pdf && selected.iter().any(|(task, _)| *task != "text") {
             return Err(Failure::refused(Rejection::MediaType));
         }

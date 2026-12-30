@@ -218,6 +218,27 @@ fn raster(bytes: &[u8]) -> Result<&'static str, Rejection> {
 
 pub(crate) async fn prepare(app: &Gateway, url: Url, allow_pdf: bool) -> Result<Image, Error> {
     let slot = SLOTS.acquire().await.map_err(|_| Error::Unavailable)?;
+    prepare_with_slot(app, url, allow_pdf, slot).await
+}
+
+pub(crate) async fn prepare_job(app: &Gateway, url: Url, allow_pdf: bool) -> Result<Image, Error> {
+    // The consumer bounds the number of waiters and renews their job leases.
+    // The FIFO wait owns no image bytes and must not spend the download budget.
+    let slot = SLOTS.acquire().await.map_err(|_| Error::Unavailable)?;
+    tokio::time::timeout(
+        std::time::Duration::from_secs(60),
+        prepare_with_slot(app, url, allow_pdf, slot),
+    )
+    .await
+    .unwrap_or(Err(Error::Unavailable))
+}
+
+async fn prepare_with_slot(
+    app: &Gateway,
+    url: Url,
+    allow_pdf: bool,
+    slot: SemaphorePermit<'static>,
+) -> Result<Image, Error> {
     let bytes = download(&app.outbound, url).await?;
     // A cancelled request cannot release admission while its decoder still owns the bytes.
     tokio::task::spawn_blocking(move || {
