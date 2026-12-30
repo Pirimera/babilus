@@ -18,6 +18,10 @@ From the repository root, run `tools/.venv/bin/python -I tools/lib/capability_pa
 
 Run `tools/.venv/bin/python -m tools.lib.runtime_packs` to compare the bundled registry with the pinned source and OpenAPI. Use `--write` after reviewing a new revision. The [editor workflow](../docs/development/capability-api.md#editör-değerlendirmesi) uses `python -m tools.diagnostics.score_brief` to score a separate review of a synthetic case.
 
+## Local MCP sessions
+
+The [stdio adapter](../docs/development/mcp.md) uses separate permissions for incoming Hub metadata requests and outgoing tool discovery. Both are disabled by default and require explicit workspace and application grants plus operator approval. Run `tools/.venv/bin/python -m unittest tools.ci.test_mcp_stdio -v` after preparing the locked development environment.
+
 ## Public release review
 
 Run `tools/.venv/bin/python -I tools/release/public_inventory.py --check` on a committed tree. Use `--details` for dependency versions and hashes of the reviewed examples. Follow the [publication checklist](../docs/development/public-release.md) before distributing source or images.

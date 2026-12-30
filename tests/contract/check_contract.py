@@ -58,7 +58,30 @@ def operations():
     assert not result.is_valid(example | {"status": "partial"})
     assert not result.is_valid(example | {"proofread": None})
     assert not result.is_valid(example | {"status": "stopped"})
-    assert len(OPERATIONS) == sum(len(item) for item in SPEC["paths"].values()) == 105
+    mcp = SPEC["paths"]["/v1/mcp/authorize"]["post"]
+    assert mcp["operationId"] == "authorizeMcp"
+    admission = schema_validator(schemas["McpAccessRequest"])
+    example = mcp["requestBody"]["content"]["application/json"]["example"]
+    admission.validate(example)
+    admission.validate(example | {"direction": "outgoing"})
+    for key in example:
+        assert not admission.is_valid({k: v for k, v in example.items() if k != key})
+    for extra in ({"direction": "both"}, {"allowed": True}, {"permissions": []}):
+        assert not admission.is_valid(example | extra)
+    decision = schema_validator(schemas["McpAccessDecision"])
+    reply = mcp["responses"]["200"]["content"]["application/json"]["example"]
+    decision.validate(reply)
+    assert not decision.is_valid(reply | {"allowed": False})
+    assert not decision.is_valid(
+        reply
+        | {
+            "direction": "outgoing",
+            "packages": [
+                {"permission": "capability.publishing.brief@0.1.0", "sha256": "a" * 64}
+            ],
+        }
+    )
+    assert len(OPERATIONS) == sum(len(item) for item in SPEC["paths"].values()) == 106
     return {
         name: (method.upper(), path) for name, (method, path, _) in OPERATIONS.items()
     }
@@ -254,7 +277,7 @@ async def main():
                                 ), table
                             assert not await redis.keys("queue:jobs:*")
         assert not worker.calls
-    print("105 HTTP operations, route labels, identity and per-tenant rate limits OK")
+    print("106 HTTP operations, route labels, identity and per-tenant rate limits OK")
 
 
 if __name__ == "__main__":

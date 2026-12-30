@@ -275,7 +275,7 @@ function AccessEditor({ action, pending, error, cancel, save }: {
         <Field>
           <FieldLabel>Permissions</FieldLabel>
           <Textarea rows={3} value={tasks} autoComplete="off" spellCheck={false} onChange={(event) => setTasks(event.target.value)} />
-          <FieldDescription>Enter one exact task or capability version per line. Changes apply to pending jobs too.</FieldDescription>
+          <FieldDescription>Enter one permission per line. Changes apply to pending jobs too.</FieldDescription>
         </Field>
         <div className="flex flex-wrap gap-2">
           {VERSIONS.map((v) => {
@@ -296,6 +296,28 @@ function AccessEditor({ action, pending, error, cancel, save }: {
           Brief and proofread adds both steps. The application can also run each step separately.
           The workspace must allow both versions for the workflow to run.
         </p>
+        <fieldset className="grid gap-2">
+          <legend className="mb-2 text-sm font-medium">MCP access</legend>
+          {(["incoming", "outgoing"] as const).map((direction) => {
+            const permission = `mcp.${direction}`;
+            const selected = permissions.includes(permission);
+            return (
+              <label key={direction} className="flex items-start gap-2 text-sm">
+                <input type="checkbox" className="mt-1" checked={selected}
+                  disabled={pending || (!selected && permissions.length >= 64)}
+                  onChange={() => setTasks((selected
+                    ? permissions.filter((task) => task !== permission)
+                    : [...permissions, permission]).join("\n"))} />
+                {direction === "incoming"
+                  ? "Incoming MCP · Read granted package metadata"
+                  : "Outgoing MCP · Discover tool names on an approved server"}
+              </label>
+            );
+          })}
+          <p className="text-sm text-muted-foreground">
+            Each direction also needs workspace and local operator approval. Neither permission runs tools or models.
+          </p>
+        </fieldset>
         {tasks && !valid && <FormError>Use up to 64 distinct names with lowercase letters, numbers, dots, underscores, @ or hyphens.</FormError>}
         {failure}
       </Ask>

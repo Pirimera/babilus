@@ -57,6 +57,8 @@ An application can run the same two steps through [the workflow API](../../docs/
 
 Only an `admin` can open **Applications**. Choose the workspace and **New application**, enter a display name and list exact task names. The proofreading buttons add one version at a time. A permission works only when workspace policy also allows it. See [Application access](../../docs/operations/runbook.md#application-access) for job ownership and key handling.
 
+Under **MCP access**, select incoming metadata access or outgoing tool discovery independently. Save changes to update only the application. The workspace policy and local operator must allow the same direction. See [MCP setup and revocation](../../docs/development/mcp.md).
+
 Choose **Brief and proofread** to add the missing permissions for `publishing.brief` 0.1.0 and `publishing.proofread` 0.2.0. Review the list before saving. These permissions also allow the two individual calls. This shortcut leaves workspace policy unchanged.
 
 Store each new key securely before leaving this page. The list shows key IDs, expiry and last use. Rotation gives the old key 24 hours by default. Revoking a key also stops jobs and callbacks accepted under that key. Disabling an application is reversible. Revoking access permanently retires the entire record.
