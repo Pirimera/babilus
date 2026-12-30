@@ -322,6 +322,11 @@ def pack_home(folder: Path, capability_id: str, version: str) -> str:
 
 def load_pack(folder: Path) -> EvidencePack:
     """Validate one snapshot. No paths from the manifest are opened."""
+    return load_snapshot(folder)[0]
+
+
+def load_snapshot(folder: Path) -> tuple[EvidencePack, Mapping[str, str]]:
+    """Keep the validated UTF-8 data for callers that need to copy a pack."""
     where = "pack files"
     try:
         files = _read(folder)
@@ -355,7 +360,7 @@ def load_pack(folder: Path) -> EvidencePack:
         }
         where = "examples or evaluation cases"
         _check_examples(files, schemas, spec.get("result"))
-        return EvidencePack(
+        pack = EvidencePack(
             spec["capability_id"],
             spec["version"],
             _digest(home, files),
@@ -367,6 +372,7 @@ def load_pack(folder: Path) -> EvidencePack:
             files["eval/cases.jsonl"],
             files["examples/input.json"],
         )
+        return pack, MappingProxyType(files)
     except PackError:
         raise
     except (
@@ -403,8 +409,8 @@ def load_catalog(folders: Iterable[Path]) -> Mapping[tuple[str, str], EvidencePa
     return MappingProxyType(dict(sorted(packs.items())))
 
 
-def repository_packs() -> list[Path]:
-    root = ROOT / "capabilities"
+def repository_packs(repository: Path = ROOT) -> list[Path]:
+    root = repository / "capabilities"
     if root.is_symlink():
         raise PackError("unsafe package root")
     folders = []

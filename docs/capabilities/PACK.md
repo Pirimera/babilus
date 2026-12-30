@@ -2,6 +2,8 @@
 
 [Katalog](README.md) · [Ürün yol haritası](../roadmap/README.md)
 
+Dışarıdan bir paket geldiğinde [çevrimdışı Hub](HUB.md) ile alıcıya ait bir inceleme dizini oluşturun. Teknik inceleyicinin ve alan sorumlusunun ayrı kararlarını kaydedin. İki onayı doğruladıktan sonra sürümü lisans ve atıf bilgileriyle kurun. Kurulan kopyayı yeniden doğrulayın. Model kaydı, çalıştırma yetkisi ve editör onayı ayrı işlemlerdir.
+
 **Deneysel dosya biçimi.** [Örnek paketler](../../capabilities/README.md) [bildirim şeması](../../contracts/schemas/evidence-pack.v1.json) ile çevrimdışı doğrulanır. [Paketleri çevrimdışı deneyin](../../examples/quickstart/README.md). B06 okuyucusu bir geliştirme aracıdır. Geçitler bu dizini taramaz. Çalışan `legal.clauses` 0.1.0, [`publishing.brief` 0.1.0](../development/capability-api.md#kaynaklı-editoryal-özet) ve [`publishing.proofread` 0.1.0](../development/capability-api.md#metin-içi-tutarlılık-denetimi) ile [0.2.0](../development/capability-api.md#terim-denetimi) için sürüm, içerik özeti ve çalışma biçimleri sabittir. Bu metin [mevcut yapılandırma yükleyicisini](../../config/README.md) veya [API sözleşmesini](../../contracts/openapi.yaml) değiştirmez. Aşağıdaki örneği doğrudan çalışan yapılandırmaya eklemeyin.
 
 ### Çalışan sürümü doğrulama
