@@ -243,13 +243,23 @@ async def exercise(service, keys, worker):
         admin = Glossaries(client, keys)
 
         async def run(
-            status, code, output=None, document=first, tenant="normal", confirm=None
+            status,
+            code,
+            output=None,
+            document=first,
+            tenant="normal",
+            confirm=None,
+            pairs=None,
+            change=None,
+            checklist=None,
         ):
             """output None means that the request must not reach the model."""
             nonlocal runs
             before = len(worker.payloads)
             worker.raw = json.dumps(output, ensure_ascii=False)
             worker.confirmation = None if confirm is None else json.dumps(confirm)
+            if checklist is not None:
+                worker.confirmation = worker.raw
             response = await client.post(
                 PATH + "/run",
                 headers={"Authorization": "Bearer " + keys[tenant]},
@@ -264,7 +274,14 @@ async def exercise(service, keys, worker):
                 # The model gets the document and never the glossary.
                 sent = {k: v for k, v in document.items() if k != "document_revision"}
                 data = json.loads(payload["input"])
-                if phase == 1 and "checklist" in data:
+                if checklist is not None:
+                    assert phase == 0
+                    assert data == {
+                        "article": sent,
+                        "checklist": checklist,
+                        "schedule_change": change,
+                    }
+                elif phase == 1 and "checklist" in data:
                     assert data["article"] == sent
                     assert data["checklist"] == [
                         [
@@ -275,12 +292,17 @@ async def exercise(service, keys, worker):
                     assert "bad-output" not in json.dumps(payload)
                     assert payload["model"] == worker.payloads[before]["model"]
                 elif phase == 1:
+                    if change is not None:
+                        assert data.pop("schedule_change") == change
                     assert data == {
-                        "pairs": [[document["title"], "Zirve 13 Mayıs’ta başlayacak."]]
+                        "pairs": pairs
+                        or [[document["title"], "Zirve 13 Mayıs’ta başlayacak."]]
                     }
                 else:
                     if len(document["body"]) > 512:
                         assert len(data.pop("index")) <= 3
+                    elif change is not None:
+                        assert data.pop("schedule_change") == change
                     assert data == {"document": sent}
                 raw = json.dumps(payload, ensure_ascii=False)
                 for text in ("yayin-tr", "T01", "ısıtma çalışması", "Sentetik örnek"):
@@ -344,6 +366,8 @@ async def exercise(service, keys, worker):
         clean = await run(200, "NO_FINDINGS", {"findings": []}, repeated)
         assert clean["status"] == clean["checks"]["consistency"]["status"] == "complete"
 
+        assert "Yeni kalkış tarihi" not in worker.payloads[-1]["messages"][0]["content"]
+
         assert await admin.ready(3) == "yayin-tr@4"
         await admin.select("yayin-tr@4", required=True)
         detail = await client.get(
@@ -352,6 +376,192 @@ async def exercise(service, keys, worker):
         )
         assert detail.json()["capability"]["modes"] == ["sync", "job"]
         assert detail.json()["example"]["input"] == first
+        # An earlier date is context. Two competing current dates must still
+        # reach the editor with their original offsets, even after rescheduling.
+        rescheduled = {
+            **first,
+            "title": "Zirvenin yeni tarihi 12 Mayıs",
+            "body": "İlk takvimde 9 Mayıs yazıyordu. Yeni tarih 12 Mayıs. Kayıt için link.",
+        }
+        clean = await run(
+            200,
+            "FINDINGS_REPORTED",
+            {"findings": []},
+            rescheduled,
+            change={
+                "superseded": "İlk takvimde 9 Mayıs yazıyordu.",
+                "current": "Yeni tarih 12 Mayıs.",
+            },
+        )
+        assert [f["kind"] for f in clean["findings"]] == ["terminology"]
+        prompt = worker.payloads[-1]["messages"][0]["content"]
+        assert "original date or time" in prompt
+        assert "Yeni kalkış tarihi" in prompt
+        changed = {**rescheduled, "body": rescheduled["body"].replace("12", "13")}
+        checked = await run(200, "FINDINGS_REPORTED", good, changed)
+        conflict, term = checked["findings"]
+        assert term["kind"] == "terminology"
+        assert [s["text"] for s in conflict["spans"]] == ["12 Mayıs", "13 Mayıs"]
+        for span in conflict["spans"]:
+            assert changed[span["field"]][span["start"] : span["end"]] == span["text"]
+
+        # The superseded date can follow the current one. An empty first
+        # reading needs no confirmation, and a rejected candidate must not
+        # erase glossary findings. The second model call still decides.
+        latest = "Yeni tarih 12 Mayıs."
+        earlier = "İlk duyuruda 13 Mayıs yazıyordu."
+        history = {**rescheduled, "body": f"{latest} {earlier} Kayıt için link."}
+        change = {"superseded": earlier, "current": latest}
+        clean = await run(
+            200, "FINDINGS_REPORTED", {"findings": []}, history, change=change
+        )
+        assert prompt == worker.payloads[-1]["messages"][0]["content"]
+        assert [f["kind"] for f in clean["findings"]] == ["terminology"]
+        for verdict in ("compatible", "conflict", None):
+            confirm = {
+                "answers": [{"a": "12 Mayıs", "b": "13 Mayıs", "result": verdict}]
+                if verdict
+                else []
+            }
+            checked = await run(
+                200,
+                "FINDINGS_REPORTED" if verdict else "PARTIAL_RESULT",
+                good,
+                history,
+                confirm=confirm,
+                pairs=[[history["title"], earlier]],
+                change=change,
+            )
+            assert checked["checks"]["consistency"]["status"] == (
+                "complete" if verdict else "invalid_reply"
+            )
+            expected = (
+                ["meaning_conflict", "terminology"]
+                if verdict == "conflict"
+                else ["terminology"]
+            )
+            assert [f["kind"] for f in checked["findings"]] == expected
+            for entry in checked["findings"]:
+                for span in entry["spans"]:
+                    assert (
+                        history[span["field"]][span["start"] : span["end"]]
+                        == span["text"]
+                    )
+
+        # A different current value must reach the editor even when the
+        # article also mentions a withdrawn plan.
+        revised = {
+            **rescheduled,
+            "body": "Yeni tarih 13 Mayıs. İlk duyuruda 19 Mayıs yazıyordu. Kayıt için link.",
+        }
+        checked = await run(200, "FINDINGS_REPORTED", good, revised)
+        assert [s["text"] for s in checked["findings"][0]["spans"]] == [
+            "12 Mayıs",
+            "13 Mayıs",
+        ]
+
+        replaced = {
+            **rescheduled,
+            "body": "Zirve için 9 Mayıs yerine 13 Mayıs seçildi. Kayıt için link.",
+        }
+        checked = await run(200, "FINDINGS_REPORTED", good, replaced)
+        assert (
+            "direction of the replacement"
+            in worker.payloads[-1]["messages"][0]["content"]
+        )
+        conflict, term = checked["findings"]
+        assert term["kind"] == "terminology"
+        assert [s["text"] for s in conflict["spans"]] == ["12 Mayıs", "13 Mayıs"]
+        for span in conflict["spans"]:
+            assert replaced[span["field"]][span["start"] : span["end"]] == span["text"]
+
+        # Keep count evidence and glossary offsets in the original text.
+        # The dates in two versions of a plan do not belong to the count.
+        counting = {
+            **first,
+            "title": "Geziye 42 öğrenci katılacak",
+            "body": "Geziye 47 öğrenci katılacak. Eski tarih 3 Nisan. Yeni tarih 8 Nisan. Kayıt için link.",
+        }
+        checklist = [
+            [["42", counting["title"]], ["47", "Geziye 47 öğrenci katılacak."]]
+        ]
+        for verdict in ("conflict", "compatible", None):
+            output = {
+                "answers": [
+                    {
+                        "a": "42",
+                        "b": "47" if verdict else "8",
+                        "result": verdict or "conflict",
+                    }
+                ],
+                "other": [],
+            }
+            result = await run(
+                200,
+                "FINDINGS_REPORTED" if verdict else "PARTIAL_RESULT",
+                output,
+                counting,
+                checklist=checklist,
+                change={
+                    "superseded": "Eski tarih 3 Nisan.",
+                    "current": "Yeni tarih 8 Nisan.",
+                },
+            )
+            assert result["checks"]["consistency"]["status"] == (
+                "complete" if verdict else "invalid_reply"
+            )
+            assert result["findings"][-1]["kind"] == "terminology"
+            if verdict == "conflict":
+                conflict, _ = result["findings"]
+                assert [s["text"] for s in conflict["spans"]] == ["42", "47"]
+            else:
+                assert len(result["findings"]) == 1
+            for finding in result["findings"]:
+                for span in finding["spans"]:
+                    assert (
+                        counting[span["field"]][span["start"] : span["end"]]
+                        == span["text"]
+                    )
+
+        # Compare events in context. A venue cue must never decide the verdict.
+        venues = ["Nil Salonu", "Kum Salonu"]
+        left = "İlk gösteri Nil Salonu’nda yapılacak."
+        proposal = {
+            "findings": [
+                {
+                    **good["findings"][0],
+                    "spans": [{"field": "body", "text": v} for v in venues],
+                }
+            ]
+        }
+        for event, verdict in (("Son", "compatible"), ("İlk", "conflict")):
+            right = f"{event} gösteri Kum Salonu’nda yapılacak."
+            doc = {
+                **first,
+                "title": "Şenlik programı",
+                "body": left
+                + " Arka plan bilgisi." * 33
+                + " "
+                + right
+                + " Kayıt için link.",
+            }
+            checked = await run(
+                200,
+                "FINDINGS_REPORTED",
+                proposal,
+                doc,
+                confirm={
+                    "answers": [{"a": venues[0], "b": venues[1], "result": verdict}]
+                },
+                pairs=[[left, right]],
+            )
+            assert "venue" in worker.payloads[-1]["messages"][0]["content"]
+            assert [f["kind"] for f in checked["findings"]] == (
+                ["meaning_conflict", "terminology"]
+                if verdict == "conflict"
+                else ["terminology"]
+            )
+
         # Confirmation is part of one request and leaves the terminology
         # report intact. A malformed verdict cannot turn it into an all-clear.
         long_doc = {**first, "body": first["body"] + " Arka plan bilgisi." * 35}

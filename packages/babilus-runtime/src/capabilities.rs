@@ -63,6 +63,11 @@ struct Pack {
     data: Value,
 }
 
+struct Prompt {
+    text: String,
+    schedule_change: Option<findings::ScheduleChange>,
+}
+
 struct Registry(BTreeMap<String, Pack>);
 
 impl Registry {
@@ -146,12 +151,26 @@ impl Pack {
             &self.behavior
         {
             for locale in ["tr", "en"] {
-                for brief in [false, true] {
-                    canonical.push_str(&findings::instruction(rules, locale, brief));
+                for review in [findings::Review::Long, findings::Review::Brief] {
+                    canonical.push_str(&findings::instruction(rules, locale, review));
+                }
+                if rules.conflicts() && matches!(self.behavior, Behavior::GlossaryFindings(_)) {
+                    for review in [
+                        findings::Review::Rescheduled,
+                        findings::Review::Replacement,
+                        findings::Review::RepeatedSchedule,
+                        findings::Review::PreviousSchedule,
+                        findings::Review::ScheduleChange,
+                    ] {
+                        canonical.push_str(&findings::instruction(rules, locale, review));
+                    }
                 }
             }
             if rules.conflicts() {
-                findings::Verification::pin(&mut canonical);
+                findings::Verification::pin(
+                    &mut canonical,
+                    matches!(self.behavior, Behavior::GlossaryFindings(_)),
+                );
                 if matches!(self.behavior, Behavior::GlossaryFindings(_)) {
                     findings::Reread::pin(&mut canonical);
                 }
@@ -175,7 +194,8 @@ impl Pack {
         )
     }
 
-    fn instruction(&self, request: &Run) -> Option<String> {
+    fn instruction(&self, request: &Run) -> Option<Prompt> {
+        let mut schedule_change = None;
         let locale = request.locale.as_str();
         let mut text = format!("{}\n", self.data["prompts"][locale].as_str()?.trim());
         match &self.behavior {
@@ -186,14 +206,24 @@ impl Pack {
                 let Input::Document(document) = &request.input else {
                     return None;
                 };
-                text.push_str(&findings::instruction(
-                    rules,
-                    locale,
-                    document.fits_one_quote(),
-                ))
+                let review = if !document.fits_one_quote() {
+                    findings::Review::Long
+                } else if matches!(self.behavior, Behavior::GlossaryFindings(_))
+                    && rules.conflicts()
+                {
+                    let (review, change) = findings::brief_review(document);
+                    schedule_change = change;
+                    review
+                } else {
+                    findings::Review::Brief
+                };
+                text.push_str(&findings::instruction(rules, locale, review))
             }
         }
-        Some(text)
+        Some(Prompt {
+            text,
+            schedule_change,
+        })
     }
 
     /// The engine enforces this format. Other behaviours keep the general JSON mode.
@@ -337,11 +367,21 @@ impl Run {
     }
 
     /// The source text alone, serialized apart from every instruction.
-    fn material(&self, index: Option<&[[&str; 2]]>) -> String {
+    fn material(
+        &self,
+        index: Option<&[[&str; 2]]>,
+        change: Option<&findings::ScheduleChange>,
+    ) -> String {
         let mut text = String::new();
         babilus_core::compact(
             &match &self.input {
-                Input::Document(document) => document.material(index),
+                Input::Document(document) => {
+                    let mut data = document.material(index);
+                    if let Some(history) = change {
+                        data["schedule_change"] = json!(history);
+                    }
+                    data
+                }
                 _ => json!({"sources":self.sources}),
             },
             &mut text,
@@ -762,9 +802,10 @@ async fn answer(
         }
         _ => None,
     };
+    let prompt = pack.instruction(request).ok_or_else(Error::backend)?;
     let scope = crate::text::LocalCapability {
         task: "text_generate",
-        instruction: &pack.instruction(request).ok_or_else(Error::backend)?,
+        instruction: &prompt.text,
         reply_schema: pack.reply_schema(),
         decode: &|raw| pack.decode(request, raw),
         references: &references,
@@ -780,13 +821,38 @@ async fn answer(
         _ => None,
     };
     let result = async {
+        // For short count headlines with a schedule revision, ask for
+        // separate decisions in the first and only call.
+        if let (Behavior::GlossaryFindings(rules), Input::Document(document)) =
+            (&pack.behavior, &request.input)
+            && rules.conflicts()
+            && document.fits_one_quote()
+            && let Some(review) = findings::Reread::scheduled_counts(document)
+        {
+            let compare = crate::text::LocalCapability {
+                instruction: &review.instruction(),
+                reply_schema: Some(review.schema()),
+                decode: &|raw| review.decode(raw, rules, &request.locale),
+                ..scope
+            };
+            return crate::text::run_capability(
+                app,
+                policy,
+                owner,
+                &request.locale,
+                &review.input(),
+                &compare,
+                trace,
+            )
+            .await;
+        }
         let index = long.map(findings::index);
         let first = crate::text::run_capability(
             app,
             policy,
             owner,
             &request.locale,
-            &request.material(index.as_deref()),
+            &request.material(index.as_deref(), prompt.schedule_change.as_ref()),
             &scope,
             trace,
         )
@@ -823,11 +889,19 @@ async fn answer(
             }
         }
         let (mut output, cache) = first?;
-        if let (Some(document), Some(pairs)) = (long, index)
-            && let Some(check) = findings::Verification::prepare(document, &output, &pairs)?
-        {
+        let check = match (long, index, prompt.schedule_change, &request.input) {
+            (Some(document), Some(pairs), _, _) => {
+                findings::Verification::prepare(document, &output, &pairs)?
+            }
+            (_, _, Some(change), Input::Document(document)) => {
+                findings::Verification::short_schedule(document, &output, change)?
+            }
+            _ => None,
+        };
+        if let Some(check) = check {
             let confirm = crate::text::LocalCapability {
-                instruction: &check.instruction(),
+                instruction: &check
+                    .instruction(matches!(pack.behavior, Behavior::GlossaryFindings(_))),
                 reply_schema: Some(check.schema()),
                 decode: &|raw| check.confirm(raw, &output),
                 ..scope
@@ -1117,6 +1191,27 @@ mod tests {
     }
 
     #[test]
+    fn schedule_examples_are_limited_to_short_glossary_checks() {
+        let prompt = |version: &str, body: &str| {
+            let pack = &PACKS.0[&format!("capability.publishing.proofread@{version}")];
+            let mut example = pack.detail()["example"].clone();
+            example["input"]["body"] = json!(body);
+            pack.instruction(&serde_json::from_value(example).unwrap())
+                .unwrap()
+                .text
+        };
+        let change = "Zirve 12 Mayıs'a ertelendi.";
+        let ordinary = "Zirve 12 Mayıs'ta başlayacak.";
+        let long = " Ek bilgi.".repeat(60);
+        assert_eq!(prompt("0.1.0", change), prompt("0.1.0", ordinary));
+        assert_eq!(
+            prompt("0.2.0", &format!("{change}{long}")),
+            prompt("0.2.0", &long)
+        );
+        assert_ne!(prompt("0.2.0", change), prompt("0.2.0", ordinary));
+    }
+
+    #[test]
     fn a_new_pack_with_a_supported_behaviour_needs_only_registry_data() {
         let registry = Registry::load(NEW_PACKS).unwrap();
         assert_eq!(registry.0.len(), 2);
@@ -1147,7 +1242,7 @@ mod tests {
             let pack = &registry.0[key];
             let request: Run = serde_json::from_value(pack.detail()["example"].clone()).unwrap();
             assert!(request.valid() && pack.accepts(&request.input));
-            let instruction = pack.instruction(&request).unwrap();
+            let instruction = pack.instruction(&request).unwrap().text;
             assert!(instruction.starts_with(pack.data["prompts"]["tr"].as_str().unwrap().trim()));
             pack.decode(&request, &reply.to_string())
                 .map(|output| (pack.code(&output), output))

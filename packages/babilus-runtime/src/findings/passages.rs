@@ -139,6 +139,22 @@ fn quantity(sentence: &str, single: bool) -> Option<(&str, String)> {
     (unit.chars().count() >= 3).then_some((digits, unit))
 }
 
+/// Focus on different counts in the same units. Matching units alone do
+/// not imply a conflict: the model compares groups and stages in context.
+pub(super) fn count_checklist(document: &Document) -> Vec<[[&str; 2]; 2]> {
+    let title = document.title.as_deref().unwrap_or_default();
+    let Some((number, unit)) = quantity(title, true) else {
+        return Vec::new();
+    };
+    sentences(&document.body)
+        .filter_map(|sentence| {
+            let (value, other) = quantity(sentence, true)?;
+            (number != value && unit == other).then_some([[number, title], [value, sentence]])
+        })
+        .take(PAIRS)
+        .collect()
+}
+
 /// A title can agree with the event in the body while another stage has
 /// its own date or quantity. Supply the agreeing passage as context only.
 pub(super) fn corroboration<'a>(
