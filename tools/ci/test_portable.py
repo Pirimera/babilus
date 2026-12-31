@@ -238,7 +238,7 @@ class PortableReleaseTests(PortableFixture):
         link = self.site / "current/.console-keys.env"
         self.assertTrue(link.is_symlink())
         self.assertEqual(link.resolve(), keyring.resolve())
-        upgrade = [sys.executable, "-I", self.package, "upgrade", self.site]
+        upgrade: list[str | Path] = [sys.executable, "-I", self.package, "upgrade", self.site]
         keyring.unlink()
         self.assertIn("Missing Console keyring", self.invoke(*upgrade, fail=True))
         self.assertFalse(keyring.exists())
