@@ -10,8 +10,8 @@ Build the platform through Agents, then tune the models and check each task for 
 | 4 | [Studio and workflows](#4-studio-and-workflows) | First read-only workflow verified |
 | 5 | [Hub](#5-hub) | Offline workflow verified |
 | 6 | [MCP](#6-mcp) | Incoming catalog pilot verified |
-| 7 | [Agents](#7-agents) | In progress, current focus |
-| 8 | [Model and task optimization](#8-model-and-task-optimization) | After platform scope |
+| 7 | [Agents](#7-agents) | Read-only application pilot verified |
+| 8 | [Model and task optimization](#8-model-and-task-optimization) | In progress, current focus |
 | 9 | [Product acceptance and stability](#9-product-acceptance-and-stability) | Before regular use |
 | Alongside | [Contributions and quality measurement](#alongside) | Ongoing |
 
@@ -107,13 +107,17 @@ Experimental tasks can inform platform work while quality remains open. Keep hum
 
 **Real model verification.** In an isolated run, the four synthetic brief cases produced the expected decisions with both step limits on fresh and upgraded databases, three times each. The agent stopped before proofreading on conflicting or insufficient evidence, an oversized draft, loss of permission or exhausted quota. These checks cover the selected examples. Editorial quality remains open.
 
-**Next.** Review the results with a pilot application team before granting access. Check how the application presents early stops, source references and the human review requirement.
+**Application verification.** A signed-in editor tested both step limits with synthetic sources and a local model. The corrected date linked to its source. Conflicting sources and a withdrawn announcement stopped the agent before proofreading. The panel kept results separate from the original article and left the decision to the editor. Requests were denied before and after the temporary grants. Both grants were removed. Routine access and editorial acceptance remain open.
 
 **Done when** an agent can use only the capabilities it was granted, stops at a set limit, and tests cover both.
 
 ## 8. Model and task optimization
 
-**Planned.** Group the cases collected during platform work by failure type. With reviewers, set limits for false warnings and missed contradictions before comparing candidates. Test model selection, prompt changes and task rules against the same versioned cases, including previously passing cases.
+**In progress.** Start with proofreading. Keep false warnings, misplaced evidence, missed contradictions and unfinished answers separate. Keep ambiguous texts outside automatic scoring. The [stored report](../../apps/console/README.md#comparisons) can isolate a repeat and a text length for both models. Check the cases behind each count, including earlier failures that now pass.
+
+**Baseline.** The [fixed Turkish set](../../contracts/evaluation-sets/README.md) contains 52 synthetic examples. An archived three-repeat regression run located all 57 expected contradictions and raised no false warnings in 93 clean trials. Nine ambiguous trials were excluded from scoring. The set has been used during development. A separate, independently labelled sample is needed to estimate quality on new texts.
+
+**Next.** Agree on limits for false warnings and missed contradictions with reviewers before comparing candidates. Record the model, prompt and task versions. Vary one at a time on the same inputs. Check every repeat and compare short and long texts separately. Record latency, missing answers and resource use alongside quality. Keep source attribution and stop decisions for the brief and agent separate from proofreading scores.
 
 **Done when** the chosen configuration meets the agreed limits in every repeat on the stored set. Report unfinished checks, latency and resource use separately. Retain the previous configuration for rollback.
 

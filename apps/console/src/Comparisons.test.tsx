@@ -215,6 +215,56 @@ it("counts each number from the calls it lists", () => {
   expect(median([])).toBeNull();
 });
 
+it("excludes missing timings from the median and keeps the measured calls", () => {
+  const data = report();
+  data.trials[0]!.duration_ms = null;
+  data.trials[1]!.duration_ms = 0;
+  const duration = () => measures(data, "A").find((row) => row.key === "duration")!;
+  expect(duration().value).toBe(3000);
+  expect(duration().trials.map((item) => item.position)).toEqual([4, 3, 2]);
+  for (const item of data.trials) item.duration_ms = null;
+  expect(duration()).toMatchObject({ value: null, trials: [] });
+});
+
+it("filters both models, the text list and review positions by length and repeat without rerunning", async () => {
+  const data = report();
+  data.run = { ...run, repeats: 2, planned: 16, finished: 16 };
+  const again = data.trials.map((item) => ({ ...item, position: item.position + 8, repeat: 2 }));
+  again[2]!.conflicts = ["wrong_place", "missed"];
+  again[2]!.marks = ["wrong_place"];
+  data.trials.push(...again);
+  const calls = open(`#evaluate/comparisons/${ID}`, { data });
+  const select = (name: string) => fireEvent.click(screen.getByRole("radio", { name }));
+  await screen.findByRole("button", { name: "A, Expected errors found: 1 of 4 (25%)" });
+  select("Long");
+  expect(screen.getByText("Showing 1 of 4 texts and 4 of 16 trials.")).toBeTruthy();
+  select("2");
+  expect(screen.getByText("Showing 1 of 4 texts and 2 of 16 trials.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "B, Refused answers: 1 of 1 (100%)" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /A, Expected errors found/ })).toBeNull();
+  press("A, Expected errors marked in the wrong place: 1 of 2 (50%)");
+  press(/^TR-03: .*repeat 2$/);
+  await screen.findByRole("region", { name: "Result A: model-one, repeat 2" });
+  expect(screen.getByRole("region", { name: "Result B: model-two, repeat 2" })).toBeTruthy();
+  expect(screen.queryByRole("region", { name: /Result .*repeat 1/ })).toBeNull();
+  expect(writes(calls)).toEqual([]);
+  press("False");
+  await screen.findByText(/^Marked false by ada/);
+  expect(writes(calls).map((call) => call.path)).toEqual([`${BASE}/runs/${ID}/trials/11/findings/1/mark`]);
+  select("Short");
+  expect(screen.queryByRole("region", { name: "Text and expected result" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "A: Expected errors marked in the wrong place" })).toBeNull();
+  press("Show matching texts");
+  const list = screen.getByRole("region", { name: "Matching texts" });
+  expect(within(list).getAllByRole("button")).toHaveLength(3);
+  expect(within(list).queryByText(/TR-03/)).toBeNull();
+  select("All lengths");
+  select("All repeats");
+  expect(screen.getByText("Showing 4 of 4 texts and 16 of 16 trials.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "A, Expected errors found: 1 of 4 (25%)" })).toBeTruthy();
+  expect(writes(calls)).toHaveLength(1);
+});
+
 it("shows the planned calls and sends the plan once", async () => {
   const calls = open("#evaluate");
   fireEvent.click(await screen.findByRole("link", { name: "Comparisons" }));
@@ -348,9 +398,14 @@ it("shows why a run waits and cancels it", async () => {
 
 it("repeats the same plan as a new run", async () => {
   const calls = open(`#evaluate/comparisons/${ID}`);
-  fireEvent.click(await screen.findByRole("button", { name: "Run the same plan again" }));
+  fireEvent.click(await screen.findByRole("radio", { name: "Short" }));
+  expect(screen.queryByRole("radiogroup", { name: "Repeat" })).toBeNull();
+  expect(screen.getByText("Showing 3 of 4 texts and 6 of 8 trials.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "A, Clean texts with a false warning: 1 of 2 (50%)" })).toBeTruthy();
+  press("Run the same plan again");
   await waitFor(() => expect(window.location.hash).toBe(`#evaluate/comparisons/${NEXT}`));
   expect(writes(calls)[0]!.body).toMatchObject({ models: ["model-one", "model-two"], set_version: "1.0.0", repeats: 1 });
+  expect(await screen.findByRole("radio", { name: "All lengths", checked: true })).toBeTruthy();
 });
 
 it("lets only an administrator delete a run, after a second question", async () => {
