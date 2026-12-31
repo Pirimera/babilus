@@ -1,3 +1,4 @@
+import { Button } from "@publikit/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Component, lazy, Suspense, useEffect, useState, type ReactNode, type RefObject } from "react";
 import { signOut, type Session } from "./api";
@@ -21,7 +22,12 @@ class PageBoundary extends Component<{ children: ReactNode }> {
   }
   render() {
     if (!this.state.failed) return this.props.children;
-    return <FormError>This page could not be displayed. Reopen it from the menu or reload the Console.</FormError>;
+    return (
+      <FormError>
+        This page could not be displayed.
+        <Button variant="outline" onClick={() => this.setState({ failed: false })}>Try again</Button>
+      </FormError>
+    );
   }
 }
 
@@ -46,6 +52,9 @@ export default function Console({
   const admin = session.user.role === "admin";
   const page = available(session.user.role).find((item) => item.id === hash)?.id ?? "overview";
   const leave = useMutation({
+    networkMode: "always",
+    gcTime: 0,
+    retry: false,
     mutationFn: () => signOut(session.csrf_token),
     onSuccess: onSignedOut,
   });
@@ -99,7 +108,7 @@ export default function Console({
       {/* Unmount on navigation to discard any key shown once. */}
       {page === "applications" && admin && (
         <Suspense fallback={<p role="status">Loading applications…</p>}>
-          <Applications session={session} />
+          <PageBoundary><Applications session={session} /></PageBoundary>
         </Suspense>
       )}
       {page === "overview" && (
@@ -113,21 +122,21 @@ export default function Console({
       {evaluates && visited("evaluate") && (
         <div className={page === "evaluate" ? "flex flex-col gap-6" : "hidden"}>
           <Suspense fallback={<p role="status">Loading Evaluate…</p>}>
-            <Evaluate session={session} />
+            <PageBoundary><Evaluate session={session} /></PageBoundary>
           </Suspense>
         </div>
       )}
       {/* Leaving Studio cancels the handoff and discards its sources. */}
       {page === "studio" && evaluates && (
         <Suspense fallback={<p role="status">Loading Studio…</p>}>
-          <Studio csrf={session.csrf_token} />
+          <PageBoundary><Studio csrf={session.csrf_token} /></PageBoundary>
         </Suspense>
       )}
       {/* Stays mounted too, so an unsaved draft survives a look at another page. */}
       {visited("resources") && (
         <div className={page === "resources" ? "flex flex-col gap-6" : "hidden"}>
           <Suspense fallback={<p role="status">Loading resources…</p>}>
-            <Glossary session={session} unsaved={unsaved} />
+            <PageBoundary><Glossary session={session} unsaved={unsaved} /></PageBoundary>
           </Suspense>
         </div>
       )}

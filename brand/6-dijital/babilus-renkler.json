@@ -1,0 +1,31 @@
+{
+  "renk": {
+    "nar": "#A3123B",
+    "koyu": "#2C0713",
+    "acik-pembe": "#FBECEC",
+    "beyaz": "#FFFFFF",
+    "nar-50": "#FBECEC",
+    "nar-100": "#F6D9DD",
+    "nar-200": "#EDB3C1",
+    "nar-300": "#DF7F97",
+    "nar-400": "#C9476A",
+    "nar-600": "#A3123B",
+    "nar-700": "#820D2E",
+    "nar-800": "#5C0A24",
+    "nar-900": "#2C0713",
+    "gri-1": "#F6F2F3",
+    "gri-2": "#E6DEE0",
+    "gri-3": "#B9AEB2",
+    "gri-4": "#7A6A70",
+    "gri-5": "#6B5058",
+    "basari": "#1B7A4B",
+    "uyari": "#8A5200",
+    "hata": "#B83A0B",
+    "bilgi": "#1F5FBF"
+  },
+  "yazi": {
+    "metin": "Figtree",
+    "kod": "JetBrains Mono",
+    "yedek": "Arial"
+  }
+}

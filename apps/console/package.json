@@ -11,6 +11,8 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fontsource-variable/figtree": "6.0.0",
+    "@fontsource-variable/jetbrains-mono": "6.0.1",
     "@publikit/ui": "workspace:*",
     "@tanstack/react-query": "^5.104.3",
     "lucide-react": "^1.59.0",

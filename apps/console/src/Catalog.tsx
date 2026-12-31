@@ -6,12 +6,14 @@ import {
   admin,
   Choice,
   DetailsArea,
+  Empty,
   Filter,
   Inspect,
   List,
   Panel,
   Readout,
   Refresh,
+  resultCount,
   Status,
   segment,
   useAction,
@@ -59,7 +61,7 @@ export function Models({ session }: Props) {
   const catalog = useData<Catalog>(catalogPath);
   const [term, set] = useState("");
   const reload = useAction(session, () => void catalog.refetch());
-  const matches = (...args: string[]) => args.join(" ").toLowerCase().includes(term.toLowerCase());
+  const matches = (...args: string[]) => args.join(" ").toLowerCase().includes(term.trim().toLowerCase());
   return (
     <>
       <div className="view-head">
@@ -92,7 +94,7 @@ export function Models({ session }: Props) {
               label="Registry"
               columns={["Model", "Type", "Version", "Status"]}
               rows={models
-                .filter((m) => matches(m.id, m.type))
+                .filter((m) => matches(m.id, m.type, m.version, m.status))
                 .map((m) => ({ id: m.id, cells: [m.id, m.type, m.version, <Status value={m.status} />] }))}
             />
           )}
@@ -113,7 +115,7 @@ export function Models({ session }: Props) {
                 label="Local models"
                 columns={["Model", "Publisher", "Type", "License", "Registration", "Source"]}
                 rows={local
-                  .filter((m) => matches(m.name, m.id, m.publisher))
+                  .filter((m) => matches(m.name, m.id, m.publisher, m.kind, m.license))
                   .map((m) => ({
                     id: m.id,
                     cells: [
@@ -135,17 +137,18 @@ export function Models({ session }: Props) {
                 </a>
               }
             >
-              {providers.map((p) => (
-                <details key={p.id} className="inspect" open={!!term}>
-                  <summary>
-                    {p.display_name || p.id} · {p.models.length} models · {p.source}
-                  </summary>
-                  <List
-                    label={p.id}
-                    columns={["Model", "Listed", "Registered", "Retirement", "Usage"]}
-                    rows={p.models
-                      .filter((m) => matches(m.id, p.id))
-                      .map((m) => ({
+              {!providers.length && <Empty>No provider catalogs available.</Empty>}
+              {providers.map((p) => {
+                const visible = p.models.filter((m) => matches(m.id, p.id, p.display_name));
+                return (
+                  <details key={p.id} className="inspect" open={!!term}>
+                    <summary>
+                      {p.display_name || p.id} · {resultCount(visible.length, p.models.length, "model")} · {p.source}
+                    </summary>
+                    <List
+                      label={p.id}
+                      columns={["Model", "Listed", "Registered", "Retirement", "Usage"]}
+                      rows={visible.map((m) => ({
                         id: m.id,
                         cells: [
                           m.id,
@@ -155,9 +158,10 @@ export function Models({ session }: Props) {
                           <Inspect value={m} />,
                         ],
                       }))}
-                  />
-                </details>
-              ))}
+                    />
+                  </details>
+                );
+              })}
             </Panel>
           </>
         )}
@@ -296,6 +300,8 @@ export function Providers({ session }: Props) {
   const providers = useData<{ providers: Provider[] }>(admin + "providers");
   const routes = useData<Routes>(routesPath);
   const [picked, select] = useState<{ route: Route; revision: string }>();
+  const [term, search] = useState("");
+  const matches = (...parts: string[]) => parts.join(" ").toLowerCase().includes(term.trim().toLowerCase());
   const catalog = useData<Catalog>(catalogPath, undefined, session.user.role === "admin");
   const edit =
     session.user.role === "admin" &&
@@ -308,7 +314,10 @@ export function Providers({ session }: Props) {
     <>
       <div className="view-head">
         <h2>Providers</h2>
-        <Refresh query={providers} />
+        <div className="actions">
+          <Filter label="Find provider, model or task" value={term} set={search} />
+          <Refresh query={providers} />
+        </div>
       </div>
       <Panel title="Connections">
         <Readout query={providers}>
@@ -316,7 +325,9 @@ export function Providers({ session }: Props) {
             <List
               label="Provider connections"
               columns={["Provider", "Tier", "Key", "Default model", "Models", "Tasks"]}
-              rows={data.providers.map((p) => ({
+              rows={data.providers.filter((p) =>
+                matches(p.id, p.display_name, p.tier, p.default_model, p.key_status, ...p.model_ids, ...p.capabilities),
+              ).map((p) => ({
                 id: p.id,
                 cells: [
                   p.display_name || p.id,
@@ -350,7 +361,10 @@ export function Providers({ session }: Props) {
             <List
               label="Cloud routes"
               columns={["Task", "Provider", "Model", "Key", "Retirement", "Mode", "Configuration", "Action"]}
-              rows={routes.map((route) => ({
+              rows={routes.filter((route) =>
+                matches(route.task, route.slot, route.provider, route.model, route.key_status, route.mode,
+                  providers.data?.providers.find((p) => p.id === route.provider)?.display_name ?? ""),
+              ).map((route) => ({
                 id: route.id,
                 cells: [
                   <>

@@ -23,6 +23,9 @@ class PublicInventoryTests(unittest.TestCase):
             ("examples/python/unknown.py", "unreviewed"),
             ("packages/publikit/ui/src/index.ts", "code"),
             ("packages/publikit/ui/src/photo.png", "unreviewed"),
+            ("brand/4-uygulama-ikonu/favicon.svg", "data"),
+            ("brand/unknown.png", "unreviewed"),
+            ("brand/.env.local", "private"),
             ("bun.lock", "dependencies"),
         ):
             self.assertEqual(audit.category(path, entry), group)
@@ -44,6 +47,10 @@ class PublicInventoryTests(unittest.TestCase):
             )
         )
         self.git("init", "-q")
+        for name in audit.BRAND_FILES:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes((audit.ROOT / name).read_bytes())
         for name in audit.REVIEW | {audit.REGISTRY, *audit.LOCKS, "LICENSE", "NOTICE"}:
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -123,11 +130,21 @@ class PublicInventoryTests(unittest.TestCase):
 
     def test_pillow_source_requires_reviewed_archive_and_hash(self) -> None:
         locks = {name: (self.root / name).read_bytes() for name in audit.LOCKS}
-        self.assertIn("pillow@13.1.0.dev0", audit.dependencies(locks)["python_external"])
+        self.assertIn(
+            "pillow@13.1.0.dev0", audit.dependencies(locks)["python_external"]
+        )
         for pin in (audit.PILLOW_FIX, audit.PILLOW_HASH):
-            with self.subTest(pin=pin), self.assertRaisesRegex(ValueError, "Unreviewed"):
+            with (
+                self.subTest(pin=pin),
+                self.assertRaisesRegex(ValueError, "Unreviewed"),
+            ):
                 modified = locks["uv.lock"].replace(pin.encode(), b"unreviewed")
                 audit.dependencies({**locks, "uv.lock": modified})
+
+    def test_brand_replacement_requires_review(self) -> None:
+        self.write("brand/4-uygulama-ikonu/favicon.svg", "<svg/>")
+        self.commit()
+        self.assertIn("brand", audit.inventory(self.root)["review_issues"])
 
     def test_missing_notice_blocks_source_review(self) -> None:
         self.git("rm", "NOTICE")

@@ -102,6 +102,8 @@ class DeviceTests(unittest.TestCase):
         rust = {"gateway", "job-consumer"}
         for path, roles in {
             "apps/console/src/App.tsx": {"console"},
+            "brand/babilus-kurumsal-kimlik-kilavuzu.pdf": set(),
+            "brand/6-dijital/babilus-renkler.css": {"console"},
             "apps/console/nginx.conf": {"console"},
             "apps/ops-console/src/index.html": {"ops-console"},
             "packages/babilus-runtime/src/runtime.rs": rust,

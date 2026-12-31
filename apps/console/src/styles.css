@@ -6,6 +6,9 @@
 @import "@publikit/ui/theme.css";
 @import "@publikit/ui/resets.css" layer(base);
 @import "@publikit/ui/palette.css";
+@import "@fontsource-variable/figtree";
+@import "@fontsource-variable/jetbrains-mono";
+@import "../../../brand/6-dijital/babilus-renkler.css";
 @import "./workspace.css";
 
 /* This path is the same for the workspace copy and an npm install. */

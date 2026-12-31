@@ -48,6 +48,43 @@ PACK_FILES = (
     "schemas/input.json",
     "schemas/output.json",
 )
+# Preserve the supplied kit byte for byte. It is not part of the offline example manifest.
+BRAND_DIGEST = "62430127f9490ef5c1213be17b8e8e8b4958fe8dffab79c1530d23b251459438"
+BRAND_FILES = frozenset(
+    f"brand/{folder}/babilus-{stem}-{color}{size}.{extension}"
+    for folder, stem in (
+        ("1-logotype", "logotype"),
+        ("2-amblem-logotype", "amblem-logotype-yatay"),
+        ("2-amblem-logotype", "amblem-logotype-dikey"),
+        ("3-ikon", "ikon"),
+    )
+    for color in ("beyaz", "renkli", "siyah")
+    for size in (("",) if stem.endswith("dikey") else ("", "-kucuk-boy"))
+    for extension in ("pdf", "png", "svg")
+) | {
+    "brand/4-uygulama-ikonu/favicon-16.png",
+    "brand/4-uygulama-ikonu/favicon-32.png",
+    "brand/4-uygulama-ikonu/favicon-48.png",
+    "brand/4-uygulama-ikonu/favicon.ico",
+    "brand/4-uygulama-ikonu/favicon.svg",
+    "brand/4-uygulama-ikonu/uygulama-ikonu-1024.png",
+    "brand/4-uygulama-ikonu/uygulama-ikonu-180.png",
+    "brand/4-uygulama-ikonu/uygulama-ikonu-192.png",
+    "brand/4-uygulama-ikonu/uygulama-ikonu-512.png",
+    "brand/4-uygulama-ikonu/uygulama-ikonu-koyu-1024.png",
+    "brand/4-uygulama-ikonu/uygulama-ikonu-koyu.svg",
+    "brand/4-uygulama-ikonu/uygulama-ikonu.svg",
+    "brand/5-baski-sablonlari/antetli-kagit-a4.pdf",
+    "brand/5-baski-sablonlari/kartvizit-logotype.pdf",
+    "brand/5-baski-sablonlari/kartvizit-secenek-amblemli.pdf",
+    "brand/5-baski-sablonlari/kartvizit-secenek-koyu-arka-yuz.pdf",
+    "brand/5-baski-sablonlari/zarf-220x110.pdf",
+    "brand/6-dijital/babilus-renkler.css",
+    "brand/6-dijital/babilus-renkler.json",
+    "brand/6-dijital/e-posta-imzasi.html",
+    "brand/6-dijital/imza-logotype.png",
+    "brand/babilus-kurumsal-kimlik-kilavuzu.pdf",
+}
 READERS = ("examples/python/read_example.py", "examples/typescript/read-example.mts")
 READER_DIGEST = "fa9f6ff5e9aa770284009130e0f921abbe456b2b0af1a7f16c7345e6d29d9607"
 GROUPS = {
@@ -91,13 +128,12 @@ def read_blobs(root: Path, entries: dict[str, Entry]) -> dict[str, bytes]:
     # Only read known metadata and explicitly listed samples. A link, a
     # submodule or an executable cannot masquerade as a regular input.
     requested = {}
-    for name in sorted(REVIEW | {REGISTRY, *LOCKS, "LICENSE", "NOTICE"}):
+    for name in sorted(REVIEW | BRAND_FILES | {REGISTRY, *LOCKS, "LICENSE", "NOTICE"}):
         entry = entries.get(name)
-        if (
-            entry
-            and entry.mode == "100644"
-            and 0 <= entry.size <= (8 << 20 if name in LOCKS else 1 << 20)
-        ):
+        limit = (
+            8 << 20 if name in LOCKS else 2 << 20 if name in BRAND_FILES else 1 << 20
+        )
+        if entry and entry.mode == "100644" and 0 <= entry.size <= limit:
             requested[name] = entry
     query = "".join(entry.oid + "\n" for entry in requested.values()).encode()
     response = io.BytesIO(git(root, "cat-file", "--batch", data=query))
@@ -130,6 +166,8 @@ def category(path: str, entry: Entry) -> str:
         )
     ):
         return "private"
+    if path in BRAND_FILES and entry.mode == "100644":
+        return "data"
     if path in {"LICENSE", "NOTICE", "deny.toml"}:
         return "dependencies"
     if path.startswith(".github/workflows/"):
@@ -258,7 +296,8 @@ def dependencies(files: dict[str, bytes]) -> dict[str, list[str]]:
             source = package.get("source")
             if language == "python":
                 local = "editable" in source or (
-                    source == {"virtual": "tools"} and package["name"] == "babilus-tools"
+                    source == {"virtual": "tools"}
+                    and package["name"] == "babilus-tools"
                 )
                 external_source = source == {"registry": "https://pypi.org/simple"} or (
                     package["name"] == "pillow"
@@ -294,6 +333,11 @@ def inventory(root: Path) -> dict[str, Any]:
     issues = [key for key in ("non-regular", "unreviewed", "private") if counts[key]]
     if not all(files.get(path) for path in ("LICENSE", "NOTICE")):
         issues.append("attribution")
+    if (
+        not BRAND_FILES.issubset(files)
+        or fingerprint(tuple(BRAND_FILES), files) != BRAND_DIGEST
+    ):
+        issues.append("brand")
     for key, (paths, expected) in GROUPS.items():
         if not all(p in files for p in paths) or fingerprint(paths, files) != expected:
             issues.append(key)

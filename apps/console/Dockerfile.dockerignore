@@ -5,6 +5,13 @@
 !bun.lock
 !bunfig.toml
 !apps/console/**
+!brand/1-logotype/babilus-logotype-renkli-kucuk-boy.svg
+!brand/1-logotype/babilus-logotype-beyaz-kucuk-boy.svg
+!brand/3-ikon/babilus-ikon-renkli.svg
+!brand/3-ikon/babilus-ikon-beyaz.svg
+!brand/4-uygulama-ikonu/favicon.svg
+!brand/4-uygulama-ikonu/uygulama-ikonu-180.png
+!brand/6-dijital/babilus-renkler.css
 !packages/publikit/**
 !capabilities/publishing/proofread/eval/cases.jsonl
 **/node_modules

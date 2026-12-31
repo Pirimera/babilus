@@ -82,12 +82,12 @@ export function size(value?: number | null) {
   return value < 2 ** 30 ? number(value / 2 ** 20) + " MiB" : number(value / 2 ** 30) + " GiB";
 }
 
-export function JobList({ jobs }: { jobs: Job[] }) {
+export function JobList({ jobs, filtered, fullId }: { jobs: Job[]; filtered?: boolean; fullId?: boolean }) {
   return (
     <List
       label="Recent jobs"
       columns={["Task", "Workspace", "Priority", "Status"]}
-      empty="No jobs recorded."
+      empty={filtered ? "No matching jobs." : "No jobs recorded."}
       rows={jobs.map((job) => ({
         id: job.job_id,
         cells: [
@@ -97,7 +97,7 @@ export function JobList({ jobs }: { jobs: Job[] }) {
             </span>
             <div>
               <strong>{job.job_type}</strong>
-              <small title={job.job_id}>{job.job_id.slice(0, 12)}</small>
+              <small className="job-id" title={job.job_id}>{fullId || job.job_id.length <= 12 ? job.job_id : job.job_id.slice(0, 12) + "…"}</small>
             </div>
           </div>,
           job.tenant_id,
@@ -145,9 +145,12 @@ export function Hardware({ data }: { data: Health }) {
   return (
     <div className="grid gap-5">
       {devices.map((gpu, i) =>
-        meter(gpu.name || "GPU", Cpu, { percent: gpu.utilization_percent ?? undefined }, "var(--violet)", "gpu-" + i),
+        meter(gpu.name || "GPU", Cpu, { percent: gpu.utilization_percent ?? undefined }, "var(--brand-ink)", "gpu-" + i),
       )}
       {host?.memory && meter("Memory", MemoryStick, host.memory, "var(--teal)", "memory")}
+      {devices.some((gpu) => gpu.utilization_percent == null) && (
+        <p className="subtle">GPU utilization is unavailable for devices marked with a dash.</p>
+      )}
       {host?.gpu_vram && meter("GPU memory", Cpu, host.gpu_vram, "var(--blue)", "vram")}
       {host?.disks?.map((disk, i) =>
         meter(disk.label || disk.path || "Storage", HardDrive, disk, "var(--amber)", "disk-" + i),
@@ -164,8 +167,8 @@ function Counts({ counts }: { counts: Record<string, number> }) {
   const sum = entries.reduce((n, [, count]) => n + count, 0);
   const palette: Record<string, string> = {
     completed: "var(--teal)",
-    processing: "var(--violet)",
-    running: "var(--violet)",
+    processing: "var(--brand-ink)",
+    running: "var(--brand-ink)",
     failed: "var(--red)",
     queued: "var(--blue)",
     pending: "var(--amber)",
@@ -268,7 +271,7 @@ function Dashboard({ data }: { data: Health }) {
           icon={Layers3}
           label="Queue depth"
           value={number(data.queue_depth)}
-          color="var(--violet)"
+          color="var(--brand-ink)"
           href="#jobs"
           note={data.job_consumer ? number(data.job_consumer.concurrency) + " concurrent jobs" : "Waiting to start"}
         />
@@ -287,7 +290,7 @@ function Dashboard({ data }: { data: Health }) {
               "—"
             )
           }
-          note={workers.length ? "Reporting ready" : "No local probes"}
+          note={!workers.length ? "No local probes" : workers.every((w) => w === "ok") ? "All workers ready" : "Check worker probes"}
         />
         <Metric
           icon={Clock3}
@@ -301,7 +304,7 @@ function Dashboard({ data }: { data: Health }) {
           icon={TriangleAlert}
           label="Failed jobs"
           color="var(--red)"
-          href="#jobs"
+          href="#jobs/failed"
           value={data.job_counts ? number(data.job_counts.failed ?? 0) : "—"}
           note="Recorded failures"
         />
@@ -350,6 +353,7 @@ export function Overview() {
     refetchInterval: interval,
   });
   const detail = useHealth(interval || undefined);
+  const available = ready.data?.ready && !ready.data.maintenance_mode;
   return (
     <>
       <div className="view-head">
@@ -382,10 +386,11 @@ export function Overview() {
       {ready.isPending && <p role="status">Checking the gateway…</p>}
       {ready.isError && <FormError>Gateway status unavailable. {ready.error.message}</FormError>}
       {ready.isSuccess && (
-        <div className={"health-ribbon " + (ready.data.ready && !ready.data.maintenance_mode ? "up" : "down")}>
-          {ready.data.ready ? <CircleCheck size={18} /> : <TriangleAlert size={18} />}
-          <strong>{ready.data.ready ? "Gateway is ready" : "Gateway is not ready"}</strong>
-          {ready.data.maintenance_mode && <span>Maintenance mode is on</span>}
+        <div className={"health-ribbon " + (available ? "up" : "down")}>
+          {available ? <CircleCheck size={18} /> : <TriangleAlert size={18} />}
+          <strong>{ready.data.maintenance_mode
+            ? "Maintenance mode is on"
+            : available ? "Gateway is ready" : "Gateway is not ready"}</strong>
           <div>
             {Object.entries(ready.data.dependencies).map(([name, state]) => (
               <span key={name} className={state}>

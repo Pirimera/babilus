@@ -3,6 +3,7 @@ WORKDIR /build
 COPY package.json bun.lock bunfig.toml ./
 COPY packages/publikit packages/publikit
 COPY apps/console apps/console
+COPY brand brand
 # The synthetic examples on the Evaluate page
 COPY capabilities/publishing/proofread/eval/cases.jsonl capabilities/publishing/proofread/eval/cases.jsonl
 RUN bun install --frozen-lockfile && bun run build

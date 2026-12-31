@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
 import { getSession, type Session } from "./api";
+import { Loading } from "./Appearance";
 import { AuthPage, explain, FormError } from "./auth-form";
 import type { Unsaved } from "./Glossary";
 import { SignIn } from "./SignIn";
@@ -63,7 +64,7 @@ export function App() {
 
   if (setup !== null) {
     return (
-      <Suspense fallback={<p role="status">Opening setup…</p>}>
+      <Suspense fallback={<Loading label="Opening setup…" />}>
         <Setup
           token={setup}
           onToken={setSetup}
@@ -78,7 +79,7 @@ export function App() {
   }
   if (session.data) {
     return (
-      <Suspense fallback={<p role="status">Opening console…</p>}>
+      <Suspense fallback={<Loading label="Opening console…" />}>
         <Console
           key={session.data.user.id + ":" + session.data.user.role}
           session={session.data}
@@ -102,9 +103,5 @@ export function App() {
       </AuthPage>
     );
   }
-  return (
-    <main className="p-6">
-      <p role="status">Checking your session…</p>
-    </main>
-  );
+  return <Loading label="Checking your session…" />;
 }

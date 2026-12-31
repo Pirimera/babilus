@@ -59,6 +59,7 @@ class ScopeTests(unittest.TestCase):
     def test_console_changes_only_check_and_build_the_console(self) -> None:
         for file in (
             "apps/console/src/App.tsx",
+            "brand/6-dijital/babilus-renkler.css",
             "packages/publikit/ui/src/index.ts",
             "bun.lock",
         ):

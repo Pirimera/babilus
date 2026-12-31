@@ -1,0 +1,26 @@
+:root {
+  --babilus-nar: #A3123B;
+  --babilus-koyu: #2C0713;
+  --babilus-acik-pembe: #FBECEC;
+  --babilus-beyaz: #FFFFFF;
+  --babilus-nar-50: #FBECEC;
+  --babilus-nar-100: #F6D9DD;
+  --babilus-nar-200: #EDB3C1;
+  --babilus-nar-300: #DF7F97;
+  --babilus-nar-400: #C9476A;
+  --babilus-nar-600: #A3123B;
+  --babilus-nar-700: #820D2E;
+  --babilus-nar-800: #5C0A24;
+  --babilus-nar-900: #2C0713;
+  --babilus-gri-1: #F6F2F3;
+  --babilus-gri-2: #E6DEE0;
+  --babilus-gri-3: #B9AEB2;
+  --babilus-gri-4: #7A6A70;
+  --babilus-gri-5: #6B5058;
+  --babilus-basari: #1B7A4B;
+  --babilus-uyari: #8A5200;
+  --babilus-hata: #B83A0B;
+  --babilus-bilgi: #1F5FBF;
+  --babilus-yazi: Figtree, Arial, sans-serif;
+  --babilus-kod: "JetBrains Mono", Consolas, monospace;
+}
