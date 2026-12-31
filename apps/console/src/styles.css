@@ -6,6 +6,7 @@
 @import "@publikit/ui/theme.css";
 @import "@publikit/ui/resets.css" layer(base);
 @import "@publikit/ui/palette.css";
+@import "./workspace.css";
 
 /* This path is the same for the workspace copy and an npm install. */
 @source "../node_modules/@publikit/ui/src";
