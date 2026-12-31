@@ -83,31 +83,29 @@ async fn workers(app: &Gateway) -> Value {
     if app.config.cpu_only() {
         return json!({});
     }
-    let checks = crate::runtime::WORKERS
-        .iter()
-        .map(|&(service, _, _)| async move {
-            // Direct text does not use the worker, so report the engine instead.
-            let (target, path) = app
-                .direct_text
-                .filter(|_| service == "llm-service")
-                .map_or((service, "/health"), |mode| mode.health());
-            let address = app.workers.url(target).expect("validated worker");
-            let response = app
-                .http
-                .get(format!("{address}{path}"))
-                .timeout(Duration::from_secs(3))
-                .send()
-                .await;
-            let status = if response.is_ok_and(|r| r.status() == StatusCode::OK) {
-                "ok"
-            } else {
-                "down"
-            };
-            (
-                service.trim_end_matches("-service").to_owned(),
-                json!(status),
-            )
-        });
+    let checks = app.workers.probes().iter().map(|&service| async move {
+        // Direct text does not use the worker, so report the engine instead.
+        let (target, path) = app
+            .direct_text
+            .filter(|_| service == "llm-service")
+            .map_or((service, "/health"), |mode| mode.health());
+        let address = app.workers.url(target).expect("validated worker");
+        let response = app
+            .http
+            .get(format!("{address}{path}"))
+            .timeout(Duration::from_secs(3))
+            .send()
+            .await;
+        let status = if response.is_ok_and(|r| r.status() == StatusCode::OK) {
+            "ok"
+        } else {
+            "down"
+        };
+        (
+            service.trim_end_matches("-service").to_owned(),
+            json!(status),
+        )
+    });
     Value::Object(
         futures_util::future::join_all(checks)
             .await

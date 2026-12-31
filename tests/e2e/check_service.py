@@ -397,7 +397,7 @@ async def check_host_gpu(gateway, admin, env, host):
             for device in (host["gpu_vram"] or {}).get("devices", [])
         )
 
-    await check("nvidia-smi", 0)
+    await asyncio.gather(*(check("nvidia-smi", 0) for _ in range(8)))
     os.utime(sample, (0, 0))
     await check("nvidia-proc", None)
     sample.unlink()
@@ -634,6 +634,12 @@ async def main():
                 env[key] = await listen(resources, partial(endpoint, name, hits))
             await reject(EXE, env, "BABILUS_RUNTIME", BABILUS_RUNTIME="prod")
             await reject(EXE, env, "service environment", BABILUS_TEST_MEDIA="1")
+            await reject(
+                EXE, env, "HOST_LOG_RELAY_DIR", HOST_LOG_RELAY_DIR="../outside"
+            )
+            await reject(
+                EXE, env, "BABILUS_HEALTH_WORKERS", BABILUS_HEALTH_WORKERS="unknown"
+            )
             for exe in (EXE, CONSUMER):
                 for field in ("BABILUS_DEPLOYMENT_PROFILE", "DEVICE_PROFILE"):
                     await reject(exe, env, "service environment", **{field: " DeMo "})

@@ -28,18 +28,18 @@ ACTIVE = "SELECT count(*) FROM console_users WHERE role='admin' AND password_has
 
 
 async def container_logs(reader, writer):
-    """A synthetic container whose log stream never ends."""
+    """A synthetic relay whose log stream never ends."""
     try:
         target = (await reader.readuntil(b"\r\n\r\n")).split()[1].decode()
-        if target.startswith("/containers/json"):
-            data = json.dumps([{"Id": "ab" * 32, "State": "running", "Names": ["/x"]}])
+        if target == "/catalog":
+            data = json.dumps({"gateway": "ab" * 32})
             writer.write(
                 f"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {len(data)}\r\n\r\n{data}".encode()
             )
             await writer.drain()
-        else:
+        elif target == "/follow/gateway/" + "ab" * 32 + "/2":
             writer.write(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n")
-            writer.write(struct.pack(">BxxxI", 1, 6) + b"first\n")
+            writer.write(b"first\n")
             await writer.drain()
             await reader.read(1)
     except (OSError, asyncio.IncompleteReadError):

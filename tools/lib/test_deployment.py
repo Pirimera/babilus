@@ -213,6 +213,11 @@ class DeploymentTests(unittest.TestCase):
         doc = self.render(profile, pins)
         services = doc["services"]
         self.assertEqual(services["vlm-service"]["environment"]["VLM_ENGINE"], "vllm")
+        probes = services["gateway"]["environment"]["BABILUS_HEALTH_WORKERS"]
+        self.assertEqual(
+            set(probes.split(",")),
+            {name for name in services if name.endswith("-service")},
+        )
         # Speech receives neither site secrets nor a GPU.
         self.assertEqual(
             set(services["tts-service"]["environment"]), {"LOG_LEVEL", "TTS_MOCK"}

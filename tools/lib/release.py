@@ -455,6 +455,11 @@ def compose_context(
         raise ReleaseError("The demo profile cannot be deployed")
     env["GATEWAY_PORT"] = str(profile.gateway_port)
     env["BABILUS_DEPLOYMENT_PROFILE"] = profile.name
+    # Use the planned topology even when a required container is missing.
+    env["BABILUS_HEALTH_WORKERS"] = (
+        ",".join(sorted(name for name in profile.required if name.endswith("-service")))
+        or "none"
+    )
     env["BABILUS_HOST_MOUNT"] = deployment.host_mount(root)
     if profile.offline:
         if not plan.portable:

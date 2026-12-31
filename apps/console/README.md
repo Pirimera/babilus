@@ -30,7 +30,9 @@ Use **Ctrl K** or **Cmd K** to find a page. On narrow screens, choose **More** f
 
 Overview refreshes every 30 seconds while active. Pause it to inspect a snapshot. **Jobs** filters the recent jobs and failures provided by the gateway, up to 15 of each. Requeue reuses the saved callback key. Check application delivery history first because another notification may follow. **System** shows resource use, worker probes and maintenance controls. Drain affects all workspaces. Review whether admission should resume afterwards.
 
-**Service logs** opens a snapshot for a selected service. Follow live keeps at most 1,000 lines and closes the stream when you leave. **Audit trail** and its CSV export use the same applied filters and a limit of 100 events.
+**Service logs** lists running services from the [private log relay](../../docs/operations/service-logs.md). Snapshots and live events contain filtered operational summaries. Follow live keeps at most 1,000 lines and closes the stream when you leave. If the source is offline or disabled, refresh the catalog after it is restored.
+
+**Audit trail** and its CSV export use the same applied filters and a limit of 100 events.
 
 ### Intelligence
 

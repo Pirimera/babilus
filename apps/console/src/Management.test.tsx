@@ -392,6 +392,19 @@ it("reuses the selected audit filters", async () => {
   );
 });
 
+it.each([
+  ["unavailable", /Service logs are disabled/],
+  ["docker_error", /Cannot reach the log relay/],
+  ["not_found", /No services available/],
+] as const)("avoids history and stream requests for %s services", async (status, message) => {
+  const { calls } = open("logs", "operator", {
+    "GET /v1/admin/logs/services": { services: [{ service: "gateway", status }] },
+  });
+  await screen.findByText(message);
+  expect(screen.queryByRole("combobox", { name: "Select service" })).toBeNull();
+  expect(calls.filter((c) => c.path.includes("/logs/")).map((c) => c.path)).toEqual(["/v1/admin/logs/services"]);
+});
+
 it("stops the service stream on unmount and treats log lines as text", async () => {
   const stop = vi.fn();
   let message: ((v: { data: string }) => void) | undefined;
@@ -405,7 +418,9 @@ it("stops the service stream on unmount and treats log lines as text", async () 
     },
   );
   const { view } = open("logs", "operator", {
-    "GET /v1/admin/logs/services": { services: [{ service: "worker", status: "running" }] },
+    "GET /v1/admin/logs/services": {
+      services: [{ service: "inactive", status: "not_found" }, { service: "worker", status: "running" }],
+    },
     "GET /v1/admin/logs/worker?tail=100": { lines: [] },
   });
   fireEvent.click(await screen.findByRole("combobox", { name: "Select service" }));

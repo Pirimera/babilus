@@ -306,7 +306,7 @@ export function System({ session }: Props) {
   );
 }
 
-type Service = { service: string; name: string; status: string };
+type Service = { service: string; status: string };
 function LogView({ service, tail }: { service: string; tail: string }) {
   const path = admin + "logs/" + segment(service);
   const [live, follow] = useState(false);
@@ -374,15 +374,25 @@ export function Logs() {
       </div>
       <Readout query={list}>
         {({ services }) => {
-          const selected = services.find((s) => s.service === service);
-          return services.length ? (
+          const active = services.filter((s) => s.status === "running");
+          const selected = active.find((s) => s.service === service);
+          if (services.some((s) => s.status === "docker_error")) {
+            return <Empty>Cannot reach the log relay. Check the relay and refresh the service list.</Empty>;
+          }
+          if (services.length && services.every((s) => s.status === "unavailable")) {
+            return <Empty>Service logs are disabled. Ask a platform administrator to configure the log relay.</Empty>;
+          }
+          return active.length ? (
             <>
+              <p className="text-sm text-muted-foreground">
+                Showing operational summaries from running services. Request details and private content are omitted.
+              </p>
               <div className="actions">
                 <Choice
                   label="Select service"
                   value={selected?.service ?? ""}
                   onChange={select}
-                  values={services.map((s) => s.service)}
+                  values={active.map((s) => s.service)}
                 />
                 <Choice label="Lines" value={tail} onChange={change} values={["50", "100", "250", "500"]} />
                 {selected && <Status value={selected.status} />}

@@ -84,7 +84,33 @@ fn origin(raw: &str) -> Option<String> {
 }
 
 #[derive(Clone)]
-pub(crate) struct Workers(Arc<BTreeMap<&'static str, String>>);
+pub(crate) struct Workers {
+    origins: Arc<BTreeMap<&'static str, String>>,
+    probes: Arc<[&'static str]>,
+}
+
+fn health_workers(raw: Option<&str>) -> Result<Arc<[&'static str]>, StartupError> {
+    let invalid = StartupError("BABILUS_HEALTH_WORKERS");
+    let Some(raw) = raw else {
+        // Bare runtimes predate deployment plans and probe all configured origins.
+        return Ok(WORKERS.map(|(name, _, _)| name).into());
+    };
+    if raw == "none" {
+        return Ok(Arc::from([]));
+    }
+    let mut selected = Vec::new();
+    for name in raw.split(',') {
+        let Some(&(service, _, _)) = WORKERS.iter().find(|item| item.0 == name) else {
+            return Err(invalid);
+        };
+        if selected.contains(&service) {
+            return Err(invalid);
+        }
+        selected.push(service);
+    }
+    Ok(selected.into())
+}
+
 impl Workers {
     fn from_origins(
         mut read: impl FnMut(&'static str, &str, u16) -> Result<String, StartupError>,
@@ -96,10 +122,13 @@ impl Workers {
         ]) {
             origins.insert(service, read(key, service, port)?);
         }
-        Ok(Self(Arc::new(origins)))
+        Ok(Self {
+            origins: Arc::new(origins),
+            probes: health_workers(env::var("BABILUS_HEALTH_WORKERS").ok().as_deref())?,
+        })
     }
-    fn isolated(port: u16) -> Self {
-        Self::from_origins(|_, _, _| Ok(format!("http://127.0.0.1:{port}"))).expect("fixture")
+    fn isolated(port: u16) -> Result<Self, StartupError> {
+        Self::from_origins(|_, _, _| Ok(format!("http://127.0.0.1:{port}")))
     }
     fn service() -> Result<Self, StartupError> {
         Self::from_origins(|key, service, port| {
@@ -108,7 +137,10 @@ impl Workers {
         })
     }
     pub fn url(&self, service: &str) -> Option<&str> {
-        self.0.get(service).map(String::as_str)
+        self.origins.get(service).map(String::as_str)
+    }
+    pub fn probes(&self) -> &[&'static str] {
+        &self.probes
     }
 }
 
@@ -400,7 +432,11 @@ async fn service(consumer: bool) -> Result<Gateway, StartupError> {
         stores,
         job_keys,
         bind,
-        logs: None,
+        logs: if consumer {
+            None
+        } else {
+            logs::service().map_err(|()| StartupError("HOST_LOG_RELAY_DIR"))?
+        },
         admin_digest: Some(digest(&admin)),
         console,
         require_identity,
@@ -583,7 +619,7 @@ async fn isolated(consumer: bool) -> Result<Gateway, ()> {
         },
         require_identity: env::var("OPS_REQUIRE_TAILSCALE").as_deref() == Ok("true"),
         http: http().map_err(|_| ())?,
-        workers: Workers::isolated(port),
+        workers: Workers::isolated(port).map_err(|_| ())?,
         direct_text: direct_text().map_err(|_| ())?,
     })
 }
@@ -611,7 +647,7 @@ mod tests {
             origin("https://llm-service:8010/").as_deref(),
             Some("https://llm-service:8010")
         );
-        assert!(Workers::isolated(53000).url("attacker").is_none());
+        assert!(Workers::isolated(53000).unwrap().url("attacker").is_none());
     }
     #[test]
     fn console_origins_need_https_or_loopback() {

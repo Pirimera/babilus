@@ -260,6 +260,29 @@ async def run():
         assert worker.invalid == 0 and worker.calls > calls > 0
     for i, (left, right) in enumerate(zip(upgraded, fresh, strict=True)):
         assert left == right, (i, left[:2])
+    selected = [name for name in WORKERS if name != "image-gen"]
+    settings = {
+        "BABILUS_HEALTH_WORKERS": ",".join(name + "-service" for name in selected)
+    }
+    worker.status = 503
+    server = await asyncio.start_server(worker.handle, "127.0.0.1", 0)
+    async with (
+        server,
+        gateways(server.sockets[0].getsockname()[1], settings=settings) as (
+            roles,
+            keys,
+            _,
+        ),
+    ):
+        for _, url, _, _ in roles.values():
+            before = worker.calls
+            async with ContractClient(base_url=url, trust_env=False) as client:
+                assert (await client.get(DETAIL)).status_code == 401
+                assert worker.calls == before
+                client.headers["Authorization"] = f"Bearer {keys['admin']}"
+                result = (await client.get(DETAIL)).json()
+                assert result["workers"] == dict.fromkeys(selected, "down")
+                assert worker.calls == before + len(selected)
     print(
         f"Audit and health parity passed for {len(upgraded)} requests per gateway, including redaction, CSV and worker failures"
     )
