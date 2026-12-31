@@ -232,6 +232,18 @@ class PortableReleaseTests(PortableFixture):
         self.assertIn("Validated 5 services", self.invoke(launch, "check"))
         self.assertNotIn("synthetic-remote-token", self.invoke(launch, "plan"))
         self.assertIn(private, (self.site / ".env").read_text())
+        keyring = self.site / ".console-keys.env"
+        self.assertEqual(keyring.stat().st_mode & 0o777, 0o600)
+        self.assertIn("CONSOLE_ORIGIN=http://127.0.0.1:3091", keyring.read_text())
+        link = self.site / "current/.console-keys.env"
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(link.resolve(), keyring.resolve())
+        upgrade = [sys.executable, "-I", self.package, "upgrade", self.site]
+        keyring.unlink()
+        self.assertIn("Missing Console keyring", self.invoke(*upgrade, fail=True))
+        self.assertFalse(keyring.exists())
+        link.unlink()
+        self.assertIn("Changed Console keyring link", self.invoke(*upgrade, fail=True))
 
     def test_rejects_wrong_revision_signer_and_modified_code_before_import(
         self,
@@ -300,6 +312,7 @@ class PortableReleaseTests(PortableFixture):
             )
             self.assertNotIn(".env", archive.namelist())
             self.assertNotIn(".job-keys.env", archive.namelist())
+            self.assertNotIn(".console-keys.env", archive.namelist())
             for name in archive.namelist():
                 self.assertNotIn(b"fixture-private", archive.read(name))
         with self.assertRaises(deployment.ReleaseError):
@@ -321,6 +334,12 @@ class PortableReleaseTests(PortableFixture):
         profile.write_text(
             json.dumps({**json.loads(profile.read_bytes()), "console_port": 19090})
         )
+        subprocess.run(
+            [sys.executable, active / "deploy/install/init-console-keys.py", self.site],
+            check=True,
+        )
+        with (self.site / ".console-keys.env").open("a") as env:
+            env.write("CONSOLE_ORIGIN=http://127.0.0.1:19090\n")
         with (self.site / ".env").open("a") as env:
             env.write("OPENAI_API_KEY=fixture-secret\n")
         custom = self.site / "config/tenants/own.yaml"
@@ -335,7 +354,13 @@ class PortableReleaseTests(PortableFixture):
             catalog,
             *(
                 self.site / n
-                for n in (".env", ".job-keys.env", ".compose-project", "data/retained")
+                for n in (
+                    ".env",
+                    ".job-keys.env",
+                    ".console-keys.env",
+                    ".compose-project",
+                    "data/retained",
+                )
             ),
         ]
         before = [p.read_bytes() for p in keep]
@@ -361,7 +386,7 @@ class PortableReleaseTests(PortableFixture):
         )
         self.assertIn("Validated 5 services", self.invoke(launch, "check"))
         plan = json.loads(self.invoke(launch, "plan"))
-        self.assertEqual(plan["ports"]["ops-console"], "127.0.0.1:19090:3090")
+        self.assertEqual(plan["ports"]["console"], "127.0.0.1:19090:3091")
         self.assertEqual(
             plan["storage"]["gateway"]["/host/root/opt/babilus"]["source"], "data"
         )

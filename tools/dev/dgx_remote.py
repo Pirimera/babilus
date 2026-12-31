@@ -28,7 +28,6 @@ WRITERS = ("job-consumer", "gateway")
 STORES = ("postgres", "valkey")
 PAGES = {
     "console": "/usr/share/nginx/console/index.html",
-    "ops-console": "/usr/share/nginx/html/index.html",
 }
 MIGRATION = re.compile(r"database/migrations/(\d{3})_[a-z0-9_]+\.sql")
 # Changes here need a release. A development build would silently ignore them.

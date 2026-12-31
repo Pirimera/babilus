@@ -8,6 +8,7 @@ import type { Unsaved } from "./Glossary";
 import { Overview } from "./Overview";
 import { available, Shell } from "./Shell";
 
+const CloudRouteSummary = lazy(() => import("./Catalog").then(({ CloudRouteSummary }) => ({ default: CloudRouteSummary })));
 const Management = lazy(() => import("./Management").then(({ Management }) => ({ default: Management })));
 const Applications = lazy(() => import("./Applications").then(({ Applications }) => ({ default: Applications })));
 const Evaluate = lazy(() => import("./Evaluate").then(({ Evaluate }) => ({ default: Evaluate })));
@@ -114,6 +115,7 @@ export default function Console({
       {page === "overview" && (
         <div className="flex flex-col gap-6">
           <PageBoundary>
+            {admin && <Suspense fallback={null}><CloudRouteSummary /></Suspense>}
             <Overview />
           </PageBoundary>
         </div>

@@ -311,8 +311,9 @@ async def lifetime(c, admin):
     seen = "SELECT now()-last_seen_at>interval '20 minutes' FROM console_sessions WHERE token_digest=$1"
     move = "UPDATE console_sessions SET last_seen_at=now()-$2::text::interval WHERE token_digest=$1"
     await c.db.execute(move, digest, "29 minutes")
-    await c.call("GET", SESSION, 200, session=admin)
-    assert await c.db.fetchval(seen, digest), "polling extended the session"
+    for path in (SESSION, "/ready", "/v1/admin/health/detail", "/v1/console/status"):
+        await c.call("GET", path, 200, session=admin)
+        assert await c.db.fetchval(seen, digest), f"{path} polling extended the session"
     await c.call("GET", USERS, 200, session=admin)
     assert not await c.db.fetchval(seen, digest)
     await c.db.execute(move, digest, "31 minutes")
@@ -560,6 +561,23 @@ async def stream(c, admin):
 
 
 async def verify(c, public, platform_key):
+    path = "/v1/console/status"
+    healthy = {
+        "state": "operational",
+        "storage_available": True,
+        "queue_available": True,
+    }
+    status = await c.call("GET", path, 200)
+    assert status.json() == healthy and "set-cookie" not in status.headers
+    assert status.headers["cache-control"] == "no-store"
+    await c.call("GET", "/ready", 401, "UNAUTHORIZED")
+    await c.redis.set("platform:maintenance_mode", "true")
+    try:
+        status = await c.call("GET", path, 200)
+        assert status.json() == {**healthy, "state": "maintenance"}
+        await c.call("GET", "/v1/admin/health/detail", 401, "UNAUTHORIZED")
+    finally:
+        await c.redis.delete("platform:maintenance_mode")
     await bootstrap(c)
     admin = await sign_in(c, public)
     admin = await lifetime(c, admin)
@@ -568,6 +586,9 @@ async def verify(c, public, platform_key):
         "operator": await c.add(admin, "oscar", "operator"),
         "admin": admin,
     }
+    ready = await c.call("GET", "/ready", 200, session=sessions["viewer"])
+    assert "device_profile" in ready.json()
+    assert (await c.call("GET", path, 200, session=admin)).json() == healthy
     await stream(c, admin)
     sessions["operator"] = await c.sign_in("oscar")
     await roles(c, sessions)
@@ -584,6 +605,11 @@ async def verify(c, public, platform_key):
         assert secret not in records and secret not in tables
     # Sign-in needs its counters. An open session does not.
     await c.redis.shutdown(nosave=True)
+    assert (await c.call("GET", path, 200)).json() == {
+        **healthy,
+        "state": "disrupted",
+        "queue_available": False,
+    }
     await c.sign_in("ada", 503, "AUTH_BACKEND_UNAVAILABLE", password=new)
     await c.call("GET", SESSION, 200, session=admin)
 

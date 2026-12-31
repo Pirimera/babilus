@@ -23,7 +23,11 @@ fn console_access(path: &str, id: &str, op: &Value) -> String {
     );
     assert!(session || role.is_none(), "A role needs a session on {id}");
     let role = match role {
-        _ if path == "/health" || path == "/ready" => return "console::Access::Public".into(),
+        _ if path == "/health" => return "console::Access::Public".into(),
+        _ if path == "/ready" => {
+            assert_eq!(op["x-console-required-role"].as_str(), Some("viewer"));
+            "Viewer"
+        }
         _ if !admin && !console => return "console::Access::Unserved".into(),
         _ if !session => return "console::Access::Public".into(),
         None | Some("viewer") => "Viewer",
@@ -62,7 +66,7 @@ fn main() {
     }
     assert_eq!(
         ids.len(),
-        107,
+        108,
         "Review gateway coverage before accepting an operation set change"
     );
     code.push_str("_=>None}}\n");

@@ -13,6 +13,7 @@ from tests.parity.environment import gateways
 
 PUBLIC_CONSOLE = (
     "/v1/console/session",
+    "/v1/console/status",
     "/v1/console/setup",
     "/v1/console/setup/complete",
 )
@@ -106,7 +107,7 @@ def operations():
             ],
         }
     )
-    assert len(OPERATIONS) == sum(len(item) for item in SPEC["paths"].values()) == 107
+    assert len(OPERATIONS) == sum(len(item) for item in SPEC["paths"].values()) == 108
     return {
         name: (method.upper(), path) for name, (method, path, _) in OPERATIONS.items()
     }
@@ -140,8 +141,10 @@ async def probe_console(url, public_url, keys, ops):
         for name, (method, path) in ops.items():
             target = re.sub(r"\{[^}]+\}", "synthetic", path)
             required = OPERATIONS[name][2].get("security")
-            if path in ("/health", "/ready"):
+            if path in ("/health", "/v1/console/status"):
                 expected = 200, None
+            elif path == "/ready":
+                expected = 401, "UNAUTHORIZED"
             elif not path.startswith(("/v1/admin/", "/v1/console/")):
                 expected = 404, "NOT_FOUND"
             elif not required:
@@ -302,7 +305,7 @@ async def main():
                                 ), table
                             assert not await redis.keys("queue:jobs:*")
         assert not worker.calls
-    print("107 HTTP operations, route labels, identity and per-tenant rate limits OK")
+    print("108 HTTP operations, route labels, identity and per-tenant rate limits OK")
 
 
 if __name__ == "__main__":

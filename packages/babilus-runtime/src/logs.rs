@@ -22,13 +22,13 @@ use std::{
 use tokio::time::timeout;
 
 const SERVICES: [&str; 13] = [
+    "console",
     "face-service",
     "gateway",
     "image-gen-service",
     "job-consumer",
     "llm-service",
     "ocr-service",
-    "ops-console",
     "postgres",
     "transform-service",
     "tts-service",

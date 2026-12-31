@@ -59,16 +59,23 @@ export type Health = {
     sample_count?: number;
   };
   device_profile?: string;
-  device?: { label?: string; arch?: string; serving?: string };
+  deploy_target?: string;
+  device?: {
+    label?: string; arch?: string; serving?: string; gpu_mutex_mode?: string;
+    gpu?: { vendor?: string; count?: number; memory_gb?: number; memory_type?: string };
+  };
   host?: {
     source?: string;
     uptime_seconds?: number;
     memory?: Capacity;
     disks?: Capacity[];
-    gpu_vram?: Capacity;
+    gpu_vram?: Capacity & { devices?: (Capacity & { name?: string })[] };
     gpu_activity?: { devices: { name: string; utilization_percent: number | null }[] };
   };
-  tunnel?: { available: boolean; status?: string };
+  tunnel?: {
+    available: boolean; status?: string;
+    process_running?: boolean; config_present?: boolean; credentials_present?: boolean;
+  };
 };
 export const useHealth = (interval?: number) => useData<Health>(admin + "health/detail", interval);
 export function number(value?: number | null) {
@@ -151,7 +158,9 @@ export function Hardware({ data }: { data: Health }) {
       {devices.some((gpu) => gpu.utilization_percent == null) && (
         <p className="subtle">GPU utilization is unavailable for devices marked with a dash.</p>
       )}
-      {host?.gpu_vram && meter("GPU memory", Cpu, host.gpu_vram, "var(--blue)", "vram")}
+      {host?.gpu_vram?.devices?.length ? host.gpu_vram.devices.map((gpu, i) =>
+        meter("VRAM · " + (gpu.name || i), Cpu, gpu, "var(--blue)", "vram-" + i),
+      ) : host?.gpu_vram && meter("GPU memory", Cpu, host.gpu_vram, "var(--blue)", "vram")}
       {host?.disks?.map((disk, i) =>
         meter(disk.label || disk.path || "Storage", HardDrive, disk, "var(--amber)", "disk-" + i),
       )}
@@ -162,7 +171,7 @@ export function Hardware({ data }: { data: Health }) {
   );
 }
 
-function Counts({ counts }: { counts: Record<string, number> }) {
+export function Counts({ counts }: { counts: Record<string, number> }) {
   const entries = Object.entries(counts);
   const sum = entries.reduce((n, [, count]) => n + count, 0);
   const palette: Record<string, string> = {

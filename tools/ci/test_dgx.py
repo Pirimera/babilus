@@ -105,7 +105,6 @@ class DeviceTests(unittest.TestCase):
             "brand/babilus-kurumsal-kimlik-kilavuzu.pdf": set(),
             "brand/6-dijital/babilus-renkler.css": {"console"},
             "apps/console/nginx.conf": {"console"},
-            "apps/ops-console/src/index.html": {"ops-console"},
             "packages/babilus-runtime/src/runtime.rs": rust,
             "database/migrations/001_audit_actor.sql": rust,
             "apps/gateway/src/main.rs": {"gateway"},

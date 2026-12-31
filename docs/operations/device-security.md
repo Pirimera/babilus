@@ -9,7 +9,7 @@
 
 ```
 İnternet/tüketici ──► Cloudflare (WAF + Access) ──tunnel──► 127.0.0.1:3080
-DevOps       ──► Tailscale (ZTNA)          ──────────► SSH / ops-console :3090
+DevOps       ──► Tailscale (ZTNA)          ──────────► SSH / Console :3091
 Cihaz        ──► Egress 443 whitelist      ──────────► GHCR, HuggingFace, cloud API
 ```
 
@@ -35,7 +35,7 @@ Cihaz        ──► Egress 443 whitelist      ──────────�
 ```yaml
 ports:
   - "127.0.0.1:3080:3080"   # gateway
-  - "127.0.0.1:3090:3090"   # ops-console
+  - "127.0.0.1:3091:3091"   # Console ve /status
 # Worker'lar: ports YOK
 ```
 

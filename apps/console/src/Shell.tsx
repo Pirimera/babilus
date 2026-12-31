@@ -1,5 +1,6 @@
 import { Button, Input, ScrollArea } from "@publikit/ui";
 import {
+  Activity,
   ArrowUpRight,
   AudioLines,
   Boxes,
@@ -31,6 +32,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useHealth } from "./Overview";
 import { Appearance, Brand } from "./Appearance";
 import type { Role, User } from "./api";
 
@@ -193,6 +195,11 @@ export function Shell({
   const [finder, setFinder] = useState(false);
   const [mobile, setMobile] = useState(false);
   const allowed = available(user.role);
+  // Observe the active dashboard query without introducing a second polling timer.
+  const snapshot = useHealth(["overview", "system", "jobs"].includes(page) ? undefined : 30000);
+  const health = snapshot.isSuccess ? snapshot.data : undefined;
+  const down = Object.values(health?.workers ?? {}).filter((v) => v === "down").length;
+  const depth = health?.queue_depth ?? 0;
   const current = allowed.find((item) => item.id === page)!;
   const viewport = useRef<HTMLDivElement>(null);
   const mobileOrigin = useRef<HTMLElement | null>(null);
@@ -309,10 +316,16 @@ export function Shell({
                   >
                     <Icon aria-hidden />
                     <span>{label}</span>
+                    {id === "system" && down > 0 && <span className="nav-count" title="Workers down">{down}</span>}
+                    {id === "jobs" && depth > 0 && <span className="nav-count" title="Queued jobs">{depth}</span>}
                   </a>
                 ))}
             </section>
           ))}
+          <a href="/status" title="System status" aria-label="System status" target="_blank" rel="noopener noreferrer">
+            <Activity aria-hidden />
+            <span>System status</span>
+          </a>
         </ScrollArea>
         <div className="nav-base">
           <a href="#account" aria-current={page === "account" ? "page" : undefined} title="Account settings" onClick={choosePage} aria-label="Account settings">
@@ -344,7 +357,14 @@ export function Shell({
           )}
         </div>
         <ScrollArea className="min-h-0 flex-1" viewportRef={viewport}>
-          <div className={"page-content page-" + page}>{children}</div>
+          <div className={"page-content page-" + page}>
+            {health?.maintenance_mode && page !== "overview" && (
+              <div role="status" className="operations-warning">
+                Maintenance is on. New requests are paused. <a className="sub-link" href="#system">View system health</a>
+              </div>
+            )}
+            {children}
+          </div>
         </ScrollArea>
       </main>
       <nav aria-label="Quick access" className="bottom-links" inert={mobile}>

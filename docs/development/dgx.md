@@ -60,7 +60,7 @@ This puts the copy from before the first development migration in place. **Data 
 
 - Its images are named `babilus-dev/...`, have no published digest and carry the label `org.babilus.development=true`.
 - `status` marks each such service with `DEVELOPMENT` and its commit.
-- The console and the operations console show a fixed note if they were built this way. If only another service changed, use `status`.
+- Console shows a fixed note when built this way. If only another service changed, use `status`.
 - The site's release check rejects the containers, because their images differ from the pinned digests.
 
 Return to the release before installing a new one. Otherwise the new installation starts from a development build, and possibly from a migrated database.

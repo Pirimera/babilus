@@ -15,11 +15,11 @@ set -a && source .env && set +a
 
 GW="${GATEWAY_URL:-http://127.0.0.1:3080}"
 
-echo "==> [1/5] Rebuild gateway + job-consumer + ops-console"
-docker compose --env-file .env -f deploy/compose/base.yaml build gateway job-consumer ops-console
+echo "==> [1/5] Rebuild gateway + job-consumer + console"
+docker compose --env-file .env -f deploy/compose/base.yaml build gateway job-consumer console
 
 echo "==> [2/5] Restart gateway stack"
-docker compose --env-file .env -f deploy/compose/base.yaml up -d gateway job-consumer ops-console
+docker compose --env-file .env -f deploy/compose/base.yaml up -d gateway job-consumer console
 
 echo "==> [3/5] Wait for gateway ready"
 for _ in $(seq 1 30); do
@@ -52,4 +52,4 @@ echo "Manual consumer checks:"
 echo "  - Editor: Babilus rewrite → feedback in the client settings"
 echo "  - Voices: create/delete profile"
 echo "  - Overview: Recent Activity shows server audit"
-echo "  - Ops console: http://127.0.0.1:3090 (Queue, Audit, Models tabs)"
+echo "  - Console: http://127.0.0.1:3091 (Jobs, Audit trail, Models)"

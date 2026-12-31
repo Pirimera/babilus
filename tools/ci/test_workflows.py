@@ -80,9 +80,9 @@ class ScopeTests(unittest.TestCase):
         self.assertFalse(push["gateway"])
         self.assertTrue(plan(["workers/llm/src/engine.py"], "push")["gateway"])
         self.assertFalse(push["builds"])
-        pr = plan(files + ["apps/ops-console/Dockerfile"], "pr")
+        pr = plan(files + ["apps/console/Dockerfile"], "pr")
         self.assertEqual(names(pr["tests"]), {"ocr"})
-        self.assertEqual(names(pr["builds"]), {"ocr", "ops-console"})
+        self.assertEqual(names(pr["builds"]), {"ocr", "console"})
         shared = plan(["workers/Dockerfile"], "pr")
         workers = {p.parent.name for p in ROOT.glob("workers/*/pyproject.toml")}
         self.assertEqual(names(shared["builds"]), workers)

@@ -49,12 +49,9 @@ class RolloutTests(PortableFixture):
         def compose(stack: rollout.Stack, *args: str) -> str:
             if args[0] == "config":
                 result = real(stack, *args)
-                console = json.loads(result)["services"].get("ops-console")
-                if console:
-                    self.assertEqual(
-                        set(console["environment"]),
-                        {"PLATFORM_ADMIN_KEY", "OPS_REQUIRE_TAILSCALE"},
-                    )
+                services = json.loads(result)["services"]
+                self.assertNotIn("ops-console", services)
+                self.assertFalse(services.get("console", {}).get("environment"))
                 return result
             self.commands.append(args)
             if args[0] == "up":
@@ -211,6 +208,11 @@ class RolloutTests(PortableFixture):
             _, settings = certificate(self.root)
         with (self.site / ".env").open("a") as env:
             env.writelines(f"{k}={v}\n" for k, v in settings.items())
+        key = self.site / ".console-keys.env"
+        key.write_text(
+            'CONSOLE_ORIGIN=http://127.0.0.1:3091\nCONSOLE_SECRET_KEYS={"v1":"synthetic"}\n'
+        )
+        key.chmod(0o600)
         self.configure("cpu-remote")
         with (
             patch("babilus_shared.remote.Remote.probe", side_effect=OSError),

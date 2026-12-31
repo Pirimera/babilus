@@ -57,12 +57,13 @@ The preparation steps validate the resolved Compose configuration locally. They 
 
 | Site path | Owner and use |
 | --- | --- |
+| `.console-keys.env` | Optional Console keyring shared across releases. Keep mode `0600` and a separate backup. Restore a missing keyring before upgrading. |
 | `.env` and `.job-keys.env` | Generated once with mode `0600`. Protect the admin key and database password. Securely back up the original job keyring separately from the database. |
 | `deployment.json` and `.compose-project` | Saved profile, ports and unique project identity. Keep the project name stable so the correct named volumes are reused. Leave `COMPOSE_PROJECT` unset. |
 | `config/` and `data/` | Site-owned catalogs, tenant files and local data. PostgreSQL uses a separate named volume. |
 | `current` | Relative link to `releases/<commit>/`. Keep release files and their links intact. Review new catalog defaults in `current/defaults/config/`. |
 
-Set `gateway_port` in `deployment.json` to change the default 3080. Add `"console_port": 3090` for an optional CPU console. Keep both ports on loopback. Use the saved profile with the launcher. Avoid additional `--profile` arguments. For catalog updates through the gateway, verify the application user (UID 1000 in the reference image) can write the intended [catalog directories](../../config/README.md) through the bind mount. Keep credentials outside those directories.
+Set `gateway_port` in `deployment.json` to change the default 3080. Use `"web_console_port": 3091` for Console and its `/status` page. New sites with Console selected get a private keyring and loopback origin. To enable Console later, follow [Console accounts](../operations/runbook.md#console-accounts) from the site root using the installer under `current/`. Keep a single definition of `CONSOLE_ORIGIN` matching the actual browser origin. Keep both ports on loopback. Use the saved profile with the launcher. Avoid additional `--profile` arguments. For catalog updates through the gateway, verify the application user (UID 1000 in the reference image) can write the intended [catalog directories](../../config/README.md) through the bind mount. Keep credentials outside those directories.
 
 ## Start only after operational approval
 
@@ -78,6 +79,8 @@ python3 -I "$SITE/current/tools/diagnostics/release_inventory.py" --observe "$(c
 Sync tenant policy through the authenticated admin API before admitting traffic. Verify permitted and denied requests separately. CPU readiness needs no paid provider call.
 
 ## Upgrade a portable site
+
+The signed in-place transition expects compatible service layouts. A package that still contains `OPS_CONSOLE_IMAGE` needs a planned offline migration. The installer stops before switching releases. Keep the original signed pair, site settings, project, stores and keyrings together. Follow [the retirement procedure](../operations/runbook.md#retire-the-old-operations-console) in the migration window. Never edit a signed package or run a new installation over an existing site.
 
 A site installed before the namespace change cannot use this path. Follow [the transition guide](namespace.md#move-a-portable-site).
 

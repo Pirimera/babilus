@@ -21,7 +21,7 @@
     "speech": {"description": "Start the CPU speech service.", "type": "boolean", "default": false},
     "gateway_port": {"$ref": "#/$defs/port", "default": 3080},
     "console_port": {
-      "description": "A private console is optional on CPU. The legacy GB10 stack requires it.",
+      "description": "Legacy loopback port. The account Console uses this port only when web_console_port is absent.",
       "oneOf": [{"type": "null"}, {"$ref": "#/$defs/port"}]
     },
     "web_console_port": {
@@ -37,9 +37,7 @@
   }, {
     "if": {"properties": {"profile": {"const": "nvidia-single"}, "device_profile": {"const": "dgx-spark-gb10"}, "offline": {"const": false}}},
     "else": {"properties": {"vision_engine": {"const": "ollama"}, "speech": {"const": false}}}
-  }, {
-    "if": {"properties": {"offline": {"const": true}}},
-    "then": {"properties": {"web_console_port": false}}
+
   }],
   "if": {"required": ["purpose"]},
   "then": {
@@ -57,8 +55,7 @@
     "then": {
       "properties": {
         "device_profile": {"const": "dgx-spark-gb10"},
-        "platform": {"const": "linux/arm64"},
-        "console_port": {"$ref": "#/$defs/port", "default": 3090}
+        "platform": {"const": "linux/arm64"}
       }
     },
     "else": {"properties": {

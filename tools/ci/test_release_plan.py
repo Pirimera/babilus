@@ -20,7 +20,6 @@ class PlanTests(unittest.TestCase):
         all_roles = set(ROLES)
         workers = all_roles - {
             *RUST,
-            "ops-console",
             "console",
             "training",
             "valkey",

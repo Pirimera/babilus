@@ -22,11 +22,20 @@ import {
 
 type Props = { session: Session };
 type Local = { id: string; name: string; publisher: string; kind: string; license: string; registered: boolean };
+type RetirementInfo = {
+  retires_on: string | null;
+  days_left?: number;
+  confirmed?: boolean;
+  replacement?: string;
+};
 type Cloud = {
+  first_seen?: string;
+  new?: boolean;
+  in_use?: { platform_tasks: string[]; device: boolean; tenants: number };
   id: string;
   registered: boolean;
   listed: boolean | null;
-  retirement: { retires_on: string | null } | null;
+  retirement: RetirementInfo | null;
 };
 type Catalog = {
   local: Local[];
@@ -45,22 +54,90 @@ type Provider = {
 type Target = { provider: string; model: string };
 type Route = Target & {
   id: string;
-  task: string;
+  task: string | null;
   slot: string;
   key_status: string;
   mode: string;
-  successor: Target | null;
-  retirement: { retires_on: string | null } | null;
+  successor: (Target & { eligible?: boolean }) | null;
+  previous?: Target | null;
+  newer?: string;
+  listed?: boolean;
+  overridden_by_device?: boolean;
+  last_failure?: { model: string; error: string };
+  switch_on?: string;
+  retirement: RetirementInfo | null;
 };
 type Routes = { revision: string; device_profile: string; routes: Route[] };
 const catalogPath = admin + "catalog/models",
   routesPath = admin + "cloud/routes";
 
+function retirementDate(info: RetirementInfo | null) {
+  if (!info?.retires_on) return "—";
+  const when = info.confirmed === false ? "Possible from " : "";
+  const days = info.days_left;
+  return when + info.retires_on + (days != null && days >= 0 ? " · " + days + " days" : "");
+}
+
+function usage(model: Cloud) {
+  const use = model.in_use;
+  if (!use) return "";
+  return [...use.platform_tasks, use.device && "Device default",
+    use.tenants && (use.tenants + (use.tenants === 1 ? " workspace" : " workspaces"))].filter(Boolean).join(" · ");
+}
+
+function catalogState(model: Cloud) {
+  if (model.listed === false) return usage(model) ? "In use, unlisted" : "Unlisted";
+  if (model.new) return "New";
+  if (model.registered) return "Registered";
+  return model.listed ? "Available" : "Packaged";
+}
+
+function routeHealth(route: Route) {
+  const retirement = route.retirement;
+  const covered = route.mode !== "notify" && route.successor?.eligible && !route.last_failure;
+  if (route.overridden_by_device) return "Device override";
+  if (route.key_status !== "configured") return "Missing key";
+  if (route.last_failure) return "Switch failed";
+  if (route.listed === false) return covered ? "Unlisted · switch planned" : "Unlisted";
+  if (retirement?.retires_on && retirement.days_left != null && retirement.days_left <= 90) {
+    if (!retirement.confirmed) return "Possible retirement";
+    if (covered) return "Switch planned";
+    return retirement.days_left <= 30 ? "Retirement risk" : "Review successor";
+  }
+  return route.newer ? "Update available" : "OK";
+}
+
+export function CloudRouteSummary() {
+  const routes = useData<Routes>(routesPath);
+  return routes.data ? <RouteNotices routes={routes.data.routes} overview /> : null;
+}
+
+function RouteNotices({ routes, overview }: { routes: Route[]; overview?: boolean }) {
+  const urgent = routes.filter((r) => ["Retirement risk", "Unlisted", "Switch failed"].includes(routeHealth(r)));
+  if (!urgent.length) return null;
+  return (
+    <div role="alert" className="operations-warning">
+      <strong>Cloud routes need attention</strong>
+      <ul>{urgent.map((r) => (
+        <li key={r.id}>{r.id} · {r.provider} / {r.model} · {routeHealth(r)}
+          {r.retirement?.retires_on && " · " + retirementDate(r.retirement)}
+          {r.last_failure && " · " + r.last_failure.model + " · " + r.last_failure.error}
+        </li>
+      ))}</ul>
+      {overview && <a className="sub-link" href="#providers">Review cloud routes</a>}
+    </div>
+  );
+}
+
 export function Models({ session }: Props) {
   const registry = useData<{ models: Model[] }>(admin + "models");
   const catalog = useData<Catalog>(catalogPath);
   const [term, set] = useState("");
-  const reload = useAction(session, () => void catalog.refetch());
+  const client = useQueryClient();
+  const reload = useAction(session, () => {
+    void catalog.refetch();
+    void client.invalidateQueries({ queryKey: ["console", routesPath] });
+  });
   const matches = (...args: string[]) => args.join(" ").toLowerCase().includes(term.trim().toLowerCase());
   return (
     <>
@@ -139,7 +216,9 @@ export function Models({ session }: Props) {
             >
               {!providers.length && <Empty>No provider catalogs available.</Empty>}
               {providers.map((p) => {
-                const visible = p.models.filter((m) => matches(m.id, p.id, p.display_name));
+                const visible = p.models.filter((m) => matches(m.id, p.id, p.display_name, catalogState(m), usage(m)))
+                  .sort((a, b) => Number(catalogState(b) === "In use, unlisted") - Number(catalogState(a) === "In use, unlisted")
+                    || Number(!!b.new) - Number(!!a.new) || a.id.localeCompare(b.id));
                 return (
                   <details key={p.id} className="inspect" open={!!term}>
                     <summary>
@@ -147,14 +226,15 @@ export function Models({ session }: Props) {
                     </summary>
                     <List
                       label={p.id}
-                      columns={["Model", "Listed", "Registered", "Retirement", "Usage"]}
+                      columns={["Model", "Status", "First seen", "Retirement", "Usage", "Details"]}
                       rows={visible.map((m) => ({
                         id: m.id,
                         cells: [
                           m.id,
-                          m.listed == null ? "Unknown" : m.listed ? "Yes" : "No",
-                          m.registered ? "Yes" : "No",
-                          m.retirement?.retires_on,
+                          catalogState(m),
+                          m.first_seen,
+                          retirementDate(m.retirement),
+                          usage(m),
                           <Inspect value={m} />,
                         ],
                       }))}
@@ -179,7 +259,16 @@ function RouteEditor({
 }: Props & { route: Route; revision: string; providers: Provider[]; close: (saved: boolean) => void }) {
   const [primary, set] = useState<Target>({ provider: route.provider, model: route.model });
   const [mode, change] = useState(route.mode);
-  const [next, pick] = useState<Target>(route.successor ?? { provider: "", model: "" });
+  const [next, pick] = useState<Target | null>(route.successor
+    ? { provider: route.successor.provider, model: route.successor.model }
+    : null);
+  const name = (route.task || "Device text default") + " / " + route.slot;
+  const suggestion = route.retirement?.replacement || route.newer;
+  function selectPrimary(target: Target) {
+    // The gateway clears an approved successor when it becomes the primary.
+    if (next && target.model === next.model && target.provider === next.provider) pick(null);
+    set(target);
+  }
   const save = useAction(session, () => close(true));
   function fields(label: string, target: Target, update: (t: Target) => void) {
     const choices = providers.filter((p) => p.tier === "cloud");
@@ -202,24 +291,43 @@ function RouteEditor({
       </div>
     );
   }
-  const body = { revision, ...primary, mode, successor: mode === "successor" ? next : null };
+  const body = { revision, ...primary, mode, successor: next };
   return (
-    <Panel title={"Edit route · " + route.task + " / " + route.slot}>
-      {fields("Primary", primary, set)}
+    <Panel title={"Edit route · " + name}>
+      {fields("Primary", primary, selectPrimary)}
+      <div className="actions">
+        {route.previous && (
+          <Button variant="outline" disabled={save.busy} onClick={() => {
+            selectPrimary({ provider: route.previous!.provider, model: route.previous!.model });
+            if (mode === "newest") change("successor");
+          }}>Use previous model · {route.previous.provider} / {route.previous.model}</Button>
+        )}
+        {route.newer && (
+          <Button variant="outline" disabled={save.busy} onClick={() => selectPrimary({ provider: route.provider, model: route.newer! })}>
+            Use newer model · {route.newer}
+          </Button>
+        )}
+      </div>
       <div className="actions">
         On retirement{" "}
         <Choice label="Retirement mode" value={mode} onChange={change} values={["notify", "successor", "newest"]} />
       </div>
-      {mode === "successor" && fields("Successor", next, pick)}
+      {fields("Successor", next ?? { provider: "", model: "" }, pick)}
+      <div className="actions">
+        {suggestion && <Button variant="outline" disabled={save.busy} onClick={() =>
+          pick({ provider: route.provider, model: suggestion })}>Select suggested successor · {suggestion}</Button>}
+        {next && <Button variant="outline" disabled={save.busy} onClick={() => pick(null)}>Clear successor</Button>}
+      </div>
+      {mode === "successor" && !next && <p className="subtle">No automatic switch until a successor is approved.</p>}
       <div className="actions">
         <Button
-          disabled={save.busy || !primary.model || !revision || (mode === "successor" && !next.model)}
+          disabled={save.busy || !primary.model || !revision || (next !== null && (!next.model || (next.provider === primary.provider && next.model === primary.model)))}
           onClick={() =>
             save.ask({
               method: "PUT",
               path: routesPath + "/" + segment(route.id),
               body,
-              title: "Update " + route.task + " / " + route.slot + "?",
+              title: "Update " + name + "?",
               action: "Update route",
               note: (
                 <>
@@ -319,6 +427,7 @@ export function Providers({ session }: Props) {
           <Refresh query={providers} />
         </div>
       </div>
+      {routes.data && <RouteNotices routes={routes.data.routes} />}
       <Panel title="Connections">
         <Readout query={providers}>
           {(data) => (
@@ -360,21 +469,30 @@ export function Providers({ session }: Props) {
           {({ routes, revision }) => (
             <List
               label="Cloud routes"
-              columns={["Task", "Provider", "Model", "Key", "Retirement", "Mode", "Configuration", "Action"]}
+              columns={["Task", "Provider", "Model", "Key", "Health", "Retirement", "Mode", "Configuration", "Action"]}
               rows={routes.filter((route) =>
-                matches(route.task, route.slot, route.provider, route.model, route.key_status, route.mode,
+                matches(route.task ?? "Device text default", route.slot, route.provider, route.model, route.key_status, route.mode,
                   providers.data?.providers.find((p) => p.id === route.provider)?.display_name ?? ""),
               ).map((route) => ({
                 id: route.id,
                 cells: [
                   <>
-                    {route.task}
+                    {route.task || "Device text default"}
                     <small>{route.slot}</small>
                   </>,
                   route.provider,
                   route.model,
                   <Status value={route.key_status} />,
-                  route.retirement?.retires_on,
+                  routeHealth(route),
+                  <>
+                    {retirementDate(route.retirement)}
+                    {route.retirement?.replacement && <small>Suggested · {route.retirement.replacement}</small>}
+                    {route.newer && <small>Newer · {route.newer}</small>}
+                    {route.successor && <small>Successor · {route.successor.provider} / {route.successor.model}
+                      {route.successor.eligible === false ? " · unavailable" :
+                        route.mode !== "notify" && route.switch_on && !route.last_failure && " · " + route.switch_on}
+                    </small>}
+                  </>,
                   route.mode,
                   <Inspect value={route} />,
                   edit ? (

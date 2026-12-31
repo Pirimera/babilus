@@ -65,12 +65,12 @@ Görsel analizde paralel alt görevler ve izinli yedekleri aynı bitiş zamanın
 | `PUT /v1/admin/cloud/retirements` | ✅ [Elle girilen kapanış tarihi ve onaylı yedeğe geçiş](../../config/README.md#change-a-cloud-model) |
 | `PUT /v1/admin/providers/{id}/credentials` | ⏳ backlog (key rotate via .env) |
 
-### Ops Console
+### Console
 
 | Ekran | Durum |
 |-------|-------|
 | Dashboard, health, queue | ✅ |
-| Routing matrisi (form editor) | ⏳ kısmi — API hazır, UI genişletme backlog |
+| Routing matrisi (form editor) | ✅ Birincil ve ardıl hedef seçimi |
 | Provider key status | ✅ (read-only via admin API) |
 
 ### Tüketici admin UI
@@ -117,7 +117,7 @@ Playground ve admin artık özel action yerine generic job API kullanır:
 - [x] Görsel etiketleme ve moderasyon için izinli bulut yedeği
 - [ ] Cost budgets & alerts
 - [ ] A/B routing (staging model % traffic)
-- [ ] Ops-console routing form editor
+- [x] Console routing form editor
 - [ ] Tüketici task override matris UI
 - [ ] Stuck `processing` job recovery (ops)
 

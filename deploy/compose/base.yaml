@@ -158,22 +158,6 @@ services:
         condition: service_healthy
     networks: [internal]
 
-  ops-console:
-    build:
-      context: ../../
-      dockerfile: apps/ops-console/Dockerfile
-    restart: unless-stopped
-    ports:
-      - "${OPS_CONSOLE_BIND_HOST:-127.0.0.1}:3090:3090"
-    env_file:
-      - ../../.env
-    environment:
-      PLATFORM_ADMIN_KEY: ${PLATFORM_ADMIN_KEY:?PLATFORM_ADMIN_KEY required}
-      OPS_REQUIRE_TAILSCALE: ${OPS_REQUIRE_TAILSCALE:-false}
-    depends_on:
-      - gateway
-    networks: [internal]
-
   console:
     build:
       context: ../../

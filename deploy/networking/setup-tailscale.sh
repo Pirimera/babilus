@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install Tailscale for Babilus admin access (SSH, ops console).
+# Install Tailscale for Babilus admin access (SSH, Console).
 set -euo pipefail
 
 echo "==> Babilus Tailscale setup"
@@ -29,6 +29,6 @@ echo ""
 echo "==> Test access:"
 echo "  tailscale status"
 echo "  ssh babilus@<tailscale-ip>"
-echo "  curl http://127.0.0.1:3090  # ops console (via SSH tunnel or tailscale SSH)"
+echo "  curl http://127.0.0.1:3091/status  # Console over private access"
 echo ""
 echo "See deploy/networking/tailscale/README.md for ACL and SSH hardening."

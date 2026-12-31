@@ -9,11 +9,11 @@
   },
 
   "acls": [
-    // Admins → device SSH + ops console
+    // Admins → device SSH. Console stays on loopback.
     {
       "action": "accept",
       "src":    ["tag:babilus-admin"],
-      "dst":    ["tag:babilus-device:22", "tag:babilus-device:3090"]
+      "dst":    ["tag:babilus-device:22"]
     }
   ],
 

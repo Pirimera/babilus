@@ -15,7 +15,7 @@ Identify the exact commit, event, run and failing job. Separate [read-only CI](.
 - For scan failures, record platform, image digest, package, installed version, severity, fix availability and database date. Consult the distribution advisory. Rebuild with fixes or remove an unnecessary dependency. Preserve package metadata. Keep the HIGH/CRITICAL gate, including unfixed findings. Avoid blanket exceptions and keep registry credentials and the Docker socket away from the scanner.
 - Use the [local OCI procedure](../../../tools/README.md#image-security-checks) to run [the scanner](../../../tools/ci/scan-images.sh). Require one Linux AMD64 and one Linux ARM64 image. Verify that the published index matches the scanned index. Rebuilding between validation and publication invalidates the evidence.
 - Keep CI [test stores](../../../tools/ci/stores/compose.yml) separate from persistent stores. Check the [shared recipes](../../../deploy/images/), scan both release indexes and verify the PostgreSQL and Valkey digests in the manifest. Follow the [store rehearsal](../../../docs/operations/runbook.md#postgresql-and-valkey-image-upgrades) for existing data. Assess third-party images separately.
-- Preserve loopback defaults, private admin access, worker isolation, and Docker DNS re-resolution in [Nginx](../../../apps/ops-console/default.conf.template). Verify key rejection, authorized proxy behavior, denied routes and gateway recreation when relevant.
+- Preserve loopback defaults, private admin access, worker isolation, and Docker DNS re-resolution in [Nginx](../../../apps/console/nginx.conf). Verify anonymous status, session checks, denied routes and gateway recreation when relevant. Keep credentials out of the proxy.
 
 ## Verify without deploying
 

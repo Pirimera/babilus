@@ -34,12 +34,13 @@ async fn health() -> Json<Value> {
     Json(json!({"status": "ok"}))
 }
 
-async fn ready(State(app): State<Gateway>) -> Result<Json<Value>, Error> {
-    let profiles = app.config.yaml("device-profiles.yaml").await?;
-    let profile = &profiles["profiles"][&app.config.device_profile];
-    let count = profile["gpu"]["count"]
-        .as_u64()
-        .ok_or_else(Error::backend)?;
+struct Dependencies {
+    postgres_ok: bool,
+    redis_ok: bool,
+    maintenance: bool,
+}
+
+async fn dependencies(app: &Gateway) -> Dependencies {
     let redis = async {
         let (ping, flag): (String, Option<String>) = redis::pipe()
             .cmd("PING")
@@ -62,6 +63,45 @@ async fn ready(State(app): State<Gateway>) -> Result<Json<Value>, Error> {
         ),
         _ => (false, false),
     };
+    Dependencies {
+        postgres_ok,
+        redis_ok,
+        maintenance,
+    }
+}
+
+// Build from the allowlist directly. Never forward the device or admin health response.
+pub(crate) async fn console_status(State(app): State<Gateway>) -> Json<Value> {
+    let Dependencies {
+        postgres_ok,
+        redis_ok,
+        maintenance,
+    } = dependencies(&app).await;
+    let state = if !redis_ok || !postgres_ok {
+        "disrupted"
+    } else if maintenance {
+        "maintenance"
+    } else {
+        "operational"
+    };
+    Json(json!({
+        "state": state,
+        "storage_available": postgres_ok,
+        "queue_available": redis_ok,
+    }))
+}
+
+async fn ready(State(app): State<Gateway>) -> Result<Json<Value>, Error> {
+    let profiles = app.config.yaml("device-profiles.yaml").await?;
+    let profile = &profiles["profiles"][&app.config.device_profile];
+    let count = profile["gpu"]["count"]
+        .as_u64()
+        .ok_or_else(Error::backend)?;
+    let Dependencies {
+        postgres_ok,
+        redis_ok,
+        maintenance,
+    } = dependencies(&app).await;
     Ok(Json(json!({
         "ready": redis_ok && postgres_ok && !maintenance,
         "device_profile": app.config.device_profile,

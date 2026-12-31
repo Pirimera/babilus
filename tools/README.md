@@ -240,7 +240,7 @@ Systemd unit: [`deploy/systemd/babilus-weekly-train.service`](../deploy/systemd/
 | Script | Purpose | Notes |
 |--------|---------|-------|
 | [`f2-closure-check.sh`](diagnostics/f2-closure-check.sh) | Rebuild gateway + extended smoke + training dry-run | F2 milestone checklist; run manually before release |
-| [`redeploy-inference-ui.sh`](release/redeploy-inference-ui.sh) | Recreate gateway, vlm, ops-console from local images | Overlaps with `production-stack-up.sh` / compose |
+| [`redeploy-inference-ui.sh`](release/redeploy-inference-ui.sh) | Rebuild gateway, consumer, VLM and Console in a development checkout | Overlaps with `production-stack-up.sh` / compose |
 
 ## Conventions
 

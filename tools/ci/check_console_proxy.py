@@ -86,11 +86,20 @@ def check(port: int, log: Path) -> None:
         assert status == 200 and body.startswith(b"wOF2")
         assert "immutable" in headers["Cache-Control"]
     assert get("/healthz")[0] == 204
+    for path in ("/status", "/status/"):
+        code, status_headers, content = get(path)
+        assert code == 200 and content == page
+        assert status_headers["Cache-Control"] == "no-cache"
+        assert status_headers["Content-Security-Policy"] == policy
+    assert get("/api/v1/admin/tenants")[0] == 404
+    assert get("/status/private")[0] == 404
 
     # Only the console listener's own paths leave the proxy.
     for path in ("/missing", "/health", "/metrics", "/v1/chat", "/v1/adminx", "/v1/"):
         assert get(path)[0] == 404, path
     assert not received
+    assert get("/v1/console/status")[0] == 200
+    assert received.pop()[0] == "/v1/console/status"
 
     status, headers, _ = get(
         "/v1/console/session",

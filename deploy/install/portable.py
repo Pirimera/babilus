@@ -73,7 +73,7 @@ def extract(directory: Path, files: dict[str, bytes]) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
         target.chmod(0o755 if name.endswith(".sh") else 0o644)
-    for name in SHARED:
+    for name in (*SHARED, ".console-keys.env"):
         (directory / name).symlink_to(Path("../..") / name)
 
 
@@ -105,6 +105,22 @@ def initialize(
             env.write(release.registration(remote_env))
         elif remote_env is not None:
             raise ReleaseError("--remote-env requires cpu-remote")
+    # Only fresh sites opted into Console get a new key. An upgrade must
+    # retain the original keyring or stop before the release can be selected.
+    port = deployment.parse_profile(profile).console_port
+    if port is not None:
+        subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                str(stage / "deploy/install/init-console-keys.py"),
+                str(site),
+            ],
+            check=True,
+            capture_output=True,
+        )
+        with (site / ".console-keys.env").open("a") as file:
+            file.write(f"CONSOLE_ORIGIN=http://127.0.0.1:{port}\n")
     subprocess.run(
         [
             sys.executable,
@@ -135,6 +151,13 @@ def installed_release(active: Path) -> Path:
         path = active / name
         if not path.is_symlink() or os.readlink(path) != f"../../{name}":
             raise ReleaseError("Changed link to site settings or data")
+    if "OPS_CONSOLE_IMAGE" in release.parse_manifest(
+        (active / "release.env").read_text(), previous=True
+    ):
+        raise ReleaseError("The shared-key proxy release requires an offline migration")
+    key_link = active / ".console-keys.env"
+    if not key_link.is_symlink() or os.readlink(key_link) != "../../.console-keys.env":
+        raise ReleaseError("Changed Console keyring link")
     release.verify_release(active.name, active / "release.env")
     if (active / ".release-source").read_text().strip() != active.name:
         raise ReleaseError("Active revision mismatch")
@@ -159,7 +182,18 @@ def validate_site(site: Path) -> None:
         directory = name in {"config", "data"}
         if path.is_symlink() or not (path.is_dir() if directory else path.is_file()):
             raise ReleaseError("Missing or indirect site settings or data")
-    for name in (".env", ".job-keys.env"):
+    private = [".env", ".job-keys.env"]
+    console_keys = site / ".console-keys.env"
+    if console_keys.is_symlink():
+        raise ReleaseError("Expected the original private Console keyring")
+    if (
+        deployment.read_profile(site / "deployment.json").console_port
+        or console_keys.exists()
+    ):
+        if not console_keys.is_file():
+            raise ReleaseError("Missing Console keyring. Restore it before upgrading")
+        private.append(".console-keys.env")
+    for name in private:
         info = (site / name).stat()
         if info.st_mode & 0o077 or not info.st_size:
             raise ReleaseError(
@@ -310,7 +344,9 @@ def execute(
             )
             site.rename(target)
         print("Release selected. No services started.")
-        print("Protect .env and back up .job-keys.env separately from the database.")
+        print(
+            "Protect .env and back up the job and Console keyrings separately from the database."
+        )
         return
     fd = os.open(target, os.O_RDONLY | os.O_DIRECTORY)
     try:

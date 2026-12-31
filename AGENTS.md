@@ -44,7 +44,7 @@ Use [design-capability](.agents/skills/design-capability/SKILL.md) for package d
 
 ### Release and deployment
 
-Use [verify-release](.agents/skills/verify-release/SKILL.md) for CI, images, Compose and the ops proxy. Packaging work grants no access to a running installation. For provisioning or reinstalls follow [fresh-install](.agents/skills/fresh-install/SKILL.md). For device audits, network access or secrets follow [device-security](.agents/skills/device-security/SKILL.md) and the operating boundaries below.
+Use [verify-release](.agents/skills/verify-release/SKILL.md) for CI, images, Compose and the Console proxy. Packaging work grants no access to a running installation. For provisioning or reinstalls follow [fresh-install](.agents/skills/fresh-install/SKILL.md). For device audits, network access or secrets follow [device-security](.agents/skills/device-security/SKILL.md) and the operating boundaries below.
 
 ### General workflows
 

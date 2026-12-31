@@ -90,6 +90,9 @@ paths:
       description: |
         Readiness requires PostgreSQL, Redis and maintenance mode off. It does
         not call model providers. A ready CPU gateway reports zero GPUs.
+        On the gateway port this stays public. Through Console the device
+        details require a viewer session. Use /v1/console/status before sign-in.
+      x-console-required-role: viewer
       operationId: getReady
       responses:
         "200":
@@ -98,6 +101,33 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ReadyResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/console/status:
+    get:
+      tags: [console]
+      summary: Public service status on the Console listener
+      description: |
+        Uses the same bounded storage and queue checks as readiness.
+        No session, provider calls, customer data or device details.
+        A failed dependency takes precedence over maintenance.
+      operationId: getConsoleStatus
+      security: []
+      responses:
+        "200":
+          description: Current status, including maintenance and dependency failures
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [state, storage_available, queue_available]
+                properties:
+                  state: {type: string, enum: [operational, maintenance, disrupted]}
+                  storage_available: {type: boolean}
+                  queue_available: {type: boolean}
+              example: {state: operational, storage_available: true, queue_available: true}
 
   /metrics:
     get:

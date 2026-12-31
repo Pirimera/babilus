@@ -79,6 +79,9 @@ def parse_manifest(
         roles = tuple(preview.roles)
     if previous and all(variable(role) not in values for role in STORES):
         roles = tuple(role for role in ROLES if role not in STORES)
+    # The retired admin proxy is valid only as evidence of an older install.
+    if previous and "OPS_CONSOLE_IMAGE" in values:
+        roles = (*roles, "ops-console")
     # Releases before the new console have no image for it.
     if previous and variable("console") not in values:
         roles = tuple(role for role in roles if role != "console")
@@ -255,7 +258,7 @@ def verify_config(
         if role != "gateway"
     ):
         raise ReleaseError("Console keys exposed to another service")
-    if plan.profile.web_console_port and not all(
+    if plan.profile.console_port and not all(
         services["gateway"]["environment"].get(key)
         for key in ("CONSOLE_ORIGIN", "CONSOLE_SECRET_KEYS")
     ):
@@ -359,6 +362,10 @@ def verify_config(
 
 def check_running(output: str, required: set[str] = REQUIRED) -> None:
     running = set(output.splitlines())
+    if "ops-console" in running:
+        raise ReleaseError(
+            "Retire the old ops-console service before activating this release"
+        )
     absent = sorted(required - running)
     if absent:
         raise ReleaseError("Required services missing: " + ", ".join(absent))
@@ -405,13 +412,10 @@ def check_instances(
     )
     expected = {f"{name} {pins[variable(name)]}" for name in roles}
     if cpu_services:
-        # Only the optional console lacks a container health check.
         healthy = []
         for line in identities:
             identity, _, health = line.rpartition(" ")
-            if health != "healthy" and not (
-                identity.startswith("ops-console ") and health == "none"
-            ):
+            if health != "healthy":
                 raise ReleaseError("CPU service health check failed")
             healthy.append(identity)
         identities = healthy
@@ -484,9 +488,7 @@ def compose_context(
     if profile.cpu:
         env["HOST_GPU_METRICS"] = "false"
     if profile.console_port:
-        env["OPS_CONSOLE_PORT"] = str(profile.console_port)
-    if profile.web_console_port:
-        env["WEB_CONSOLE_PORT"] = str(profile.web_console_port)
+        env["WEB_CONSOLE_PORT"] = str(profile.console_port)
     base = [
         "docker",
         "compose",
@@ -596,13 +598,18 @@ def deploy(
         require_maintenance()
     if previous is not None:
         check_instances(base, root, env, previous)
-    if profile.cpu:
-        existing = compose("ps", "--all", "--services", capture=True)
-        # Compose may emit a bare newline when the project has no containers.
-        if any(name and name not in required for name in existing.splitlines()):
-            raise ReleaseError(
-                "Unexpected services in CPU project. Check the project and profile"
-            )
+    existing = compose("ps", "--all", "--services", capture=True)
+    if "ops-console" in existing.splitlines():
+        raise ReleaseError(
+            "Remove the retired ops-console container using the previous bundle"
+        )
+    # Compose may emit a bare newline when the project has no containers.
+    if profile.cpu and any(
+        name and name not in required for name in existing.splitlines()
+    ):
+        raise ReleaseError(
+            "Unexpected services in CPU project. Check the project and profile"
+        )
     targets = [role] if role else sorted(required)
     if mode != "verify-running":
         local = ["--pull", "never"] if profile.offline else []

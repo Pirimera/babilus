@@ -10,13 +10,13 @@ from pathlib import Path
 
 SERVICES = frozenset(
     [
+        "console",
         "face-service",
         "gateway",
         "image-gen-service",
         "job-consumer",
         "llm-service",
         "ocr-service",
-        "ops-console",
         "postgres",
         "transform-service",
         "tts-service",
