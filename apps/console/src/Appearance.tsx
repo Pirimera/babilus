@@ -2,28 +2,43 @@ import { Button } from "@publikit/ui";
 import { Moon, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import lightLogo from "../../../brand/1-logotype/babilus-logotype-renkli-kucuk-boy.svg";
+import darkLogo from "../../../brand/1-logotype/babilus-logotype-beyaz-kucuk-boy.svg";
+import lightIcon from "../../../brand/3-ikon/babilus-ikon-renkli.svg";
+import darkIcon from "../../../brand/3-ikon/babilus-ikon-beyaz.svg";
+
 export function Brand() {
   return (
     <span className="brand">
-      <svg width="28" height="31" viewBox="0 0 30 32" fill="none" aria-hidden>
-        <path d="M2 3 9 0v22l-7 4z" fill="currentColor" />
-        <path d="M11 8 21 3l7 4-17 9z" fill="var(--logo-top)" />
-        <path d="M11 18 28 9v8l-17 9z" fill="var(--logo-mid)" />
-        <path d="m3 28 7 4 18-10v-3l-17 9-2-1-2-1z" fill="currentColor" />
-      </svg>
-      babilus
+      <img className="wordmark day" src={lightLogo} alt="Babilus" />
+      <img className="wordmark night" src={darkLogo} alt="Babilus" />
+      <img className="mark day" src={lightIcon} alt="Babilus" />
+      <img className="mark night" src={darkIcon} alt="Babilus" />
     </span>
   );
 }
 
+export function Loading({ label }: { label: string }) {
+  return (
+    <main className="loading-page">
+      <h1 className="sr-only">Babilus Console</h1>
+      <img className="day" src={lightIcon} alt="" width="48" height="51" />
+      <img className="night" src={darkIcon} alt="" width="48" height="51" />
+      <span role="status">{label}</span>
+    </main>
+  );
+}
+
+export function prefersDark() {
+  try {
+    return localStorage.getItem("console.appearance") === "dark";
+  } catch {
+    return false;
+  }
+}
+
 function useTheme() {
-  const [dark, setDark] = useState(() => {
-    try {
-      return localStorage.getItem("console.appearance") !== "light";
-    } catch {
-      return true;
-    }
-  });
+  const [dark, setDark] = useState(prefersDark);
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
   }, [dark]);

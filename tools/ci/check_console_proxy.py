@@ -1,6 +1,7 @@
 """Run the console's Nginx configuration against a synthetic gateway."""
 
 import http.client
+import re
 import shutil
 import subprocess
 import tempfile
@@ -71,6 +72,19 @@ def check(port: int, log: Path) -> None:
     status, headers, _ = get(f"/assets/{script}")
     assert status == 200 and "immutable" in headers["Cache-Control"]
     assert headers["Content-Security-Policy"] and headers["X-Content-Type-Options"]
+    # A small font subset inlined by the bundler is blocked by this CSP.
+    assert "font-src 'self';" in policy
+    styles = b"".join(
+        get("/assets/" + f.name)[2] for f in (DIST / "assets").glob("*.css")
+    )
+    assert b"data:font/" not in styles
+    fonts = set(re.findall(rb"/assets/[\w.-]+\.woff2", styles))
+    for family in (b"figtree", b"jetbrains-mono"):
+        assert any(font.startswith(b"/assets/" + family + b"-") for font in fonts)
+    for font in fonts:
+        status, headers, body = get(font.decode("ascii"))
+        assert status == 200 and body.startswith(b"wOF2")
+        assert "immutable" in headers["Cache-Control"]
     assert get("/healthz")[0] == 204
 
     # Only the console listener's own paths leave the proxy.

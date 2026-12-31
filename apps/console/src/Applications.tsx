@@ -32,6 +32,7 @@ import {
   type Issued,
   type Session,
 } from "./api";
+import { Filter, resultCount } from "./controls";
 import { Ask } from "./Ask";
 import { explain, FormError } from "./auth-form";
 import { when } from "./runs";
@@ -55,7 +56,9 @@ export function Applications({ session }: { session: Session }) {
     refetchOnWindowFocus: false,
   });
   const choices = tenants.data?.filter((name) => name !== PLAYGROUND) ?? [];
-  const tenant = picked ?? (choices.length === 1 ? choices[0] : undefined);
+  const tenant = picked
+    ? locked || choices.includes(picked) ? picked : undefined
+    : choices.length === 1 ? choices[0] : undefined;
   return (
     <div className="grid gap-6">
       <div className="grid gap-1">
@@ -75,7 +78,13 @@ export function Applications({ session }: { session: Session }) {
         </Select>
       </Field>
       {tenants.isPending && <p role="status">Loading workspaces…</p>}
-      {tenants.isError && <FormError>{explain(tenants.error, ERRORS)}</FormError>}
+      {tenants.isError && (
+        <FormError>
+          {explain(tenants.error, ERRORS)}
+          <Button variant="outline" disabled={tenants.isFetching} onClick={() => void tenants.refetch()}>Try again</Button>
+        </FormError>
+      )}
+      {tenants.isSuccess && picked && !tenant && <FormError>Choose an available workspace.</FormError>}
       {tenants.isSuccess && !choices.length && <p>Sync a workspace policy first.</p>}
       {tenant && <Records key={tenant} tenant={tenant} csrf={session.csrf_token} lock={setLocked} />}
     </div>
@@ -118,6 +127,7 @@ function Records({ tenant, csrf, lock }: { tenant: string; csrf: string; lock: (
     try {
       const result = await changeAccess(tenant, change, csrf);
       setAction(undefined);
+      search("");
       if ("secret" in result) {
         setIssued(result);
       } else {
@@ -134,6 +144,12 @@ function Records({ tenant, csrf, lock }: { tenant: string; csrf: string; lock: (
   }
 
   const busy = pending || !!action || !!issued;
+  const [term, search] = useState("");
+  const visible = records.data?.filter((record) =>
+    (action && action.kind !== "create" && action.record.access_id === record.access_id) ||
+    [record.name, record.access_id, record.status, ...record.permissions]
+      .join(" ").toLowerCase().includes(term.trim().toLowerCase()),
+  );
   return (
     <div className="grid min-w-0 gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -173,7 +189,14 @@ function Records({ tenant, csrf, lock }: { tenant: string; csrf: string; lock: (
         <AccessEditor action={action} pending={pending} error={error} cancel={() => choose()} save={save} />
       )}
       {records.data?.length === 0 && !action && <p>No applications in this workspace yet.</p>}
-      {records.data?.map((record) => {
+      {!!records.data?.length && (
+        <div className="actions">
+          <Filter label="Find application or permission" value={term} set={search} />
+          <span className="subtle" role="status">{resultCount(visible?.length ?? 0, records.data.length, "application")}</span>
+        </div>
+      )}
+      {term && !visible?.length && records.isSuccess && <p>No matching applications.</p>}
+      {visible?.map((record) => {
         const revoked = record.status === "revoked";
         const active = record.secrets.filter((key) => key.status === "active").length;
         const open = action && action.kind !== "create" && action.record.access_id === record.access_id;

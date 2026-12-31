@@ -300,7 +300,8 @@ export function Workspaces({ session }: Props) {
                 .filter(
                   (t) =>
                     t.tenant_id !== PLAYGROUND &&
-                    [t.display_name, t.tenant_id].join(" ").toLowerCase().includes(term.toLowerCase()),
+                    [t.display_name, t.tenant_id, t.status, t.enabled ? "enabled" : "disabled"]
+                      .join(" ").toLowerCase().includes(term.trim().toLowerCase()),
                 )
                 .map((t) => ({
                   id: t.tenant_id,
@@ -310,7 +311,8 @@ export function Workspaces({ session }: Props) {
                     <Status value={t.status === "not_synced" ? t.status : t.enabled ? "enabled" : "disabled"} />,
                     <Button
                       size="sm"
-                      variant={t.tenant_id === id ? "default" : "outline"}
+                      variant="outline"
+                      aria-pressed={t.tenant_id === id}
                       onClick={() => select(t.tenant_id)}
                     >
                       {editable ? "Usage & policy" : "View usage"}
@@ -337,9 +339,10 @@ export function Workspaces({ session }: Props) {
               required
               pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]*"
             />
-            <Button type="submit" variant="outline">
+            <Button type="submit" variant="outline" disabled={!draft || draft === PLAYGROUND}>
               Check ID
             </Button>
+            {draft === PLAYGROUND && <FormError>This ID is reserved for the playground.</FormError>}
           </form>
         )}
       </Panel>
@@ -362,6 +365,7 @@ export function Users({ session }: Props) {
   const [role, choose] = useState("viewer");
   const [name, set] = useState("");
   const [issued, show] = useState<Setup>();
+  const [query, search] = useState("");
   const change = useAction(
     session,
     () => void list.refetch(),
@@ -429,13 +433,16 @@ export function Users({ session }: Props) {
         )}
         {change.confirm}
       </Panel>
-      <Panel title="People and roles">
+      <Panel title="People and roles" action={<Filter label="Find user, role or status" value={query} set={search} />}>
         <Readout query={list}>
           {({ users }) => (
             <List
               label="Console users"
               columns={["Username", "Role", "Status", "Last sign-in", "Actions"]}
-              rows={users.map((user) => {
+              empty={query.trim() ? "No matching users." : "No users."}
+              rows={users.filter((user) =>
+                [user.username, user.role, user.status].join(" ").toLowerCase().includes(query.trim().toLowerCase()),
+              ).map((user) => {
                 const path = base + "/" + segment(user.id);
                 const self = user.id === session.user.id;
                 const disable = user.status !== "disabled";

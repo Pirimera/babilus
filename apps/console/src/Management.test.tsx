@@ -70,9 +70,10 @@ it.each(["users", "applications", "audit", "logs", "playground", "studio", "eval
 it("uses the signed-in role in the page finder and switches themes", async () => {
   const { calls } = open("overview", "viewer");
   await screen.findByText("Gateway is ready");
+  await press("Use dark theme");
+  expect(document.documentElement.classList.contains("dark")).toBe(true);
   await press("Use light theme");
   expect(document.documentElement.classList.contains("dark")).toBe(false);
-  await press("Use dark theme");
   fireEvent.keyDown(window, { key: "k", ctrlKey: true });
   const dialog = await screen.findByRole("dialog");
   change("Find a page", "users");
@@ -294,6 +295,9 @@ it("renders routes and cloud models without retirement notices", async () => {
     },
   });
   await screen.findByText("model-a");
+  change("Find provider, model or task", "MISSING");
+  expect(screen.queryByText("model-a")).toBeNull();
+  change("Find provider, model or task", "rewrite");
   await press("Edit");
   expect(screen.getByText("Edit route · rewrite / primary")).toBeTruthy();
 });
@@ -355,6 +359,11 @@ it("sends only the selected route and revision", async () => {
   });
   await press("Edit");
   change("Timeout in milliseconds", "600");
+  expect(screen.getByRole("button", { name: "Edit" })).toHaveProperty("disabled", true);
+  await press("Discard changes");
+  expect(screen.getByLabelText("Timeout in milliseconds")).toHaveProperty("value", "400");
+  expect(writes()).toHaveLength(0);
+  change("Timeout in milliseconds", "600");
   await press("Save route");
   await press("Update routing");
   await waitFor(() =>
@@ -386,9 +395,14 @@ it("reuses the selected audit filters", async () => {
   });
   await screen.findByLabelText("Actor");
   change("Actor", "casey");
+  expect(screen.queryByRole("link", { name: /Export filtered/ })).toBeNull();
   await press("Apply filters");
   expect(screen.getByRole("link", { name: /Export filtered/ }).getAttribute("href")).toBe(
     "/v1/admin/audit/export?actor=casey&limit=100",
+  );
+  await press("Clear");
+  expect(screen.getByRole("link", { name: /Export filtered/ }).getAttribute("href")).toBe(
+    "/v1/admin/audit/export?limit=100",
   );
 });
 
@@ -408,11 +422,15 @@ it.each([
 it("stops the service stream on unmount and treats log lines as text", async () => {
   const stop = vi.fn();
   let message: ((v: { data: string }) => void) | undefined;
+  let disconnect: () => void = () => {};
   vi.stubGlobal(
     "EventSource",
     class {
       set onmessage(fn: typeof message) {
         message = fn;
+      }
+      set onerror(fn: () => void) {
+        disconnect = fn;
       }
       close = stop;
     },
@@ -430,6 +448,107 @@ it("stops the service stream on unmount and treats log lines as text", async () 
   await press("Follow live");
   message?.({ data: JSON.stringify({ line: "<b>sample</b>" }) });
   await screen.findByText("<b>sample</b>");
+  const stale = message;
+  disconnect();
+  await screen.findByText(/The stream stopped/);
+  await press("Reconnect");
+  expect(stop).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText("<b>sample</b>")).toBeNull();
+  stale?.({ data: JSON.stringify({ line: "stale" }) });
+  message?.({ data: JSON.stringify({ line: "reconnected" }) });
+  await screen.findByText("reconnected");
+  expect(screen.queryByText(/stale/)).toBeNull();
+  message?.({ data: "invalid" });
+  await screen.findByText(/The stream stopped/);
+  await press("Reconnect");
   view.unmount();
-  expect(stop).toHaveBeenCalled();
+  expect(stop).toHaveBeenCalledTimes(3);
+});
+
+it("filters recent jobs and failures by status and reason without requeueing", async () => {
+  const id = "a-long-unique-job-identifier";
+  const { writes } = open("jobs/failed", "operator", {
+    "GET /v1/admin/health/detail": {
+      ...health,
+      recent_jobs: [{ job_id: id, job_type: "video", tenant_id: "demo", status: "completed" }],
+    },
+  });
+  await screen.findByText("No matching jobs.");
+  expect(screen.queryByText(id)).toBeNull();
+  change("Find job, task, workspace or error", "other");
+  expect(screen.queryByText("Requeue")).toBeNull();
+  change("Find job, task, workspace or error", "Unavailable");
+  await screen.findByText("Requeue");
+  await press("Clear filters");
+  await screen.findByText(id);
+  expect(window.location.hash).toBe("#jobs");
+  fireEvent.click(screen.getByRole("combobox", { name: "Job status" }));
+  fireEvent.click(await screen.findByRole("option", { name: "completed", hidden: true }));
+  expect(screen.queryByText("Requeue")).toBeNull();
+  expect(writes()).toHaveLength(0);
+});
+
+it("lets the keyboard cancel a recovery before sending anything", async () => {
+  const { writes } = open("jobs", "operator");
+  await press("Requeue");
+  const heading = await screen.findByRole("heading", { name: "Requeue example?" });
+  expect(document.activeElement).toBe(heading);
+  fireEvent.keyDown(heading, { key: "Escape" });
+  expect(screen.queryByText("Requeue job")).toBeNull();
+  expect(writes()).toHaveLength(0);
+});
+
+it("searches people by role and status without editing their access", async () => {
+  const { writes } = open("users", "admin", {
+    "GET /v1/console/users": { users: [
+      { ...user, role: "admin", status: "active" },
+      { id: "2", username: "reader", role: "viewer", status: "disabled" },
+    ] },
+  });
+  await screen.findByText("reader");
+  const label = "Find user, role or status";
+  change(label, "operator");
+  await screen.findByText("No matching users.");
+  change(label, "DISABLED");
+  await screen.findByText("reader");
+  change(label, "admin");
+  expect(screen.queryByText("reader")).toBeNull();
+  expect(writes()).toHaveLength(0);
+});
+
+it("distinguishes maintenance from accepting work and highlights unhealthy probes", async () => {
+  open("overview", "viewer", {
+    "GET /ready": { ready: true, maintenance_mode: true, dependencies: {} },
+    "GET /v1/admin/health/detail": { workers: { text: "ok", vision: "error" } },
+  });
+  await screen.findByText("Maintenance mode is on");
+  await screen.findByText("Check worker probes");
+  expect(screen.queryByText("Gateway is ready")).toBeNull();
+  expect(screen.getByRole("link", { name: /Failed jobs/ }).getAttribute("href")).toBe("#jobs/failed");
+});
+
+it("clears the saved preview when the workspace changes, before a new request", async () => {
+  const { calls } = open("prompts", "viewer", {
+    "GET /v1/admin/prompts/catalog": {
+      revision: "revision-a", tasks: { rewrite: { instruction: "Review" } }, supported_locales: [], text_label: "Text",
+    },
+    "GET /v1/admin/prompts/effective?task=rewrite&locale=en": { prompt_preview: "Saved preview" },
+  });
+  await press("Preview saved settings");
+  await screen.findByText("Saved preview");
+  change("Optional workspace", "different");
+  expect(screen.queryByText("Saved preview")).toBeNull();
+  expect(calls.filter((c) => c.path.includes("/effective?"))).toHaveLength(1);
+});
+
+it("persists the rail layout but keeps the current role in control of the menu", async () => {
+  const { view } = open("overview", "admin");
+  await press("Collapse navigation");
+  expect(localStorage.getItem("console.navigation")).toBe("compact");
+  view.unmount();
+  open("overview", "viewer");
+  await press("Expand navigation");
+  expect(localStorage.getItem("console.navigation")).toBe("expanded");
+  expect(screen.queryByRole("link", { name: "Console users" })).toBeNull();
+  localStorage.removeItem("console.navigation");
 });

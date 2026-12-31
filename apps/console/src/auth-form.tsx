@@ -5,7 +5,6 @@ import {
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
   Field,
   FieldDescription,
   FieldLabel,
@@ -15,6 +14,7 @@ import {
 } from "@publikit/ui";
 import type { ReactNode } from "react";
 
+import spiral from "../../../brand/3-ikon/babilus-ikon-beyaz.svg";
 import { ApiError } from "./api";
 import { Appearance, Brand } from "./Appearance";
 
@@ -35,25 +35,16 @@ export function AuthPage({
       </div>
       <div className="login-layout">
         <div className="login-art" aria-hidden="true">
-          <div className="weave">
-            {Array.from({ length: 19 }, (_, i) => (
-              <i key={i} style={{ transform: "rotate(" + (i * 5 - 40) + "deg) translateY(" + (i * 5 - 45) + "px)" }} />
-            ))}
+          <img className="login-mark" src={spiral} alt="" />
+          <div>
+            <p>Babilus Console</p>
+            <strong>Manage access.<br />Monitor every job.</strong>
           </div>
-          <p>Model operations</p>
-          <strong>
-            Evaluate models.
-            <br />
-            Manage access.
-            <br />
-            Monitor every job.
-          </strong>
         </div>
         <div className="login-form">
-          <h1>Babilus console</h1>
           <Card>
             <CardHeader>
-              <CardTitle>{title}</CardTitle>
+              <h1 data-slot="card-title">{title}</h1>
               <CardDescription>{description}</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-4">{children}</CardContent>

@@ -119,6 +119,7 @@ function Finder({ allowed, close }: { allowed: Page[]; close: () => void }) {
         <Input
           ref={input}
           aria-label="Find a page"
+          aria-describedby="finder-feedback"
           placeholder="Search pages and tools"
           value={term}
           onChange={(e) => {
@@ -133,12 +134,17 @@ function Finder({ allowed, close }: { allowed: Page[]; close: () => void }) {
             }
           }}
         />
+        <span className="sr-only" role="status" id="finder-feedback">
+          {options.length} results. {options[index]?.label}
+        </span>
         <div className="grid max-h-[52dvh] gap-1 overflow-y-auto">
           {options.map(({ id, label, group, icon: Icon }, i) => (
             <a
               href={"#" + id}
               key={id}
+              id={"finder-" + id}
               ref={i === index ? active : undefined}
+              onFocus={() => setIndex(i)}
               onClick={close}
               className={
                 "flex items-center gap-3 rounded-md px-3 py-2 text-sm hover:bg-muted " + (i === index ? "bg-muted" : "")
@@ -169,13 +175,54 @@ export function Shell({
   disabled: boolean;
   signOut: () => void;
 }) {
-  const [compact, setCompact] = useState(false);
+  const [compact, setCompact] = useState(() => {
+    try {
+      return localStorage.getItem("console.navigation") === "compact";
+    } catch {
+      return false;
+    }
+  });
+  function toggleCompact() {
+    setCompact(!compact);
+    try {
+      localStorage.setItem("console.navigation", compact ? "expanded" : "compact");
+    } catch {
+      // Storage can be disabled. Keep the current tab usable.
+    }
+  }
   const [finder, setFinder] = useState(false);
   const [mobile, setMobile] = useState(false);
   const allowed = available(user.role);
   const current = allowed.find((item) => item.id === page)!;
   const viewport = useRef<HTMLDivElement>(null);
-  const menuButton = useRef<HTMLButtonElement>(null);
+  const mobileOrigin = useRef<HTMLElement | null>(null);
+  const nav = useRef<HTMLElement>(null);
+  const main = useRef<HTMLElement>(null);
+  useEffect(() => {
+    document.title = current.label + " · Babilus Console";
+    return () => { document.title = "Babilus Console"; };
+  }, [current.label]);
+  function toggleMenu(button: HTMLElement) {
+    if (!mobile) mobileOrigin.current = button;
+    setMobile(!mobile);
+  }
+  function choosePage() {
+    if (!mobile) return;
+    setMobile(false);
+    requestAnimationFrame(() => main.current?.focus({ preventScroll: true }));
+  }
+  function dismissMenu() {
+    setMobile(false);
+    requestAnimationFrame(() => mobileOrigin.current?.focus());
+  }
+  useEffect(() => {
+    if (!mobile) return;
+    const wide = window.matchMedia?.("(min-width: 861px)");
+    const close = () => setMobile(false);
+    wide?.addEventListener?.("change", close);
+    nav.current?.querySelector<HTMLElement>("a[aria-current]")?.focus();
+    return () => wide?.removeEventListener?.("change", close);
+  }, [mobile]);
   useEffect(() => {
     if (viewport.current) viewport.current.scrollTop = 0;
     document.querySelector(".platform-nav a[aria-current]")?.scrollIntoView?.({ block: "nearest" });
@@ -183,14 +230,14 @@ export function Shell({
   }, [page]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || (e.target instanceof Element && e.target.closest('[role="combobox"][aria-expanded="true"]'))) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setFinder((state) => !state);
         setMobile(false);
       }
       if (e.key === "Escape" && mobile) {
-        setMobile(false);
-        menuButton.current?.focus();
+        dismissMenu();
       }
     };
     window.addEventListener("keydown", key);
@@ -199,25 +246,25 @@ export function Shell({
 
   return (
     <div className={"console-frame" + (compact ? " compact" : "") + (mobile ? " menu-open" : "")}>
+      <button className="skip-content" onClick={() => main.current?.focus()} hidden={mobile}>Skip to content</button>
       <header className="platform-bar">
-        <div className="flex items-center gap-2">
+        <div className="brand-slot">
           <Button
             className="mobile-only"
             size="icon-sm"
             variant="ghost"
             aria-label="Navigation"
-            ref={menuButton}
             aria-expanded={mobile}
-            onClick={() => setMobile(!mobile)}
+            onClick={(event) => toggleMenu(event.currentTarget)} aria-controls="console-navigation"
           >
             {mobile ? <X /> : <Menu />}
           </Button>
-          <a href="#overview" aria-label="Babilus console">
+          <a href="#overview" aria-label="Babilus console" onClick={choosePage}>
             <Brand />
           </a>
           <span className="brand-label">Console</span>
         </div>
-        <Button variant="ghost" className="search-launch" aria-label="Search pages" onClick={() => setFinder(true)}>
+        <Button variant="ghost" className="search-launch" aria-keyshortcuts="Control+k Meta+k" onClick={() => { setMobile(false); setFinder(true); }}>
           <Search aria-hidden />
           <span>Search pages and tools</span>
           <kbd>Ctrl K</kbd>
@@ -243,8 +290,8 @@ export function Shell({
           </Button>
         </div>
       </header>
-      {mobile && <button className="nav-shade" aria-label="Dismiss navigation" onClick={() => setMobile(false)} />}
-      <nav aria-label="Console" className="platform-nav">
+      {mobile && <button className="nav-shade" aria-label="Dismiss navigation" tabIndex={-1} onClick={dismissMenu} />}
+      <nav id="console-navigation" ref={nav} aria-label="Console" className="platform-nav">
         <ScrollArea className="min-h-0 flex-1">
           {["Platform", "Intelligence", "Access", "Operations"].map((group) => (
             <section key={group}>
@@ -258,7 +305,7 @@ export function Shell({
                     aria-current={page === id ? "page" : undefined}
                     aria-label={label}
                     title={label}
-                    onClick={() => setMobile(false)}
+                    onClick={choosePage}
                   >
                     <Icon aria-hidden />
                     <span>{label}</span>
@@ -268,7 +315,7 @@ export function Shell({
           ))}
         </ScrollArea>
         <div className="nav-base">
-          <a href="#account" title="Account settings" aria-label="Account settings">
+          <a href="#account" aria-current={page === "account" ? "page" : undefined} title="Account settings" onClick={choosePage} aria-label="Account settings">
             <Settings2 aria-hidden />
             <span>Settings</span>
           </a>
@@ -276,13 +323,13 @@ export function Shell({
             variant="ghost"
             size="icon-sm"
             aria-label={compact ? "Expand navigation" : "Collapse navigation"}
-            onClick={() => setCompact(!compact)}
+            onClick={toggleCompact}
           >
             {compact ? <PanelLeftOpen /> : <PanelLeftClose />}
           </Button>
         </div>
       </nav>
-      <main className="main-panel">
+      <main ref={main} tabIndex={-1} id="console-content" className="main-panel" inert={mobile}>
         <div className="context-bar">
           <current.icon size={17} aria-hidden />
           <span>{current.group}</span>
@@ -300,7 +347,7 @@ export function Shell({
           <div className={"page-content page-" + page}>{children}</div>
         </ScrollArea>
       </main>
-      <nav aria-label="Quick access" className="bottom-links">
+      <nav aria-label="Quick access" className="bottom-links" inert={mobile}>
         {allowed
           .filter((item) => ["overview", "evaluate", "jobs", "system"].includes(item.id))
           .map(({ id, icon: Icon, label }) => (
@@ -309,13 +356,13 @@ export function Shell({
               href={"#" + id}
               aria-label={"Go to " + label}
               aria-current={id === page ? "page" : undefined}
-              onClick={() => setMobile(false)}
+              onClick={choosePage}
             >
               <Icon aria-hidden />
               {label}
             </a>
           ))}
-        <button type="button" onClick={() => setMobile(!mobile)}>
+        <button type="button" aria-expanded={mobile} onClick={(event) => toggleMenu(event.currentTarget)} aria-controls="console-navigation">
           <Menu />
           More
         </button>

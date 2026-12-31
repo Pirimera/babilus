@@ -71,7 +71,8 @@ function Effective({ kind, task }: { kind: "routing" | "prompts"; task: string }
   return (
     <Panel title={kind === "routing" ? "Effective route" : "Effective prompt"}>
       <form
-        className="actions"
+        className="actions preview-filters"
+        onChange={() => set("")}
         onSubmit={(e) => {
           e.preventDefault();
           const next = params(Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>);
@@ -79,9 +80,9 @@ function Effective({ kind, task }: { kind: "routing" | "prompts"; task: string }
           else set(next);
         }}
       >
-        <Input required aria-label="Task" name="task" placeholder="Task or capability" defaultValue={task} />
-        <Input aria-label="Optional workspace" name="tenant_id" placeholder="Workspace ID (optional)" />
-        {kind === "prompts" && <Input aria-label="Locale" name="locale" defaultValue="en" minLength={2} />}
+        <label>Task<Input required name="task" placeholder="Task or capability" defaultValue={task} /></label>
+        <label>Optional workspace<Input name="tenant_id" placeholder="Workspace ID" /></label>
+        {kind === "prompts" && <label>Locale<Input className="max-w-28" name="locale" defaultValue="en" minLength={2} /></label>}
         <Button type="submit" variant="outline">
           Preview saved settings
         </Button>
@@ -229,6 +230,8 @@ function RouteFields({ session, data, refresh }: Props & { data: Routes; refresh
     Object.entries(data[group]).map(([name, route]) => ({ group, name, route, key: group + "/" + name })),
   );
   const selected = items.find((i) => i.key === key);
+  const initial = selected ? json(editableRoute(selected.route, selected.group === "async_tasks")) : "";
+  const modified = draft !== initial;
   const value = parseObject(draft);
   const patch = selected ? changes(value, selected.route, selected.group === "async_tasks") : null;
   const editable = session.user.role === "admin";
@@ -242,7 +245,10 @@ function RouteFields({ session, data, refresh }: Props & { data: Routes; refresh
           label="Task routes"
           columns={["Task", "Mode", "Primary", "Fallback", "Timeout (ms)", "Settings"]}
           rows={items
-            .filter((i) => i.name.toLowerCase().includes(term.toLowerCase()))
+            .filter((i) =>
+              [i.name, i.route.primary?.model, i.route.model, i.route.fallback?.model, i.route.primary?.provider]
+                .join(" ").toLowerCase().includes(term.trim().toLowerCase()),
+            )
             .map((i) => ({
               id: i.key,
               cells: [
@@ -253,8 +259,9 @@ function RouteFields({ session, data, refresh }: Props & { data: Routes; refresh
                 i.route.default_max_ms,
                 <Button
                   size="sm"
-                  variant={i.key === key ? "default" : "outline"}
-                  disabled={save.busy}
+                  variant="outline"
+                  aria-pressed={i.key === key}
+                  disabled={modified || save.busy}
                   onClick={() => {
                     pick(i.key);
                     edit(json(editableRoute(i.route, i.group === "async_tasks")));
@@ -265,6 +272,7 @@ function RouteFields({ session, data, refresh }: Props & { data: Routes; refresh
               ],
             }))}
         />
+        {modified && <p className="subtle" role="status">Save or discard this draft before selecting another route.</p>}
         <Inspect
           label="Device and model defaults"
           value={{ device: data.device_models, defaults: data.model_defaults }}
@@ -278,18 +286,20 @@ function RouteFields({ session, data, refresh }: Props & { data: Routes; refresh
                 <p className="subtle">
                   Only this task is patched. Omitted fields keep their values. Use null to clear a field.
                 </p>
-                {value && (
-                  <RouteForm
-                    value={value}
-                    edit={edit}
-                    cloud={data.cloud_providers ?? []}
-                    asyncTask={selected.group === "async_tasks"}
-                  />
-                )}
-                <details className="inspect">
-                  <summary>Advanced route and pipeline</summary>
-                  <DocumentField label="Route settings" value={draft} set={edit} />
-                </details>
+                <fieldset disabled={save.busy} className="grid min-w-0 gap-4">
+                  {value && (
+                    <RouteForm
+                      value={value}
+                      edit={edit}
+                      cloud={data.cloud_providers ?? []}
+                      asyncTask={selected.group === "async_tasks"}
+                    />
+                  )}
+                  <details className="inspect">
+                    <summary>Advanced route and pipeline</summary>
+                    <DocumentField label="Route settings" value={draft} set={edit} />
+                  </details>
+                </fieldset>
                 <Inspect label="Current task definition" value={selected.route} />
                 {!patch && (
                   <FormError>
@@ -297,22 +307,27 @@ function RouteFields({ session, data, refresh }: Props & { data: Routes; refresh
                     require a provider.
                   </FormError>
                 )}
-                <Button
-                  className="justify-self-start"
-                  disabled={!patch || !data.revision || save.busy || !Object.keys(patch).length}
-                  onClick={() =>
-                    save.ask({
-                      path: routing,
-                      method: "PUT",
-                      body: { revision: data.revision, [selected.group]: { [selected.name]: patch } },
-                      title: "Save route for " + selected.name + "?",
-                      action: "Update routing",
-                      note: <Code value={patch} />,
-                    })
-                  }
-                >
-                  Save route
-                </Button>
+                <div className="actions">
+                  <Button
+                    className="justify-self-start"
+                    disabled={!patch || !data.revision || save.busy || !Object.keys(patch).length}
+                    onClick={() =>
+                      save.ask({
+                        path: routing,
+                        method: "PUT",
+                        body: { revision: data.revision, [selected.group]: { [selected.name]: patch } },
+                        title: "Save route for " + selected.name + "?",
+                        action: "Update routing",
+                        note: <Code value={patch} />,
+                      })
+                    }
+                  >
+                    Save route
+                  </Button>
+                  <Button variant="outline" disabled={!modified || save.busy} onClick={() => edit(initial)}>
+                    Discard changes
+                  </Button>
+                </div>
                 {save.confirm}
               </>
             ) : (
@@ -652,6 +667,7 @@ export function Playground({ session }: Props) {
                 onChange={(v) => {
                   change(v);
                   show(undefined);
+                  fail("");
                 }}
               />
             </div>
@@ -710,7 +726,7 @@ export function Playground({ session }: Props) {
                 </details>
               </>
             )}
-            <Button type="submit" disabled={busy || (vision ? !tasks.length : !text.trim())}>
+            <Button type="submit" disabled={busy || (vision ? !tasks.length || !url.trim() : !text.trim())}>
               {busy ? "Running…" : "Run task"}
             </Button>
             {error && <FormError>{error}</FormError>}

@@ -41,6 +41,7 @@ class PlanTests(unittest.TestCase):
             ("config/models/defaults.yaml", {"training"}),
             ("deploy/images/valkey/Dockerfile", {"valkey"}),
             ("apps/console/src/App.tsx", {"console"}),
+            ("brand/6-dijital/babilus-renkler.css", {"console"}),
             ("bun.lock", {"console"}),
             ("docs/guide.md", set()),
             (".dockerignore", all_roles),

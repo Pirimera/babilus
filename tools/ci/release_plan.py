@@ -46,7 +46,9 @@ def affected(paths: list[str]) -> set[str]:
             changed.update(RUST)
         elif path.startswith("apps/ops-console/"):
             changed.add("ops-console")
-        elif path.startswith(("apps/console/", "packages/publikit/")) or path in {
+        elif path.startswith(
+            ("apps/console/", "packages/publikit/", "brand/")
+        ) or path in {
             "package.json",
             "bun.lock",
             "bunfig.toml",

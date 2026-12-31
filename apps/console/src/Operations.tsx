@@ -1,12 +1,11 @@
 import { Button, Input } from "@publikit/ui";
 import { Activity, Clock3, Layers3, Timer } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Session } from "./api";
 import { FormError } from "./auth-form";
 import {
   admin,
   Choice,
-  Code,
   Empty,
   Filter,
   Inspect,
@@ -15,6 +14,7 @@ import {
   params,
   Readout,
   Refresh,
+  resultCount,
   segment,
   Status,
   useAction,
@@ -86,10 +86,22 @@ function Concurrency({ session }: Props) {
   );
 }
 
+const statusFromLink = () => window.location.hash === "#jobs/failed" ? "failed" : "All states";
+
 export function Jobs({ session }: Props) {
   const health = useHealth();
   const [term, set] = useState("");
-  const [state, select] = useState("All states");
+  const [state, select] = useState(statusFromLink);
+  useEffect(() => {
+    const follow = () => select(statusFromLink());
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
+  }, []);
+  function filterStatus(value: string) {
+    select(value);
+    if (window.location.hash === "#jobs/failed" && value !== "failed")
+      window.history.replaceState(window.history.state, "", "#jobs");
+  }
   const retry = useAction(session, () => {});
   return (
     <>
@@ -101,13 +113,18 @@ export function Jobs({ session }: Props) {
         {(data) => {
           const stats = data.queue_latency;
           const recent = data.recent_jobs ?? [];
-          const states = Array.from(new Set(["All states", state, ...recent.map((job) => job.status)]));
-          const matches = (job: { job_id: string; tenant_id: string; job_type: string }) =>
-            [job.job_id, job.tenant_id, job.job_type].join(" ").toLowerCase().includes(term.trim().toLowerCase());
+          const failures = data.failed_jobs ?? [];
+          const states = Array.from(new Set(["All states", state, ...recent.map((job) => job.status), "failed"]));
+          const matches = (job: { job_id: string; tenant_id: string; job_type: string; error?: string }) =>
+            [job.job_id, job.tenant_id, job.job_type, job.error].join(" ").toLowerCase().includes(term.trim().toLowerCase());
+          const visible = recent.filter((job) => (state === "All states" || state === job.status) && matches(job));
+          const showFailures = state === "All states" || state === "failed";
+          const failed = failures.filter(matches);
+          const filtered = Boolean(term || state !== "All states");
           return (
             <>
               <div className="metrics">
-                <Metric icon={Layers3} label="Queue depth" color="var(--violet)" value={number(data.queue_depth)} />
+                <Metric icon={Layers3} label="Queue depth" color="var(--brand-ink)" value={number(data.queue_depth)} />
                 <Metric
                   icon={Clock3}
                   label="Average wait"
@@ -120,23 +137,32 @@ export function Jobs({ session }: Props) {
                   label="95th percentile"
                   color="var(--red)"
                   value={seconds(stats?.p95_seconds)}
-                  note={stats?.sample_count != null ? number(stats.sample_count) + " samples" : ""}
+                  note={stats?.sample_count != null ? number(stats.sample_count) + (stats.sample_count === 1 ? " sample" : " samples") : ""}
                 />
               </div>
               <div className="actions">
-                <Filter label="Find job, task or workspace" value={term} set={set} />
-                <Choice label="Recent job status" value={state} values={states} onChange={select} />
+                <Filter label="Find job, task, workspace or error" value={term} set={set} />
+                <Choice label="Job status" value={state} values={states} onChange={filterStatus} />
+                {filtered && (
+                  <Button variant="outline" onClick={() => { set(""); filterStatus("All states"); }}>
+                    Clear filters
+                  </Button>
+                )}
               </div>
+              <p className="subtle" role="status">
+                Showing {resultCount(visible.length, recent.length, "recent job")}
+                {showFailures && " · " + resultCount(failed.length, failures.length, "recent failure")}
+              </p>
               <Panel title="Recent jobs">
-                <JobList jobs={recent.filter((j) => matches(j) && (state === "All states" || state === j.status))} />
+                <JobList jobs={visible} filtered={filtered} fullId />
               </Panel>
-              <Panel title="Recent failures">
-                {retry.confirm}
+              {retry.confirm}
+              {showFailures && <Panel title="Recent failures">
                 <List
                   label="Failed jobs"
                   columns={["Task", "Workspace", "Error", "Completed", "Recovery"]}
                   empty="No matching failures."
-                  rows={(data.failed_jobs ?? []).filter(matches).map((job) => ({
+                  rows={failed.map((job) => ({
                     id: job.job_id,
                     cells: [
                       <>
@@ -171,7 +197,7 @@ export function Jobs({ session }: Props) {
                     ],
                   }))}
                 />
-              </Panel>
+              </Panel>}
             </>
           );
         }}
@@ -309,55 +335,78 @@ export function System({ session }: Props) {
 type Service = { service: string; status: string };
 function LogView({ service, tail }: { service: string; tail: string }) {
   const path = admin + "logs/" + segment(service);
-  const [live, follow] = useState(false);
+  const [live, setLive] = useState(false);
+  const [attempt, retry] = useState(0);
   const [lines, append] = useState<string[]>([]);
   const [error, fail] = useState(false);
   const [term, set] = useState("");
+  const [scroll, follow] = useState(true);
+  const output = useRef<HTMLPreElement>(null);
   const logs = useData<{ lines: string[] }>(path + "?tail=" + tail, undefined, !live);
   useEffect(() => {
     if (!live) return;
     const stream = new EventSource(path + "/stream?tail=" + tail);
+    let active = true;
+    function close() {
+      if (!active) return;
+      active = false;
+      stream.close();
+    }
+    function disconnect() {
+      if (!active) return;
+      close();
+      fail(true);
+    }
     stream.onmessage = (event) => {
+      if (!active) return;
       try {
         const { line } = JSON.parse(event.data);
-        if (typeof line === "string") append((old) => [...old.slice(-999), line]);
+        if (typeof line !== "string") return disconnect();
+        append((old) => [...old.slice(-999), line]);
       } catch {
-        stream.close();
-        fail(true);
+        disconnect();
       }
     };
-    stream.onerror = () => {
-      stream.close();
-      fail(true);
-    };
-    return () => stream.close();
-  }, [live, path, tail]);
-  const text = (values: string[]) => (
-    <Code
-      value={values.filter((v) => v.toLowerCase().includes(term.toLowerCase())).join("\n") || "No matching lines."}
-    />
-  );
+    stream.onerror = disconnect;
+    return close;
+  }, [live, path, tail, attempt]);
+  useEffect(() => {
+    if (live && scroll && output.current) output.current.scrollTop = output.current.scrollHeight;
+  }, [lines, live, scroll, term]);
+  function connect(start: boolean) {
+    append([]);
+    fail(false);
+    setLive(start);
+    retry((n) => n + 1);
+  }
+  function text(values: string[]) {
+    const needle = term.trim().toLowerCase();
+    const visible = values.filter((v) => v.toLowerCase().includes(needle));
+    if (!values.length) return <Empty>{live && !error ? "Waiting for log lines…" : "No log lines."}</Empty>;
+    return (
+      <>
+        <span className="subtle">{resultCount(visible.length, values.length, "line")}{live && " · Last 1,000 kept"}</span>
+        <pre className="code-view" ref={output} tabIndex={0} aria-label="Log output">
+          {visible.length ? visible.join("\n") : "No matching lines."}
+        </pre>
+      </>
+    );
+  }
   return (
-    <Panel
-      title={service}
-      action={
-        <div className="actions">
-          {!live && <Refresh query={logs} />}
-          <Button
-            variant="outline"
-            onClick={() => {
-              append([]);
-              fail(false);
-              follow(!live);
-            }}
-          >
-            {live ? "Stop stream" : "Follow live"}
-          </Button>
-        </div>
-      }
-    >
-      <Filter label="Filter log lines" value={term} set={set} />
-      {error && <FormError>The stream stopped. Stop and start it again to reconnect.</FormError>}
+    <Panel title={service} action={
+      <div className="actions">
+        {!live && <Refresh query={logs} />}
+        {error && <Button onClick={() => connect(true)}>Reconnect</Button>}
+        <Button variant="outline" onClick={() => connect(!live)}>
+          {live ? "Stop stream" : "Follow live"}
+        </Button>
+      </div>
+    }>
+      <div className="actions">
+        <Filter label="Filter log lines" value={term} set={set} />
+        {live && <label><input type="checkbox" checked={scroll} onChange={(e) => follow(e.target.checked)} /> Auto-scroll</label>}
+      </div>
+      {error && <FormError>The stream stopped. Reconnecting reloads the latest lines.</FormError>}
       {live ? text(lines) : <Readout query={logs}>{(data) => text(data.lines)}</Readout>}
     </Panel>
   );
@@ -414,6 +463,7 @@ export function Logs() {
 
 type Entry = { id: string; tenant_id?: string; actor: string; action: string; created_at: string; details: unknown };
 export function Audit({ session }: Props) {
+  const [dirty, markDirty] = useState(false);
   const [filters, set] = useState("limit=100");
   const path = admin + "audit";
   const audit = useData<{ items: Entry[] }>(path + "?" + filters);
@@ -426,7 +476,7 @@ export function Audit({ session }: Props) {
       <Panel
         title="Activity"
         action={
-          session.user.role === "admin" && (
+          session.user.role === "admin" && !dirty && (
             <a className="sub-link" href={path + "/export?" + filters} download>
               Export filtered CSV
             </a>
@@ -434,23 +484,27 @@ export function Audit({ session }: Props) {
         }
       >
         <form
-          className="actions"
+          className="actions audit-filters"
+          onChange={() => markDirty(true)}
+          onReset={() => { set("limit=100"); markDirty(false); }}
           onSubmit={(e) => {
             e.preventDefault();
             const fields = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
             if (fields.since) fields.since = new Date(fields.since).toISOString();
             set(params({ ...fields, limit: "100" }));
+            markDirty(false);
           }}
         >
-          <Input name="tenant_id" className="max-w-44" aria-label="Workspace" placeholder="Workspace" />
-          <Input name="actor" className="max-w-44" aria-label="Actor" placeholder="Actor" />
-          <Input name="action" className="max-w-44" aria-label="Action" placeholder="Action" />
-          <Input name="since" className="max-w-60" type="datetime-local" aria-label="Since" />
+          <label>Workspace<Input name="tenant_id" className="max-w-44" aria-label="Workspace" /></label>
+          <label>Actor<Input name="actor" className="max-w-44" aria-label="Actor" /></label>
+          <label>Action<Input name="action" className="max-w-44" aria-label="Action" /></label>
+          <label>Since<Input name="since" className="max-w-60" type="datetime-local" aria-label="Since" /></label>
           <Button type="submit">Apply filters</Button>
-          <Button type="reset" variant="outline" onClick={() => set("limit=100")}>
+          <Button type="reset" variant="outline">
             Clear
           </Button>
         </form>
+        {dirty && <p role="status" className="subtle">Apply the filters to update the results.</p>}
         <Readout query={audit}>
           {({ items }) => (
             <List

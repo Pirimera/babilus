@@ -168,7 +168,9 @@ export function List({
           {rows.map(({ id, cells }) => (
             <tr key={id}>
               {cells.map((node, i) => (
-                <td key={columns[i]}>{node ?? "—"}</td>
+                <td key={columns[i]} data-column={columns[i]}>
+                  <div className="cell-content">{node ?? "—"}</div>
+                </td>
               ))}
             </tr>
           ))}
@@ -178,10 +180,15 @@ export function List({
   );
 }
 
+export function resultCount(visible: number, total: number, noun: string) {
+  const count = visible === total ? String(total) : visible + " of " + total;
+  return count + " " + noun + (total === 1 ? "" : "s");
+}
+
 export function Filter({ label, value, set }: { label: string; value: string; set: (s: string) => void }) {
   return (
     <div className="relative w-full sm:max-w-64">
-      <Search aria-hidden className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+      <Search aria-hidden className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
       <Input
         type="search"
         aria-label={label}

@@ -225,3 +225,13 @@ it("distinguishes one key from the whole record and prevents further edits on a 
     ["DELETE", BASE + "/app", "csrf", undefined],
   ]);
 });
+
+it("filters application access by public metadata only", async () => {
+  const { writes } = open("admin", record());
+  const search = await screen.findByRole("searchbox", { name: "Find application or permission" });
+  for (const [value, visible] of [["key1", false], ["Proofread", true], ["missing", false], ["Editor", true]] as const) {
+    fireEvent.change(search, { target: { value } });
+    expect(Boolean(screen.queryByRole("region", { name: "Editor" }))).toBe(visible);
+  }
+  expect(writes).toEqual([]);
+});

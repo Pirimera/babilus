@@ -71,6 +71,9 @@ function Enroll({ token, onDone }: { token: string; onDone: (username: string) =
     retry: false,
   });
   const finish = useMutation({
+    networkMode: "always",
+    gcTime: 0,
+    retry: false,
     mutationFn: completeSetup,
     onSuccess: () => onDone(enrollment.data?.username ?? ""),
     onError: () => setCode(""),

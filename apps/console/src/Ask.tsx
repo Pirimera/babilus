@@ -24,9 +24,28 @@ export function Ask({
 }) {
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => heading.current?.focus(), []);
+  const origin = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (document.activeElement instanceof HTMLElement && document.activeElement !== heading.current)
+      origin.current = document.activeElement;
+    heading.current?.focus();
+  }, []);
+  function cancel() {
+    if (pending) return;
+    onCancel();
+    requestAnimationFrame(() => origin.current?.focus());
+  }
   return (
-    <section aria-labelledby={id} className="grid min-w-0 gap-3 rounded-md border bg-background p-4">
+    <section
+      aria-labelledby={id}
+      className="grid min-w-0 gap-3 rounded-md border bg-background p-4"
+      onKeyDown={(event) => {
+        if (!event.defaultPrevented && event.key === "Escape" && !pending) {
+          event.preventDefault();
+          cancel();
+        }
+      }}
+    >
       <h4 id={id} ref={heading} tabIndex={-1} className="wrap-anywhere font-semibold outline-none">
         {title}
       </h4>
@@ -35,7 +54,7 @@ export function Ask({
         <Button variant={destructive ? "destructive" : "default"} disabled={pending || blocked} onClick={onAction}>
           {action}
         </Button>
-        <Button variant="outline" disabled={pending} onClick={onCancel}>
+        <Button variant="outline" disabled={pending} onClick={cancel}>
           Cancel
         </Button>
       </div>

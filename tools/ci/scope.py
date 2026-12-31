@@ -64,7 +64,9 @@ def plan(paths: list[str] | None, mode: str) -> dict[str, object]:
             gateway = True  # feedback export integration
         elif path.startswith("apps/ops-console/"):
             roles.add("ops-console")
-        elif path.startswith(("apps/console/", "packages/publikit/")) or path in (
+        elif path.startswith(
+            ("apps/console/", "packages/publikit/", "brand/")
+        ) or path in (
             "package.json",
             "bun.lock",
             "bunfig.toml",

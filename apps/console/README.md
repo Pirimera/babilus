@@ -16,9 +16,15 @@ The development server listens on `http://127.0.0.1:5173` and sends `/v1` and `/
 
 A setup link has the form `/#setup=TOKEN`. The page removes the token from the address bar and draws the QR code locally. The CSRF token stays in memory. A 401 from the session check returns the browser to the sign-in form within a minute.
 
+## Visual identity
+
+The [brand kit](../../brand/) includes the [identity guide](../../brand/babilus-kurumsal-kimlik-kilavuzu.pdf). Use the supplied small wordmark on the full rail and the Sarmal icon on the compact rail. The light theme uses Nar for primary actions and Koyu for text. The white artwork is for dark backgrounds. Keep the original files intact. Theme tokens, layout and interaction styles belong in [workspace.css](src/workspace.css).
+
+Vite bundles the artwork, Figtree and JetBrains Mono locally. The font licenses ship beside the built assets. Only artwork and color definitions used by the app enter the build context. The public inventory checks the exact filenames and content of the kit independently of the examples. Review a replacement kit before updating its fingerprint and file list in [public_inventory.py](../../tools/release/public_inventory.py).
+
 ## Navigation and roles
 
-Use **Ctrl K** or **Cmd K** to find a page. On narrow screens, choose **More** for the complete menu. The theme button switches between light and dark. The browser stores the theme preference. The gateway enforces the role on each request.
+Use **Ctrl K** or **Cmd K** to find a page. On narrow screens, choose **More** for the complete menu. The theme button switches between light and dark. The browser remembers the theme and desktop menu width. Press **Escape** to close the mobile menu or cancel a focused confirmation before submission. The gateway enforces the role on each request.
 
 | Role | Available areas |
 | --- | --- |
@@ -28,15 +34,15 @@ Use **Ctrl K** or **Cmd K** to find a page. On narrow screens, choose **More** f
 
 ### Operations
 
-Overview refreshes every 30 seconds while active. Pause it to inspect a snapshot. **Jobs** filters the recent jobs and failures provided by the gateway, up to 15 of each. Requeue reuses the saved callback key. Check application delivery history first because another notification may follow. **System** shows resource use, worker probes and maintenance controls. Drain affects all workspaces. Review whether admission should resume afterwards.
+Overview refreshes every 30 seconds while active. Pause it to inspect a snapshot. **Jobs** filters the recent jobs and failures provided by the gateway, up to 15 of each. Select **Failed jobs** for the failed state. Search both lists by ID, workspace, task or error, then use **Clear filters** to restore both lists. Requeue reuses the saved callback key. Check application delivery history first because another notification may follow. **System** shows resource use, worker probes and maintenance controls. Drain affects all workspaces. Review whether admission should resume afterwards.
 
-**Service logs** lists running services from the [private log relay](../../docs/operations/service-logs.md). Snapshots and live events contain filtered operational summaries. Follow live keeps at most 1,000 lines and closes the stream when you leave. If the source is offline or disabled, refresh the catalog after it is restored.
+**Service logs** lists running services from the [private log relay](../../docs/operations/service-logs.md). Snapshots and live events contain filtered operational summaries. Follow live keeps at most 1,000 lines and closes the stream when you leave. Turn off **Auto-scroll** to read older lines. After an interruption, **Reconnect** starts a new stream with the selected tail. If the source is offline or disabled, refresh the catalog after it is restored.
 
-**Audit trail** and its CSV export use the same applied filters and a limit of 100 events.
+**Audit trail** and its CSV export use the same applied filters and a limit of 100 events. Apply changed filters or clear them before exporting.
 
 ### Intelligence
 
-**Models** separates the registry from local and cloud catalogs. Refreshing provider lists can trigger approved retirement rules. **Providers** manages cloud selections, successors and manual retirement dates. A new cloud target receives a trial request. **Routing**, **Prompts** and **Voices** submit the reviewed catalog revision. Reload and review edits on a version conflict. Effective previews use saved settings. Use approved samples in **Playground**, where routing can allow cloud execution.
+**Models** separates the registry from local and cloud catalogs. Refreshing provider lists can trigger approved retirement rules. **Providers** manages cloud selections, successors and manual retirement dates. A new cloud target receives a trial request. **Routing**, **Prompts** and **Voices** submit the reviewed catalog revision. Reload and review edits on a version conflict. Save or discard local route edits before switching tasks. Effective previews use saved settings and clear when you change a preview input. Use approved samples in **Playground**, where routing can allow cloud execution.
 
 **Model hub** searches Hugging Face and checks file compatibility. Review the repository and license before accepting a download. Starting a server can interrupt local inference. Installation and startup leave task routing unchanged. Registration remains a separate configuration step. Model promotion remains disabled.
 

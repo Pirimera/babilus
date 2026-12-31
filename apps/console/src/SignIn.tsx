@@ -13,6 +13,9 @@ const MESSAGES = {
 export function SignIn({ ready, onSignedIn }: { ready?: string; onSignedIn: (session: Session) => Promise<void> }) {
   const [code, setCode] = useState("");
   const attempt = useMutation({
+    networkMode: "always",
+    gcTime: 0,
+    retry: false,
     mutationFn: signIn,
     onSuccess: onSignedIn,
     onError: () => setCode(""),
