@@ -245,6 +245,13 @@ a test image with several selected tasks issues one source GET. Cancel a second
 request while processing, check the worker process group exits and verify
 `/health` remains responsive.
 
+For a single image, the OCR worker preserves the original resolution and allows
+Tesseract 2.5 seconds per megapixel, with a minimum of 30 seconds and a maximum
+of 90 seconds. PDF pages retain the 30-second limit per page. The overall
+`IMAGE_INFERENCE_TIMEOUT_SECONDS` deadline still covers the entire request,
+including decoding and all PDF pages. When testing large images, compare the
+recognized text at full resolution and check for timeouts under concurrent load.
+
 ## Upgrade chat streaming
 
 Ship the gateway, job consumer, shared worker modules, LLM worker and routing

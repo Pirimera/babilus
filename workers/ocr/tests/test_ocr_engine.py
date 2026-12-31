@@ -44,6 +44,44 @@ def test_extract_text_image(text: str) -> None:
     assert ocr.await_args.kwargs["timeout"] == 30.0
 
 
+def test_large_image_keeps_full_resolution_with_a_larger_deadline() -> None:
+    size = (6000, 4000)
+    with Image.new("L", size, "white") as image, io.BytesIO() as buf:
+        image.save(buf, format="PNG", compress_level=1)
+        data = buf.getvalue()
+
+    ocr = AsyncMock(return_value=b"small print")
+    with patch.object(async_process, "run_process", ocr):
+        result = asyncio.run(extract_text(data))
+
+    ocr.assert_awaited_once()
+    args = ocr.await_args.kwargs
+    assert args["timeout"] == 60.0
+    assert args["max_output_bytes"] == ocr_engine.MAX_TEXT_BYTES
+    with Image.open(io.BytesIO(args["input_bytes"])) as staged:
+        assert staged.size == size
+    assert result[0]["detected_text"] == "small print"
+
+
+@pytest.mark.parametrize(
+    ("pixels", "seconds"),
+    [(12_000_000, 30.0), (18_000_000, 45.0), (36_000_000, 90.0), (50_000_000, 90.0)],
+)
+def test_image_timeout_is_bounded(pixels: int, seconds: float) -> None:
+    assert ocr_engine._image_timeout(pixels) == seconds
+
+
+def test_timeout_is_a_failure_without_retry_or_empty_success(monkeypatch) -> None:
+    monkeypatch.setattr(main, "MOCK", False)
+    encoded = base64.b64encode(_image()).decode("ascii")
+    ocr = AsyncMock(side_effect=TimeoutError)
+    with patch.object(async_process, "run_process", ocr):
+        response = TestClient(main.app).post("/infer", json={"image_base64": encoded})
+    ocr.assert_awaited_once()
+    assert response.json()["status"] == "failed"
+    assert "text" not in response.json()
+
+
 @pytest.mark.parametrize(
     "value", [{"image_base64": "eA=="}, {"image_url": "https://example.invalid"}]
 )
@@ -69,6 +107,7 @@ def test_pdf_worker_keeps_page_numbers_and_shares_output_budget(monkeypatch) -> 
         {"detected_text": "page text", "confidence": 0.85, "page": 2},
     ]
     assert [call.kwargs["max_output_bytes"] for call in ocr.await_args_list] == [20, 19]
+    assert [call.kwargs["timeout"] for call in ocr.await_args_list] == [30.0, 30.0]
     assert all(call.args[0][-1] == "eng" for call in ocr.await_args_list)
 
 
@@ -110,7 +149,9 @@ def test_cancel_stops_pdf_after_active_page() -> None:
 def test_real_tesseract_reads_staged_media(monkeypatch, format: str) -> None:
     monkeypatch.setattr(main, "MOCK", False)
     with Image.new("RGB", (520, 120), "white") as image, io.BytesIO() as out:
-        ImageDraw.Draw(image).text((24, 24), "BABILUS OCR 42", fill="black", font_size=52)
+        ImageDraw.Draw(image).text(
+            (24, 24), "BABILUS OCR 42", fill="black", font_size=52
+        )
         image.save(out, format=format)
         encoded = base64.b64encode(out.getvalue()).decode("ascii")
     with TestClient(main.app) as worker:

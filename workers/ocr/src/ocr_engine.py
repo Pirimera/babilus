@@ -18,6 +18,9 @@ MAX_PDF_PAGES = 10
 PDF_RENDER_SCALE = 2.0
 MAX_TEXT_BYTES = 1024 * 1024
 _PAGE_TIMEOUT = 30.0
+# Leave room for decoding and transport in the default 120-second request budget.
+_MAX_IMAGE_TIMEOUT = 90.0
+_SECONDS_PER_MEGAPIXEL = 2.5
 # PDFium must never run concurrently, even with different documents.
 _pdf_lock = asyncio.Lock()
 
@@ -37,9 +40,15 @@ def _png(image: Image.Image) -> bytes:
         return out.getvalue()
 
 
-def _image_png(data: bytes) -> bytes:
+def _image_timeout(pixels: int) -> float:
+    # Tesseract scans the decoded raster. Shrinking large photos loses small text.
+    seconds = pixels / 1_000_000 * _SECONDS_PER_MEGAPIXEL
+    return min(_MAX_IMAGE_TIMEOUT, max(_PAGE_TIMEOUT, seconds))
+
+
+def _image_png(data: bytes) -> tuple[bytes, int]:
     with Image.open(io.BytesIO(data)) as image:
-        return _png(image)
+        return _png(image), image.width * image.height
 
 
 def _pdf_pages(data: bytes) -> Iterator[bytes]:
@@ -60,12 +69,14 @@ def _pdf_pages(data: bytes) -> Iterator[bytes]:
             del rendered
 
 
-async def _ocr_page(png: bytes, locale: str, remaining: int) -> bytes:
+async def _ocr_page(
+    png: bytes, locale: str, remaining: int, *, timeout: float = _PAGE_TIMEOUT
+) -> bytes:
     return await async_process.run_process(
         ["tesseract", "stdin", "stdout", "-l", _lang_for_locale(locale)],
         input_bytes=png,
         max_output_bytes=remaining,
-        timeout=_PAGE_TIMEOUT,
+        timeout=timeout,
     )
 
 
@@ -81,8 +92,11 @@ def _hits(output: bytes, *, page: int | None = None) -> list[dict[str, object]]:
 
 async def extract_text(data: bytes, locale: str = "tr") -> list[dict[str, object]]:
     if not data.startswith(b"%PDF-"):
-        png = await run_media_sync(_image_png, data)
-        return _hits(await _ocr_page(png, locale, MAX_TEXT_BYTES))
+        png, pixels = await run_media_sync(_image_png, data)
+        output = await _ocr_page(
+            png, locale, MAX_TEXT_BYTES, timeout=_image_timeout(pixels)
+        )
+        return _hits(output)
 
     pages = _pdf_pages(data)
     results: list[dict[str, object]] = []
