@@ -28,6 +28,7 @@ export function measures({ run, cases, trials }: Report, slot: Trial["slot"]): M
   const all = trials.filter((trial) => trial.slot === slot);
   const finished = all.filter((trial) => trial.state !== "pending");
   const answered = all.filter((trial) => trial.state === "answered");
+  const timed = answered.filter((trial): trial is Trial & { duration_ms: number } => trial.duration_ms !== null);
   const clean = answered.filter((trial) => verdicts.get(trial.case_id) === "clean");
   const scored = answered.filter((trial) => verdicts.get(trial.case_id) !== "ambiguous");
 
@@ -71,10 +72,10 @@ export function measures({ run, cases, trials }: Report, slot: Trial["slot"]): M
     {
       key: "duration",
       label: "Median duration of accepted answers",
-      value: median(answered.map((trial) => trial.duration_ms ?? 0)),
+      value: median(timed.map((trial) => trial.duration_ms)),
       unit: "ms",
       // The slowest first, because those are the ones to look at.
-      trials: [...answered].sort((a, b) => (b.duration_ms ?? 0) - (a.duration_ms ?? 0)),
+      trials: timed.sort((a, b) => b.duration_ms - a.duration_ms),
     },
   ];
 }

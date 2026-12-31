@@ -36,6 +36,8 @@ This view runs a fixed [synthetic set](../../contracts/evaluation-sets/README.md
 
 The report shows counts next to rates, and each number opens the texts behind it. People can mark findings, with their name and the time. These marks do not change the automatic result. The address `#evaluate/comparisons/RUN_ID` always opens the same report. An `operator` can start, cancel and mark. Only an `admin` can delete a run, and the audit record of the deletion has no content.
 
+Use **Text length** and **Repeat** to check whether an error appears only in long texts or in one repeat. Both models, the counts and the answers follow the same filters. The median includes only accepted answers with a recorded duration. Open a number to inspect the matching cases. A saved mark belongs to the original trial. Filtering makes no model calls. **Run the same plan again** always repeats the full plan.
+
 Only the synthetic set, the answers and the marks are stored. Own texts cannot be added. The thinking text is never stored. The report names the target that had thinking on and its limits. Reports from before this setting show thinking as off, which was always the case.
 
 ## Studio

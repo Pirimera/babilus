@@ -1,4 +1,7 @@
-import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Progress } from "@publikit/ui";
+import {
+  Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle,
+  Field, FieldLabel, Progress, RadioGroup, RadioGroupItem,
+} from "@publikit/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ban, RotateCcw, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -96,7 +99,7 @@ export function StoredRun({ id, session }: { id: string; session: Session }) {
       {back}
       {report.isError && <FormError>This report may be out of date. {explain(report.error)}</FormError>}
       <Head run={report.data.run} session={session} />
-      <Numbers report={report.data} session={session} />
+      <Numbers key={id} report={report.data} session={session} />
     </section>
   );
 }
@@ -223,15 +226,51 @@ function shown({ value, total, unit }: Measure) {
   return `${value} of ${total} (${percent(value, total)})`;
 }
 
-function Numbers({ report, session }: { report: Report; session: Session }) {
+function ReportFilter({ label, options, value, onChange }: {
+  label: string;
+  options: { value: string; label: string }[];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="grid gap-2">
+      <span className="text-sm font-medium">{label}</span>
+      <RadioGroup aria-label={label} className="flex flex-wrap gap-x-5 gap-y-2" value={value} onValueChange={onChange}>
+        {options.map((option) => (
+          <Field key={option.value} className="grid-cols-[auto_1fr] items-center gap-x-2">
+            <RadioGroupItem value={option.value} className="border-muted-foreground" />
+            <FieldLabel>{option.label}</FieldLabel>
+          </Field>
+        ))}
+      </RadioGroup>
+    </div>
+  );
+}
+
+function Numbers({ report: source, session }: { report: Report; session: Session }) {
+  const [filters, setFilters] = useState({ group: "all", repeat: "all" });
   const [chosen, setChosen] = useState<{ slot?: Trial["slot"]; key: string }>();
   const [open, setOpen] = useState<string>();
+  function change(key: keyof typeof filters, value: string) {
+    setFilters((current) => ({ ...current, [key]: value }));
+    setChosen(undefined);
+    setOpen(undefined);
+  }
+
+  const selectedRepeat = filters.repeat === "all" ? undefined : Number(filters.repeat);
+  const filtered = selectedRepeat !== undefined || filters.group !== "all";
+  const cases = source.cases.filter((item) => filters.group === "all" || item.group === filters.group);
+  const ids = new Set(cases.map((item) => item.id));
+  const trials = source.trials.filter(
+    (item) => ids.has(item.case_id) && (selectedRepeat === undefined || item.repeat === selectedRepeat),
+  );
+  const report = { run: source.run, cases, trials };
   const columns = report.run.targets.map((target) => ({ ...target, rows: measures(report, target.slot) }));
 
   // Looked up again on every render, so the list follows a run in progress.
   let selection: Selection | undefined;
   if (chosen?.key === "all") {
-    selection = { title: "All texts", trials: report.trials };
+    selection = { title: filtered ? "Matching texts" : "All texts", trials };
   } else if (chosen) {
     const row = columns.find((column) => column.slot === chosen.slot)?.rows.find((item) => item.key === chosen.key);
     if (row) selection = { title: `${chosen.slot}: ${row.label}`, trials: row.trials };
@@ -249,6 +288,32 @@ function Numbers({ report, session }: { report: Report; session: Session }) {
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
+          <div className="flex flex-wrap gap-x-10 gap-y-4">
+            <ReportFilter
+              label="Text length"
+              options={[
+                { value: "all", label: "All lengths" },
+                { value: "short", label: "Short" },
+                { value: "long", label: "Long" },
+              ]}
+              value={filters.group}
+              onChange={(value) => change("group", value)}
+            />
+            {report.run.repeats > 1 && (
+              <ReportFilter
+                label="Repeat"
+                options={[
+                  { value: "all", label: "All repeats" },
+                  ...Array.from({ length: report.run.repeats }, (_, i) => ({ value: String(i + 1), label: String(i + 1) })),
+                ]}
+                value={filters.repeat}
+                onChange={(value) => change("repeat", value)}
+              />
+            )}
+          </div>
+          <p role="status" className="text-sm text-muted-foreground">
+            Showing {cases.length} of {source.cases.length} texts and {trials.length} of {source.trials.length} trials.
+          </p>
           <table aria-label="Report" className="w-full table-fixed text-start text-sm tabular-nums">
             <thead>
               <tr className="border-b align-bottom">
@@ -303,12 +368,12 @@ function Numbers({ report, session }: { report: Report; session: Session }) {
               setOpen(undefined);
             }}
           >
-            Show all texts
+            {filtered ? "Show matching texts" : "Show all texts"}
           </Button>
         </CardContent>
       </Card>
       {selection && <Texts report={report} selection={selection} open={open} onOpen={setOpen} />}
-      {open && <Detail key={open} name={open} run={report.run} session={session} />}
+      {open && <Detail key={open} name={open} run={report.run} repeat={selectedRepeat} session={session} />}
     </>
   );
 }
@@ -361,7 +426,7 @@ function Texts({
   );
 }
 
-function Detail({ name, run, session }: { name: string; run: EvaluationRun; session: Session }) {
+function Detail({ name, run, repeat, session }: { name: string; run: EvaluationRun; repeat?: number; session: Session }) {
   const client = useQueryClient();
   const heading = useRef<HTMLHeadingElement>(null);
   const detail = useQuery({
@@ -396,7 +461,7 @@ function Detail({ name, run, session }: { name: string; run: EvaluationRun; sess
       <Expected detail={detail.data} />
       {mark.isError && <FormError>The mark was not saved. {explain(mark.error)}</FormError>}
       <div className={`grid min-w-0 gap-6 ${run.targets.length > 1 ? "lg:grid-cols-2" : ""}`}>
-        {[...trials]
+        {trials.filter((trial) => repeat === undefined || trial.repeat === repeat)
           .sort((a, b) => a.repeat - b.repeat || a.slot.localeCompare(b.slot))
           .map((trial) => (
             <Answer
