@@ -45,7 +45,7 @@ if [[ -n "$PUBLIC_PORTS" ]]; then
     SEEN[$port]=1
     case "$port" in
       22) warn "SSH open on all interfaces (port 22) — restrict to Tailscale after setup" ;;
-      3080|3090) fail "Babilus port $port on public interface — must be 127.0.0.1 only" ;;
+      3080|3082|3090|3091) fail "Babilus port $port on public interface — must be 127.0.0.1 only" ;;
       6379) fail "Redis $port public — must be internal Docker network only" ;;
       53) ok "DNS stub (expected)" ;;
       *) warn "Unexpected public port $port — bind to 127.0.0.1 or remove publish" ;;

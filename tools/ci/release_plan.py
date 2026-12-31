@@ -21,7 +21,6 @@ def affected(paths: list[str]) -> set[str]:
         *RUST,
         "postgres",
         "valkey",
-        "ops-console",
         "console",
         "training",
     }
@@ -44,8 +43,6 @@ def affected(paths: list[str]) -> set[str]:
             )
         ) or path in {"Cargo.toml", "Cargo.lock", "DEPENDENCIES.md"}:
             changed.update(RUST)
-        elif path.startswith("apps/ops-console/"):
-            changed.add("ops-console")
         elif path.startswith(
             ("apps/console/", "packages/publikit/", "brand/")
         ) or path in {

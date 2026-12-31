@@ -264,8 +264,13 @@ jobs:
           printf 'POSTGRES_PASSWORD=%s\nPLATFORM_ADMIN_KEY=%s\nDEVICE_PROFILE=dev-local\n' \
             "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" > .env
           python3 deploy/install/init-job-keys.py
+          python3 deploy/install/init-console-keys.py
+          echo 'CONSOLE_ORIGIN=http://127.0.0.1:3091' >> .console-keys.env
           git rev-parse HEAD > .release-source
           ./tools/release/production-stack-up.sh native-smoke
+          curl -fsS http://127.0.0.1:3091/status | grep -q 'id="root"'
+          curl -fsS http://127.0.0.1:3091/v1/console/status | jq -e '.state == "operational"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3091/ready)" = 401
       - name: Install and verify the portable CPU release on a fresh project
         run: |
           set -euo pipefail

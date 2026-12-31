@@ -7,7 +7,8 @@ On-call operations for Babilus on DGX Spark.
 | Channel | URL / method | Who |
 |---------|--------------|-----|
 | Public API | Cloudflare Tunnel → gateway | Consumers |
-| Ops console | Tailscale → `http://127.0.0.1:3090` | DevOps |
+| Console | Private HTTPS proxy → `http://127.0.0.1:3091/` | Personal account |
+| System status | Same origin at `/status` | Anyone who can reach Console, without signing in |
 | SSH | Tailscale | DevOps |
 
 For [signed portable cutovers](../deployment/portable.md#upgrade-a-portable-site), keep the signed pair, original project, volume identities and keyring. A pending `.rollout.json` requires private verification or signed rollback. Keep ingress closed during recovery. The following store checks also apply when image digests change in an otherwise compatible release.
@@ -169,9 +170,16 @@ Version 007 adds `jobs.queued_at`. Drain active work and stop older gateway and 
 
 Queued and processing jobs retain their encrypted keys. Cancellation and confirmed delivery of a successful job remove the delivery key. Failed jobs and unconfirmed successful deliveries have a retry window of `CALLBACK_SECRET_TTL_SECONDS` (default seven days). The import preserves a shorter remaining Redis lifetime for these jobs. The consumer refuses unsigned delivery.
 
+### Retire the old operations console
+
+1. Save the old release, manifest, project, private settings, job and Console keyrings, and a verified backup. Confirm private admin access and a working personal administrator account. If necessary, set up [Console accounts](#console-accounts) first. Keep the endpoint private.
+2. Select one `web_console_port` and remove the legacy `console_port` setting. Check the target profile, browser origin and immutable image references. The previous release is only a reference for the upgrade. Use the [portable procedure](../deployment/portable.md) for signed installations.
+3. In an approved window, drain traffic and use the **previous** project's Compose files and project name to stop and remove only the `ops-console` container. The new launcher rejects a leftover container, including a stopped one. Keep stores and volumes. Retire the old private proxy mapping (usually port 3090) under a separately approved access change. Do not forward that address to a privileged proxy.
+4. Start and verify the target release. Confirm `/status` works without cookies, anonymous `/ready` on Console returns 401, and a personal account can open Overview and Jobs. Check that the retired service and old route are absent. If verification fails, keep ingress closed and restore the complete previous release with its project, settings and keyrings. Keep the shared-key proxy inaccessible.
+
 ### Console accounts
 
-The console listener is optional and uses its own port, 3082 on the Compose network. The platform key keeps working on the gateway port. The [console](../../apps/console/README.md) runs beside the ops console when the deployment profile sets `web_console_port`. The portable package does not support it, because a new release directory would not receive the key file.
+The [Console](../../apps/console/README.md) and its status page use one image and one origin. The gateway's optional Console listener uses port 3082 on the Compose network. The platform key keeps working on the gateway port. Console never receives that key. Keep access private. A sign-in-free status page does not require internet exposure.
 
 1. Run `python3 deploy/install/init-console-keys.py` in the installation directory. It creates `.console-keys.env` with mode `0600` and keeps an existing file. Back it up separately from the database. Without this key nobody can sign in, and every account needs a new setup token.
 2. Set `CONSOLE_ORIGIN` in `.env` to the exact addresses browsers use, separated by commas. Use HTTPS, or HTTP on loopback for an SSH port forward. Add `"web_console_port": 3091` to the [deployment profile](../../deploy/profiles/README.md). Run the release check and start the stack with that profile. The check fails when the origin or key is missing.
@@ -184,6 +192,8 @@ The console listener is optional and uses its own port, 3082 on the Compose netw
 4. Open the console, choose **Set up an account with a token** and paste the token. A link ending in `#setup=TOKEN` opens the same page. Add the account to an authenticator app, choose a password, then sign in with the next code.
 
 The same command replaces the credentials of an existing user, keeps the role and ends open sessions. Use it when the last administrator loses a device. It refuses a disabled user.
+
+Automatic session and health checks leave the 30-minute idle timeout unchanged.
 
 The console port is bound to loopback. Publish it inside the tailnet with `tailscale serve --bg --https=443 http://127.0.0.1:3091`, after checking `tailscale serve status` for existing entries. Never use Tailscale Funnel. To undo it, run `tailscale serve --https=443 off`. For recovery without Tailscale, forward port 3091 over SSH and list `http://localhost:3091` in `CONSOLE_ORIGIN`.
 
@@ -421,7 +431,7 @@ Config cross-reference validation (repo or `/opt/babilus` after bootstrap):
 
 ### GPU busy / queue backlog
 
-1. Ops console → Queue tab
+1. Console → Jobs
 2. Check the actual physical device for each group against `gpu_mutex.device_by_group` in [the active profile](../../config/devices/profiles.yaml). Use separate ordinals only after pinning workers accordingly. `single_heavy` serializes all heavy groups.
 3. New heavy work requires Valkey and a PostgreSQL session advisory lock. Use session affinity for this connection. A missing Valkey key alone cannot release a live session. Check `babilus_gpu_mutex_wait_ms` and `babilus_gpu_lease_events_total` before restarting anything.
 4. The gateway and job consumer order heavy requests together on each physical GPU.

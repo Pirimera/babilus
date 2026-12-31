@@ -90,7 +90,10 @@ fn unauthorized() -> Error {
 }
 
 pub(crate) fn routes() -> Router<Gateway> {
-    accounts::routes().merge(users::routes())
+    accounts::routes().merge(users::routes()).route(
+        "/v1/console/status",
+        axum::routing::get(crate::operations::console_status),
+    )
 }
 
 pub(crate) fn protect(router: Router<Gateway>, app: &Gateway) -> Router<Gateway> {
@@ -203,10 +206,10 @@ async fn authorize(
             "Your role does not allow this action",
         ));
     }
-    // Reading the session is how an open tab polls. It must not keep the session alive.
+    // Session and health checks run in the background even on an idle tab.
     if operation == "getConsoleSession" {
         session.document["csrf_token"] = csrf_token(token).into();
-    } else {
+    } else if !matches!(operation, "getReady" | "getHealthDetail") {
         db.execute(
             "UPDATE console_sessions SET last_seen_at=now() WHERE token_digest=$1",
             &[&session.digest.as_slice()],

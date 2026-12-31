@@ -51,19 +51,27 @@ class DeploymentTests(unittest.TestCase):
         self.profile.write_text(json.dumps({**spec, **changes}))
         return dp.read_profile(self.profile)
 
-    def settings(self, device: str, extra: str = "") -> None:
+    def settings(self, device: str, extra: str = "", *, console: bool = False) -> None:
         (self.root / ".job-keys.env").touch()
+        if console and not (self.root / ".console-keys.env").exists():
+            (self.root / ".console-keys.env").write_text(
+                'CONSOLE_ORIGIN=http://127.0.0.1:3091\nCONSOLE_SECRET_KEYS={"v1":"synthetic"}\n'
+            )
         (self.root / ".env").write_text(
             f"DEVICE_PROFILE={device}\nPOSTGRES_PASSWORD=private-password\n"
             f"PLATFORM_ADMIN_KEY=private-key\n{extra}"
         )
 
-    def render(self, profile: dp.Profile, pins: dict[str, str]) -> dict[str, Any]:
+    def render(
+        self, profile: dp.Profile, pins: dict[str, str], *, add_keys: bool = True
+    ) -> dict[str, Any]:
         extra = ""
         if profile.name == "cpu-remote":
             _, settings = certificate(self.root)
             extra = "".join(f"{key}={value}\n" for key, value in settings.items())
-        self.settings(profile.device, extra)
+        self.settings(
+            profile.device, extra, console=add_keys and profile.console_port is not None
+        )
         with (
             patch.object(
                 release, "verify_config", wraps=release.verify_config
@@ -153,7 +161,7 @@ class DeploymentTests(unittest.TestCase):
                         plan.layers,
                         [
                             "control",
-                            *(["console"] if profile.console_port else []),
+                            *(["web-console"] if profile.console_port else []),
                         ],
                     )
                     self.assertEqual(plan.gpu, {})
@@ -180,7 +188,7 @@ class DeploymentTests(unittest.TestCase):
         self.assertEqual(plan.gpu, {"ollama": 1, "vlm-service": 1})
         self.assertEqual(plan.model, "qwen3:30b-a3b")
         native = dp.read_profile(None, native=True)
-        self.assertEqual(native.layers(), ["prod", "inference"])
+        self.assertEqual(native.layers(), ["prod", "inference", "web-console"])
         self.assertFalse(dp.resolve(self.root, native, pins).gpu)
         services = doc["services"]
         for service in plan.gpu:
@@ -307,7 +315,8 @@ class DeploymentTests(unittest.TestCase):
         secret = self.root / ".console-keys.env"
         pins = manifest()
         for name in ("nvidia-single", *dp.CPU):
-            self.assertNotIn("console", self.target(name).roles)
+            if name != "cpu-remote":
+                self.assertNotIn("console", self.target(name).roles)
             profile = self.target(name, web_console_port=13091)
             plan = dp.resolve(self.root, profile, pins)
             self.assertEqual(plan.layers[-1], "web-console")
@@ -318,7 +327,7 @@ class DeploymentTests(unittest.TestCase):
             # Without its origin and key the gateway keeps the listener closed.
             secret.unlink(missing_ok=True)
             with self.assertRaisesRegex(dp.ReleaseError, "CONSOLE_ORIGIN"):
-                self.render(profile, pins)
+                self.render(profile, pins, add_keys=False)
             secret.write_text(keys + 'CONSOLE_SECRET_KEYS={"v1":"synthetic"}\n')
             doc = self.render(profile, pins)
             console = doc["services"]["console"]
@@ -337,14 +346,19 @@ class DeploymentTests(unittest.TestCase):
             {"web_console_port": "3091"},
             {"web_console_port": 0},
             {"console_port": 3091, "web_console_port": 3091},
-            {"offline": True, "web_console_port": 3091},
+            {"web_console_port": None},
         ):
             with self.subTest(changes=changes), self.assertRaises(dp.ReleaseError):
                 self.target(**changes)
-        profile = self.target(web_console_port=3091)
+        profile = self.target(web_console_port=3091, console_port=3090)
+        self.assertEqual(profile.ports["console"], (3091, 3091))
+        self.assertNotIn("ops-console", profile.required)
         (self.root / "portable.json").touch()
-        with self.assertRaisesRegex(dp.ReleaseError, "Portable"):
-            dp.resolve(self.root, profile, pins)
+        self.assertIn("console", dp.resolve(self.root, profile, pins).images)
+        self.assertEqual(
+            self.target(offline=True, console_port=19091).ports["console"],
+            (19091, 3091),
+        )
 
     def test_rejects_unknown_ambiguous_or_unimplemented_profiles(self) -> None:
         for changes in (
@@ -372,7 +386,6 @@ class DeploymentTests(unittest.TestCase):
                 self.target(**changes)
         for changes in (
             {"platform": "linux/amd64"},
-            {"console_port": None},
             {"device_profile": "h100-80gb"},
             {"offline": True},
             {"offline": True, "weights_sha256": "invalid"},
@@ -533,7 +546,7 @@ class DeploymentTests(unittest.TestCase):
                 profile = self.target(
                     platform=platform, console_port=console, gateway_port=18080
                 )
-                self.settings(profile.device)
+                self.settings(profile.device, console=console is not None)
                 all_pins = manifest()
                 pins = {dp.variable(r): all_pins[dp.variable(r)] for r in profile.roles}
                 pins["SOURCE_COMMIT"] = all_pins["SOURCE_COMMIT"]
@@ -607,13 +620,13 @@ class DeploymentTests(unittest.TestCase):
         pins = manifest()
         roles = self.target(console_port=19090).required
         ids = "\n".join(c * 64 for c in "abcde")
-        rows = "\n".join(
-            f"{role} {pins[dp.variable(role)]} {'none' if role == 'ops-console' else 'healthy'}"
-            for role in roles
-        )
+        rows = "\n".join(f"{role} {pins[dp.variable(role)]} healthy" for role in roles)
         for output in (
             rows,
-            rows.replace("ops-console@", "other-console@"),
+            rows.replace("babilus-console@", "other-console@"),
+            rows.replace(
+                pins["CONSOLE_IMAGE"] + " healthy", pins["CONSOLE_IMAGE"] + " none"
+            ),
             rows.replace(
                 pins["JOB_CONSUMER_IMAGE"] + " healthy",
                 pins["JOB_CONSUMER_IMAGE"] + " unhealthy",
@@ -689,7 +702,6 @@ class DeploymentTests(unittest.TestCase):
         for device, extra in (
             ("vps-cpu", ""),
             (dp.DGX, "GATEWAY_BIND_HOST=0.0.0.0"),
-            (dp.DGX, "OPS_CONSOLE_BIND_HOST=0.0.0.0"),
             (dp.DGX, "NVIDIA_GPU_COUNT=2"),
         ):
             self.settings(device, extra)

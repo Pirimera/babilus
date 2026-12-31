@@ -116,6 +116,7 @@ class RuntimeBundleTests(unittest.TestCase):
             command[-1] = str(remote)
             # Reach registration validation on either supported CPU architecture.
             settings = json.loads(remote.read_text())
+            settings.pop("web_console_port", None)
             settings.update(platform=deployment.host_platform(), console_port=None)
             remote.write_text(json.dumps(settings))
             blocked = subprocess.run(

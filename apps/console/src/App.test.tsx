@@ -210,3 +210,38 @@ it("returns to sign-in when the session ends and drops loaded data", async () =>
   expect(await screen.findByRole("button", { name: "Sign in" })).toBeTruthy();
   expect(client.getQueryData(["ready"])).toBeUndefined();
 });
+it("loads public status without a session or administrative requests and never retains stale success", async () => {
+  let available = true;
+  const calls = open({
+    "GET /v1/console/status": () => available
+      ? Response.json({ state: "operational", storage_available: true, queue_available: true })
+      : new Response("private gateway detail", { status: 502 }),
+  }, "status");
+  await screen.findByText("Core services operational");
+  expect(screen.getByRole("link", { name: "Open Console" }).getAttribute("href")).toBe("/");
+  available = false;
+  press("Refresh");
+  await screen.findByText("Status unavailable");
+  expect(screen.queryByText("Core services operational")).toBeNull();
+  expect(screen.queryByText(/private gateway/)).toBeNull();
+  expect(calls.every((c) => c.method === "GET" && c.path === "/v1/console/status")).toBe(true);
+});
+
+it.each([
+  ["maintenance", true, "Maintenance in progress"],
+  ["disrupted", false, "Service disruption"],
+  ["operational", false, "Status unavailable"],
+] as const)("reports %s with queue available %s on direct status navigation", async (state, queue, title) => {
+  open({ "GET /v1/console/status": () => Response.json({
+    state, storage_available: true, queue_available: queue, device_profile: "private-detail",
+  }) }, "status/");
+  await screen.findByText(title);
+  expect(screen.queryByText("private-detail")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+});
+
+it("links to public status before sign-in", async () => {
+  open({});
+  const status = await screen.findByRole("link", { name: "System status" });
+  expect(status.getAttribute("href")).toBe("/status");
+});

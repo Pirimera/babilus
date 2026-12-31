@@ -1,8 +1,16 @@
 # Console
 
-The React Console uses [Publikit](../../packages/publikit/README.md) and individual [console accounts](../../docs/operations/runbook.md#console-accounts). It covers model evaluation, Studio, operations, routing, workspaces, application access and user administration. The separate [ops console](../ops-console/) remains available.
+The React Console uses [Publikit](../../packages/publikit/README.md) and individual [console accounts](../../docs/operations/runbook.md#console-accounts). It covers model evaluation, Studio, operations, routing, workspaces, application access and user administration.
 
 The [image](Dockerfile) serves the built files with Nginx and forwards `/v1/admin`, `/v1/console` and `/ready` to the gateway's console listener. It holds no credentials. Follow [Console accounts](../../docs/operations/runbook.md#console-accounts) to run it.
+
+## Status and operations
+
+Open [the status page](http://127.0.0.1:3091/status) on the same Console origin. The link also appears on the sign-in screen and in the signed-in navigation. Both `/status` and `/status/` bypass session discovery and read only `GET /v1/console/status` every 30 seconds while visible. Checks omit cookies. The page distinguishes maintenance, disruption and a failed check. It reports gateway reachability, storage and queue availability. It does not measure model quality or worker capacity.
+
+Sign in for detailed readiness, worker and GPU metrics, queue diagnostics, logs, audit records, catalog previews and routing changes. The gateway checks the account role for each management request. See the [migration steps](../../docs/operations/runbook.md#retire-the-old-operations-console) before replacing a two-console installation.
+
+## Development
 
 Use Bun 1.5.0. From the repository root, run
 

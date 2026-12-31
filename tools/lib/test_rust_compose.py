@@ -31,7 +31,7 @@ class RustComposeTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         (self.root / "deploy/compose").mkdir(parents=True)
-        for name in (*BASE, "control", "console"):
+        for name in (*BASE, "control", "web-console"):
             file = Path("deploy/compose") / f"{name}.yaml"
             shutil.copyfile(release.ROOT / file, self.root / file)
         (self.root / ".job-keys.env").touch()
@@ -90,7 +90,9 @@ class RustComposeTests(unittest.TestCase):
         services = self.services(manifest())
         for role, binary in release.RUST.items():
             service = services[role]
-            self.assertEqual(service["entrypoint"], [f"/usr/local/bin/babilus-{binary}"])
+            self.assertEqual(
+                service["entrypoint"], [f"/usr/local/bin/babilus-{binary}"]
+            )
             self.assertFalse(service.get("command"))
             self.assertTrue(service["read_only"])
             self.assertEqual(service["cap_drop"], ["ALL"])

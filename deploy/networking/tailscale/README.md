@@ -40,9 +40,9 @@ Her admin Tailscale hesabına `tag:babilus-admin` atanır (admin console'dan).
 tailscale ping babilus
 ssh babilus@babilus
 
-# Ops console (SSH üzerinden port forward veya doğrudan tailscale IP)
-ssh -L 3090:127.0.0.1:3090 babilus@babilus
-# Tarayıcı: http://127.0.0.1:3090
+# Console (onaylı SSH tüneli üzerinden)
+ssh -L 3091:127.0.0.1:3091 babilus@babilus
+# Console http://127.0.0.1:3091/ ve oturumsuz durum sayfası http://127.0.0.1:3091/status
 ```
 
 ## SSH hardening (Tailscale sonrası)
@@ -65,7 +65,8 @@ Bu script:
 | Kaynak | Hedef | Port | Amaç |
 |--------|-------|------|------|
 | `tag:babilus-admin` | `tag:babilus-device` | 22 | SSH |
-| `tag:babilus-admin` | `tag:babilus-device` | 3090 | Ops console |
+
+Console yalnızca cihazdaki `127.0.0.1:3091` adresini dinler. SSH tüneli için ACL'de 3091 portunu açmak gerekmez. Özel HTTPS erişimi için [Console kılavuzundaki](../../../docs/operations/runbook.md#console-accounts) Tailscale Serve adımlarını ve seçilen HTTPS portunun erişim kurallarını ayrıca onaylayın. `/status` aynı adres üzerinden oturum açmadan çalışır.
 
 ## IT notu
 

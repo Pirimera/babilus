@@ -20,7 +20,7 @@ import {
   useAction,
   useData,
 } from "./controls";
-import { type Consumer, Hardware, JobList, Metric, number, seconds, useHealth, Workers } from "./Overview";
+import { type Consumer, Counts, type Health, Hardware, JobList, Metric, number, seconds, useHealth, Workers } from "./Overview";
 
 type Props = { session: Session };
 
@@ -86,10 +86,31 @@ function Concurrency({ session }: Props) {
   );
 }
 
+function GpuLocks({ data }: { data: Health }) {
+  const entries = Object.entries(data.gpu_mutex ?? {});
+  return (
+    <Panel title="GPU locks">
+      <div className="facts">
+        <div><span>Scheduling</span><b>{data.device?.gpu_mutex_mode || "—"}</b></div>
+        {entries.map(([group, holder]) => (
+          <div key={group}><span>Group {group}</span><code>{holder?.slice(0, 8) || "Idle"}</code></div>
+        ))}
+      </div>
+      {!entries.length && <p className="subtle">No active locks reported.</p>}
+    </Panel>
+  );
+}
+
+function uptime(seconds?: number) {
+  if (seconds == null) return "—";
+  const days = Math.floor(seconds / 86400);
+  return (days ? days + "d " : "") + Math.floor(seconds / 3600) % 24 + "h " + Math.floor(seconds / 60) % 60 + "m";
+}
+
 const statusFromLink = () => window.location.hash === "#jobs/failed" ? "failed" : "All states";
 
 export function Jobs({ session }: Props) {
-  const health = useHealth();
+  const health = useHealth(30000);
   const [term, set] = useState("");
   const [state, select] = useState(statusFromLink);
   useEffect(() => {
@@ -139,6 +160,16 @@ export function Jobs({ session }: Props) {
                   value={seconds(stats?.p95_seconds)}
                   note={stats?.sample_count != null ? number(stats.sample_count) + (stats.sample_count === 1 ? " sample" : " samples") : ""}
                 />
+              </div>
+              {((stats?.p50_seconds ?? 0) > 30 || (stats?.p95_seconds ?? 0) > 120) && (
+                <p className="operations-warning" role="status">
+                  Elevated queue wait{stats?.window_hours ? " over the last " + stats.window_hours + " hours" : ""}.
+                  Check worker health and GPU locks.
+                </p>
+              )}
+              <div className="overview-grid">
+                <Panel title="Job distribution"><Counts counts={data.job_counts ?? {}} /></Panel>
+                <GpuLocks data={data} />
               </div>
               <div className="actions">
                 <Filter label="Find job, task, workspace or error" value={term} set={set} />
@@ -228,13 +259,11 @@ export function System({ session }: Props) {
                     Profile: data.device_profile,
                     "Measurement source": data.host?.source,
                     Architecture: data.device?.arch,
-                    "Active GPU groups": Object.keys(data.gpu_mutex ?? {}).join(", ") || "—",
+                    Target: data.deploy_target,
+                    GPUs: data.device?.gpu?.count,
+                    "GPU vendor": data.device?.gpu?.vendor,
                     Engine: data.device?.serving,
-                    Uptime:
-                      data.host?.uptime_seconds == null
-                        ? null
-                        : number(Math.floor(data.host.uptime_seconds / 3600)) + " h",
-                    Tunnel: data.tunnel?.available ? data.tunnel.status : "Unavailable",
+                    Uptime: uptime(data.host?.uptime_seconds),
                   }).map(([key, value]) => (
                     <div key={key}>
                       <span>{key}</span>
@@ -262,6 +291,24 @@ export function System({ session }: Props) {
               </Panel>
               <Panel title="Worker probes">
                 <Workers data={data} />
+              </Panel>
+            </div>
+            <div className="overview-grid">
+              <GpuLocks data={data} />
+              <Panel title="Tunnel" action={<Status value={data.tunnel?.available ? data.tunnel.status ?? "unknown" : "unavailable"} />}>
+                {data.tunnel?.available ? (
+                  <div className="facts">
+                    {Object.entries({
+                      Process: data.tunnel.process_running,
+                      Configuration: data.tunnel.config_present,
+                      Credentials: data.tunnel.credentials_present,
+                    }).map(([name, ok]) => (
+                      <div key={name}><span>{name}</span>
+                        <Status value={ok == null ? "unknown" : name === "Process" ? (ok ? "running" : "down") : ok ? "configured" : "missing"} />
+                      </div>
+                    ))}
+                  </div>
+                ) : <p className="subtle">No host tunnel probe available.</p>}
               </Panel>
             </div>
             <Panel
@@ -324,6 +371,14 @@ export function System({ session }: Props) {
                   {result != null && <Inspect value={result} label="Last operation" />}
                 </>
               )}
+            </Panel>
+            <Panel title="Troubleshooting">
+              <ul className="grid gap-3 text-sm">
+                <li><strong>Gateway unavailable.</strong> Check storage and queue connectivity in Dependencies.</li>
+                <li><strong>Jobs waiting.</strong> Review <a className="sub-link" href="#jobs">queue latency</a>, worker probes and GPU locks before draining the queue.</li>
+                {session.user.role !== "viewer" && <li><strong>Worker down.</strong> Open <a className="sub-link" href="#logs">service logs</a> and inspect the affected service.</li>}
+                <li><strong>Scheduled maintenance.</strong> Check pending jobs and confirm admission resumes after maintenance. Model publication remains disabled.</li>
+              </ul>
             </Panel>
           </>
         )}
@@ -491,7 +546,7 @@ export function Audit({ session }: Props) {
             e.preventDefault();
             const fields = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
             if (fields.since) fields.since = new Date(fields.since).toISOString();
-            set(params({ ...fields, limit: "100" }));
+            set(params(fields));
             markDirty(false);
           }}
         >
@@ -499,6 +554,11 @@ export function Audit({ session }: Props) {
           <label>Actor<Input name="actor" className="max-w-44" aria-label="Actor" /></label>
           <label>Action<Input name="action" className="max-w-44" aria-label="Action" /></label>
           <label>Since<Input name="since" className="max-w-60" type="datetime-local" aria-label="Since" /></label>
+          <label>Event limit
+            <select className="rounded-md border bg-card px-2 py-1.5" name="limit" defaultValue="100">
+              {[50, 100, 250, 500].map((limit) => <option key={limit}>{limit}</option>)}
+            </select>
+          </label>
           <Button type="submit">Apply filters</Button>
           <Button type="reset" variant="outline">
             Clear
@@ -508,7 +568,7 @@ export function Audit({ session }: Props) {
         <Readout query={audit}>
           {({ items }) => (
             <List
-              label="Last 100 events"
+              label={"Last " + new URLSearchParams(filters).get("limit") + " events"}
               columns={["Time", "Actor", "Action", "Workspace", "Event"]}
               rows={items.map((item) => ({
                 id: item.id,

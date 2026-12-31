@@ -184,7 +184,11 @@ def transfer(
     )
     settings["platform"] = platform
     if args.console is not None:
-        settings["console_port"] = 3090 if args.console else None
+        settings.pop("console_port", None)
+        if args.console:
+            settings["web_console_port"] = 3091
+        else:
+            settings.pop("web_console_port", None)
     profile = dp.parse_profile(settings)
     if profile.name != name or profile.qualification:
         raise ReleaseError("Expected a supported installation profile")

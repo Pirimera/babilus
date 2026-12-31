@@ -107,6 +107,27 @@ class ReleaseTests(unittest.TestCase):
                 )
             )
 
+    def test_retired_proxy_pin_is_only_accepted_for_upgrade_checks(self) -> None:
+        content = (
+            self.manifest.read_text()
+            + "OPS_CONSOLE_IMAGE=ghcr.io/pirimera/babilus-ops-console@sha256:"
+            + "1" * 64
+            + "\n"
+        )
+        self.assertNotIn("OPS_CONSOLE_IMAGE", self.pins)
+        with self.assertRaises(deploy.ReleaseError):
+            deploy.parse_manifest(content)
+        self.assertIn(
+            "OPS_CONSOLE_IMAGE", deploy.parse_manifest(content, previous=True)
+        )
+        with self.assertRaises(deploy.ReleaseError):
+            deploy.parse_manifest(
+                content.replace("babilus-ops-console@", "babilus-console@"),
+                previous=True,
+            )
+        with self.assertRaisesRegex(deploy.ReleaseError, "ops-console"):
+            deploy.check_running("ops-console", set())
+
     def test_release_before_the_web_console_is_archival_only(self) -> None:
         former = self._manifest("b" * 40)
         former.write_text(
@@ -217,6 +238,7 @@ class ReleaseTests(unittest.TestCase):
                 for data in (
                     "{}",
                     "true",
+                    "",  # no retired console in this project
                     "",
                     "",
                     "true",
@@ -230,9 +252,9 @@ class ReleaseTests(unittest.TestCase):
                 [c.args[-1] for c in inspected.call_args_list], [self.pins, pins]
             )
         commands = [call.args[0] for call in run.call_args_list]
-        self.assertEqual(commands[2][-2:], ["pull", "job-consumer"])
-        self.assertEqual(commands[3][-3:], ["--no-deps", "job-consumer", "--check"])
-        self.assertEqual(commands[5][-2:], ["--no-deps", "job-consumer"])
+        self.assertEqual(commands[3][-2:], ["pull", "job-consumer"])
+        self.assertEqual(commands[4][-3:], ["--no-deps", "job-consumer", "--check"])
+        self.assertEqual(commands[6][-2:], ["--no-deps", "job-consumer"])
         for cmd in commands:
             self.assertNotIn(str(self.root / "deploy/compose/rust-consumer.yaml"), cmd)
             self.assertNotIn(str(self.root / "deploy/compose/rust-gateway.yaml"), cmd)
@@ -265,18 +287,20 @@ class ReleaseTests(unittest.TestCase):
             run.reset_mock()
             deploy.deploy(self.root, pins, mode="verify-running")
             verify = [c.args[0] for c in run.call_args_list]
-        self.assertEqual(commands[2][-2:], ["postgres", "valkey"])
+        self.assertEqual(commands[3][-2:], ["postgres", "valkey"])
         self.assertEqual(
-            [cmd[-2:] for cmd in commands[3:5]],
+            [cmd[-2:] for cmd in commands[4:6]],
             [["gateway", "--check"], ["job-consumer", "--check"]],
         )
-        self.assertEqual(set(commands[5][-len(deploy.REQUIRED) :]), deploy.REQUIRED)
+        self.assertEqual(set(commands[6][-len(deploy.REQUIRED) :]), deploy.REQUIRED)
         self.assertEqual(
             [cmd[-2:] for cmd in commands if "--ready" in cmd],
             [["consumer", "--ready"], ["gateway", "--ready"]],
         )
-        self.assertEqual(commands[-1][-2:], ["/usr/local/bin/babilus-gateway", "--probe"])
-        self.assertEqual(verify, [commands[0], *commands[6:]])
+        self.assertEqual(
+            commands[-1][-2:], ["/usr/local/bin/babilus-gateway", "--probe"]
+        )
+        self.assertEqual(verify, [*commands[:2], *commands[7:]])
         for cmd in commands:
             self.assertNotIn("python", cmd)
 
@@ -324,10 +348,10 @@ class ReleaseTests(unittest.TestCase):
             self.assertNotIn("--remove-orphans", command)
             self.assertNotIn("rm", command)
         self.assertIn("config", commands[0])
-        self.assertIn("--no-recreate", commands[2])
-        self.assertEqual(commands[3][-2:], ["gateway", "--check"])
-        self.assertEqual(commands[4][-2:], ["job-consumer", "--check"])
-        self.assertEqual(set(commands[5][-len(deploy.REQUIRED) :]), deploy.REQUIRED)
+        self.assertIn("--no-recreate", commands[3])
+        self.assertEqual(commands[4][-2:], ["gateway", "--check"])
+        self.assertEqual(commands[5][-2:], ["job-consumer", "--check"])
+        self.assertEqual(set(commands[6][-len(deploy.REQUIRED) :]), deploy.REQUIRED)
         self.assertEqual(commands[-2][-2:], ["show", "qwen3:30b-a3b"])
         self.assertEqual(commands[-1][-1], "--probe")
 
@@ -336,13 +360,16 @@ class ReleaseTests(unittest.TestCase):
         with (
             patch(
                 "subprocess.run",
-                side_effect=[ok, ok, subprocess.CalledProcessError(1, "check")],
+                side_effect=[ok, ok, ok, subprocess.CalledProcessError(1, "check")],
             ) as run,
             patch.object(deploy, "verify_config"),
             self.assertRaises(subprocess.CalledProcessError),
         ):
             deploy.deploy(self.root, self.pins, mode="rollback", role="job-consumer")
-        self.assertEqual(run.call_args_list[1].args[0][-2:], ["pull", "job-consumer"])
+        self.assertEqual(
+            run.call_args_list[1].args[0][-3:], ["ps", "--all", "--services"]
+        )
+        self.assertEqual(run.call_args_list[2].args[0][-2:], ["pull", "job-consumer"])
         self.assertIn("job-consumer", run.call_args.args[0])
         self.assertNotIn("gateway", run.call_args.args[0])
 

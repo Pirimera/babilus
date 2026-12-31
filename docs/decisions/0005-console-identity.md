@@ -4,7 +4,7 @@
 
 ## Context
 
-The ops console adds one shared platform key to every request, so anyone who can reach it has full access. Audit records name a proxy identity or a client address instead of a person. The new [console](../../apps/console/README.md) must work without a cloud account or another application, including on offline sites.
+The retired operations console added one shared platform key to every request. Anyone with network access had full authority, and the audit record could only identify a proxy or a client address. The [Console](../../apps/console/README.md) must work without a cloud account or another application, including on offline sites.
 
 The gateway port is not a private boundary. Consumers sync tenant policy through the [public tunnel](../../deploy/networking/cloudflared/config.yml.example), which leaves `/v1/admin` reachable there. A sign-in form on the same port would accept password guesses from the internet.
 
@@ -27,9 +27,9 @@ Keep accounts, sessions and role checks in the Rust gateway and PostgreSQL. The 
 - The implementation adds a migration, a key to back up and an Argon2 dependency. The operation count in the runtime build changes from 71 to 82.
 - A `Secure` cookie needs HTTPS or a loopback address. Tailscale Serve and the SSH port forward both fit. Plain HTTP on a Tailscale address will not support sign-in. Check loopback cookies in each supported browser before release.
 - Tailscale certificates put the device name in public certificate logs. Choose a name that reveals nothing.
-- The ops console proxy admits loopback and tailnet addresses only. A container sees neither when a request arrives through a published loopback port. The new console image must not copy that address list. It relies on the loopback binding and the session.
+- Console relies on the loopback binding and the gateway session. A container may see only the bridge address for a published host port.
 - Codes depend on the server clock. Offline sites need a working time source.
-- The new console can run beside the ops console. The shared key leaves the console proxy only after the ops console is retired. Until then, access to the ops console still bypasses these roles.
+- Console now replaces the shared-key proxy. Only aggregate availability is visible on `/status` without signing in. See [retirement steps](../operations/runbook.md#retire-the-old-operations-console).
 - A rollback removes the listener. The platform key keeps working.
 
 ## Left for later

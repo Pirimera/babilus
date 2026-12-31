@@ -34,10 +34,12 @@ type Model = {
   favorite: boolean;
   task?: string;
   format: string;
-  compatibility: { status: string; reasons: string[] };
+  kind?: string;
+  recommended?: boolean;
+  compatibility: { status: string; reasons: string[]; required_memory_bytes?: number };
   variants?: Variant[];
 };
-type Search = { models: Model[]; hardware: { label: string; usable_memory_bytes: number; free_disk_bytes: number } };
+type Search = { models: Model[]; hardware: { label: string; memory_bytes?: number; memory_source?: string; usable_memory_bytes: number; free_disk_bytes: number } };
 type Install = {
   id: string;
   repository: string;
@@ -316,6 +318,7 @@ export function Hub({ session }: Props) {
   const [term, set] = useState("");
   const [query, search] = useState("");
   const [picked, select] = useState("");
+  const [fit, setFit] = useState("All models");
   const list = useData<Search>(hub + "models" + (query ? "?" + params({ query }) : ""));
   return (
     <>
@@ -365,24 +368,36 @@ export function Hub({ session }: Props) {
         {({ models, hardware }) => (
           <Panel title={query ? "Search results" : "Favorites and recommendations"} action={<Refresh query={list} />}>
             <p className="subtle">
-              {hardware.label} · {size(hardware.usable_memory_bytes)} usable memory · {size(hardware.free_disk_bytes)}{" "}
+              {hardware.label}{hardware.memory_bytes != null && " · " + size(hardware.memory_bytes) + " total memory"}
+              {hardware.memory_source && " (" + hardware.memory_source + ")"} · {size(hardware.usable_memory_bytes)} usable memory · {size(hardware.free_disk_bytes)}{" "}
               free disk
             </p>
+            <div className="actions" role="group" aria-label="Filter by compatibility">
+              {["All models", "Compatible", "Other models"].map((item) => (
+                <Button key={item} size="sm" variant={fit === item ? "default" : "outline"}
+                  aria-pressed={fit === item} onClick={() => setFit(item)}>{item}</Button>
+              ))}
+            </div>
             <List
               label="Model hub"
               columns={["Repository", "Format", "Downloads", "License", "Fit", "Files"]}
-              rows={models.map((m) => ({
+              rows={models.filter((m) => fit === "All models" ||
+                (fit === "Compatible") === (m.compatibility.status === "compatible")).map((m) => ({
                 id: m.id,
                 cells: [
                   <>
                     {m.favorite ? "★ " : ""}
                     {m.id}
-                    <small>{m.task}</small>
+                    <small>{[m.task, m.kind, m.recommended && "Recommended"].filter(Boolean).join(" · ")}</small>
                   </>,
                   m.format,
                   number(m.downloads),
                   m.license,
-                  <Status value={m.compatibility.status} />,
+                  <>
+                    <Status value={m.compatibility.status} />
+                    {m.compatibility.required_memory_bytes != null && <small>{size(m.compatibility.required_memory_bytes)} required</small>}
+                    <small>{m.compatibility.reasons?.map((reason) => reason.replaceAll("_", " ")).join(" · ")}</small>
+                  </>,
                   <Button
                     size="sm"
                     variant={picked === m.id ? "default" : "outline"}

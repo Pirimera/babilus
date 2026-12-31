@@ -40,9 +40,6 @@ services:
     extends: {file: control.yaml, service: gateway}
   job-consumer:
     extends: {file: control.yaml, service: job-consumer}
-  ops-console:
-    extends: {file: console.yaml, service: ops-console}
-
   face-service:
     <<: *worker-security
     image: ${FACE_IMAGE:?FACE_IMAGE required}

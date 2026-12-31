@@ -5,5 +5,5 @@
   "platform": "linux/arm64",
   "access": "loopback",
   "offline": false,
-  "console_port": 3090
+  "web_console_port": 3091
 }

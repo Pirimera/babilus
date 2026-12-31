@@ -37,7 +37,7 @@ Keep the same profile file for every step of an installed release.
 
 The [portable installer](portable.md) handles steps 1 and 2 and saves the profile as `deployment.json`. Configure the provider and policy in step 3, then use the portable launch commands. For a checkout-based Linux bundle, use the full manifest and matching `.release-source`. Follow all four steps below. The manual deployment workflow and unprofiled checkout launcher still target DGX. Use a dedicated CPU project and separate volumes. Preserve existing job keys and take a backup before upgrading.
 
-1. Copy [cpu-cloud.json](../../deploy/profiles/cpu-cloud.json) to a site-owned file such as `cpu.json` in the installation root. Set `platform` to `linux/amd64` or `linux/arm64` to match the host. Omit `console_port` for the four-service stack. Add `"console_port": 3090` for a private console.
+1. Copy [cpu-cloud.json](../../deploy/profiles/cpu-cloud.json) to a site-owned file such as `cpu.json` in the installation root. Set `platform` to `linux/amd64` or `linux/arm64` to match the host. Omit both Console port fields for the four-service stack. Add `"web_console_port": 3091` for a private Console and configure [Console accounts](../operations/runbook.md#console-accounts).
 2. Set `DEVICE_PROFILE=vps-cpu` in the private `.env` and keep `LLM_MOCK`, `VLM_MOCK` and `EMBED_MOCK` false. Provide the database password, admin key and matching `.job-keys.env` as for the default release. Leave both bind addresses at `127.0.0.1`.
 3. Configure a key for an approved provider. The [default device](../../config/devices/profiles.yaml) uses `ANTHROPIC_API_KEY` first and `OPENAI_API_KEY` as fallback. Keep keys out of the profile and manifest. Sync each tenant's complete policy through `PUT /v1/admin/tenants/{tenant_id}/policy`. Both `cloud_fallback.enabled` and `cloud_fallback.allow_text` must be true, and the task must be allowed.
 4. Run the commands below from the prepared installation. Review the plan and validate the bindings before starting. The launcher pulls only selected roles and checks the schema before recreating applications.
@@ -58,7 +58,7 @@ CPU cloud supports the four commands above. Staged replacement and single-role r
 
 ## CPU remote
 
-Use [cpu-remote.json](../../deploy/profiles/cpu-remote.json) for a single operator-managed text model on a private network. It uses the same CPU services, device, ports and four launcher commands as [CPU cloud](#cpu-cloud). The sample enables the console. For a checkout, use steps 1, 2 and 4 above with the remote profile and add the registration below to the site's protected `.env`. For a [portable installation](portable.md#prepare-a-fresh-site) provide these seven settings in a separate file with mode `0600`, one unquoted assignment per line. The launcher sets `BABILUS_DEPLOYMENT_PROFILE` for both application roles.
+Use [cpu-remote.json](../../deploy/profiles/cpu-remote.json) for a single operator-managed text model on a private network. It uses the same CPU services, device, ports and four launcher commands as [CPU cloud](#cpu-cloud). The sample enables Console. Configure [Console accounts](../operations/runbook.md#console-accounts) or omit `web_console_port` for a headless installation. For a checkout, use steps 1, 2 and 4 above with the remote profile and add the registration below to the site's protected `.env`. For a [portable installation](portable.md#prepare-a-fresh-site) provide these seven settings in a separate file with mode `0600`, one unquoted assignment per line. The launcher sets `BABILUS_DEPLOYMENT_PROFILE` for both application roles.
 
 ```dotenv
 BABILUS_REMOTE_ID=lab
@@ -103,7 +103,7 @@ The [startup command](../../tools/release/production-stack-up.sh) uses the insta
 
 | Input | Purpose |
 |---|---|
-| `deploy/compose/prod.yaml` | Extends `control.yaml` and `console.yaml` with four core workers |
+| `deploy/compose/prod.yaml` | Extends `control.yaml` with four core workers. `web-console.yaml` adds the optional Console |
 | `deploy/compose/inference.yaml` | Local Ollama, LLM and VLM workers |
 | `deploy/compose/gpu.yaml` | NVIDIA GPU reservations |
 | `release.env` | Full source commit and immutable application, PostgreSQL and Valkey image references |
@@ -308,9 +308,9 @@ The production command leaves unrelated services in place. Ollama is pinned in C
 
 The [PostgreSQL](../../deploy/images/postgres/Dockerfile) and [Valkey](../../deploy/images/valkey/Dockerfile) recipes start from pinned upstream images. The [CI stores](../../tools/ci/stores/compose.yml) build disposable copies. CI separately scans both architectures of each release image before publication. Verify anonymous access to the digest-pinned store images. A changed image digest can recreate a store during a full update. Follow the [store upgrade and rollback procedure](../operations/runbook.md#postgresql-and-valkey-image-upgrades) before deploying store updates.
 
-The ops console uses the Ubuntu Nginx package and runs as `www-data`. Its entrypoint accepts a nonempty bearer token made of letters, digits and `_ . / + = ~ -`. The documented hexadecimal admin key format works unchanged. A missing or unsafe value stops startup. The generated configuration stays under `/run/babilus` and must be writable by that user.
+The optional [Console](../../apps/console/README.md) uses one credential-free Nginx image. Its sign-in page and `/status` share the same private origin. Status reads only the aggregate gateway, storage and queue state. The Console listener requires a session for detailed readiness and admin operations. Follow [Console accounts](../operations/runbook.md#console-accounts) for the keyring and allowed browser origins.
 
-The console removes `Tailscale-User-Login`, `Tailscale-User-Name` and `X-Tailscale-User-Login` from client requests, so audit records use the client address. With `OPS_REQUIRE_TAILSCALE=true` it forwards them. Enable that setting only when a trusted reverse proxy sets these headers and is the only route to the console. Update the console image together with its Compose file. If the setting does not reach the container, a gateway that requires an identity rejects console requests.
+For an existing installation, follow [the retirement procedure](../operations/runbook.md#retire-the-old-operations-console). A new manifest has no `OPS_CONSOLE_IMAGE`. The platform API and its independent access controls remain on the gateway port.
 
 ## Release reuse
 
@@ -347,7 +347,7 @@ Verify the resolved plan, both binaries with `--check`, container identities, re
 
 ## Port binding
 
-The launcher requires one TCP binding on `127.0.0.1` per published service. Gateway and ops console default to host ports 3080 and 3090. Select distinct host ports in the [deployment profile](../../deploy/profiles/README.md) and match the gateway port in any private proxy configuration. Workers and stores stay on the Compose network. The legacy `cloud.yaml` overlay adds no bindings. Preflight rejects wildcard and duplicate bindings.
+The launcher requires one TCP binding on `127.0.0.1` per published service. The gateway defaults to 3080. The optional Console uses the port selected in the profile, typically 3091. Select distinct host ports in the [deployment profile](../../deploy/profiles/README.md) and match the gateway port in any private proxy configuration. Workers and stores stay on the Compose network. The legacy `cloud.yaml` overlay adds no bindings. Preflight rejects wildcard and duplicate bindings.
 
 ## Cloudflare Tunnel
 

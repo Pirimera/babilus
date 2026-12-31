@@ -28,6 +28,7 @@ FILES = {
     "packages/babilus-runtime/THIRD_PARTY.md",
     ".env.example",
     "deploy/install/init-job-keys.py",
+    "deploy/install/init-console-keys.py",
     "deploy/install/portable.py",
     "tools/release/production-stack-up.sh",
     "tools/lib/release.py",
@@ -65,7 +66,7 @@ FILES = {
         f"deploy/compose/{name}.yaml"
         for name in (
             "control",
-            "console",
+            "web-console",
             "prod",
             "inference",
             "gpu",

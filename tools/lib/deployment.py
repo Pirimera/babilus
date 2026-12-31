@@ -14,7 +14,6 @@ STORES = ("postgres", "valkey")
 CONTROL = {role: role for role in (*STORES, "gateway", "job-consumer")}
 SERVICES = {
     **CONTROL,
-    "ops-console": "ops-console",
     **{
         role: f"{role}-service"
         for role in ("face", "ocr", "transform", "video", "llm", "vlm")
@@ -123,7 +122,6 @@ class Profile:
     weights_sha256: str | None = None
     vision_engine: str = "ollama"
     speech: bool = False
-    web_console_port: int | None = None
 
     @property
     def qualification(self) -> bool:
@@ -160,18 +158,14 @@ class Profile:
     def roles(self) -> dict[str, str]:
         if self.qualification:
             return {"llm": "llm-service"}
-        console = {"console": "console"} if self.web_console_port else {}
+        console = {"console": "console"} if self.console_port else {}
         if not self.cpu:
             return {
                 **SERVICES,
                 **({"tts": "tts-service"} if self.speech else {}),
                 **console,
             }
-        return {
-            **CONTROL,
-            **({"ops-console": "ops-console"} if self.console_port else {}),
-            **console,
-        }
+        return {**CONTROL, **console}
 
     @property
     def required(self) -> set[str]:
@@ -186,9 +180,7 @@ class Profile:
             return {}
         ports = {"gateway": (self.gateway_port, 3080)}
         if self.console_port:
-            ports["ops-console"] = (self.console_port, 3090)
-        if self.web_console_port:
-            ports["console"] = (self.web_console_port, 3091)
+            ports["console"] = (self.console_port, 3091)
         return ports
 
     @property
@@ -200,8 +192,6 @@ class Profile:
             return ["gpu-qualification"]
         if self.cpu:
             layers = ["control"]
-            if self.console_port:
-                layers.append("console")
         else:
             layers = ["prod", "inference"]
             if not self.native:
@@ -212,14 +202,14 @@ class Profile:
                 layers.append("vision-vllm")
             if self.speech:
                 layers.append("speech")
-        if self.web_console_port:
+        if self.console_port:
             layers.append("web-console")
         return layers
 
 
 # A missing profile keeps the existing GB10 topology. DEVICE_PROFILE is still
 # compared with the effective value of each control-plane service after rendering.
-LEGACY = Profile("nvidia-single", DGX, "linux/arm64", 3080, 3090)
+LEGACY = Profile("nvidia-single", DGX, "linux/arm64", 3080, None)
 
 
 def profile_file(root: Path, requested: Path | None) -> Path | None:
@@ -260,7 +250,7 @@ def read_profile(path: Path | None, *, native: bool = False) -> Profile:
     if native:
         if path is not None:
             raise ReleaseError("Native CI cannot override its profile")
-        return Profile("native-smoke", "dev-local", host_platform(), 3080, 3090)
+        return Profile("native-smoke", "dev-local", host_platform(), 3080, 3091)
     if path is None:
         return LEGACY
     return parse_profile(
@@ -344,13 +334,15 @@ def parse_profile(data: dict[str, Any]) -> Profile:
     elif name != LEGACY.name or device != DGX or target != LEGACY.platform:
         raise ReleaseError("Unsupported installation profile, device or platform")
     gateway = data.get("gateway_port", 3080)
-    console = data.get("console_port", None if name in CPU else 3090)
+    # Existing profiles can name the retired proxy as well as the account UI.
+    # Only the latter is selected. A legacy single port now requires accounts.
+    legacy = data.get("console_port")
+    console = data.get("web_console_port", legacy)
     ports = [gateway]
-    if console is not None or name not in CPU:
+    if legacy is not None:
+        ports.append(legacy)
+    if "web_console_port" in data:
         ports.append(console)
-    web_console = data.get("web_console_port")
-    if web_console is not None:
-        ports.append(web_console)
     if any(type(port) is not int or not 1 <= port <= 65535 for port in ports):
         raise ReleaseError("Invalid published port")
     if len(set(ports)) != len(ports):
@@ -366,8 +358,6 @@ def parse_profile(data: dict[str, Any]) -> Profile:
         raise ReleaseError("Invalid vision engine or speech setting")
     if (vision != "ollama" or speech) and (name != LEGACY.name or data["offline"]):
         raise ReleaseError("vLLM vision and speech require an online GB10 deployment")
-    if web_console is not None and data["offline"]:
-        raise ReleaseError("The web console requires an online deployment")
     return Profile(
         name,
         device,
@@ -378,7 +368,6 @@ def parse_profile(data: dict[str, Any]) -> Profile:
         approval,
         vision,
         speech,
-        web_console,
     )
 
 
@@ -549,11 +538,7 @@ class Plan:
                 "POSTGRES_PASSWORD",
                 "PLATFORM_ADMIN_KEY",
                 "JOB_SECRET_KEYS",
-                *(
-                    ["CONSOLE_ORIGIN", "CONSOLE_SECRET_KEYS"]
-                    if p.web_console_port
-                    else []
-                ),
+                *(["CONSOLE_ORIGIN", "CONSOLE_SECRET_KEYS"] if p.console_port else []),
                 *(
                     [
                         "BABILUS_REMOTE_" + field
@@ -637,9 +622,6 @@ def resolve(root: Path, profile: Profile, pins: dict[str, str]) -> Plan:
     if portable and (profile.vision_engine != "ollama" or profile.speech):
         # The signed package neither lists these images nor rehearses their switch.
         raise ReleaseError("Portable sites support neither vLLM vision nor speech")
-    if portable and profile.web_console_port:
-        # A new release directory would not receive the console key file.
-        raise ReleaseError("Portable sites do not support the web console")
     local = not profile.cpu and not profile.native
     model, vision = site_models(root, profile.device) if local else (None, None)
     return Plan(

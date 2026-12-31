@@ -206,7 +206,7 @@ class OfflineSiteTests(PortableFixture):
         for profile, expected in (
             ("cpu-cloud", 4),
             ("cpu-remote", 5),
-            ("nvidia-single", 12),
+            ("nvidia-single", 11),
         ):
             report = json.loads(
                 self.invoke(
@@ -270,7 +270,7 @@ class OfflineSiteTests(PortableFixture):
                 weights=source,
                 weights_sha256=approved,
             )
-            self.assertEqual(len(cache.call_args.args[0]), 12)
+            self.assertEqual(len(cache.call_args.args[0]), 11)
             root = (self.site / "current").resolve()
             profile = dp.read_profile(root / "deployment.json")
             self.assertTrue(profile.offline)

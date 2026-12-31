@@ -24,6 +24,7 @@ import {
   useData,
 } from "./controls";
 import { number } from "./Overview";
+import { Effective } from "./Configuration";
 
 type Props = { session: Session };
 type Tenant = { tenant_id: string; display_name?: string; enabled?: boolean; status?: string };
@@ -348,7 +349,12 @@ export function Workspaces({ session }: Props) {
       </Panel>
       {id && (
         <DetailsArea key={id}>
-          {list.data?.tenants.some((t) => t.tenant_id === id) && <UsagePanel id={id} />}
+          {list.data?.tenants.some((t) => t.tenant_id === id) && (
+            <>
+              <UsagePanel id={id} />
+              <Effective key={id} kind="routing" task="" workspace={id} />
+            </>
+          )}
           {editable && <PolicyPanel key={id} session={session} id={id} refresh={() => void list.refetch()} />}
         </DetailsArea>
       )}

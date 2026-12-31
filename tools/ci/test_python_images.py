@@ -73,7 +73,6 @@ class PythonImageTests(unittest.TestCase):
                 "training": "fine-tune-runner",
                 "gateway": "gateway",
                 "job-consumer": "job-consumer",
-                "ops-console": "ops-console",
                 "console": "console",
                 "postgres": "postgres",
                 "valkey": "valkey",

@@ -4,14 +4,13 @@
 
 ## Rol matrisi
 
-[Normal sürüm](../../tools/lib/release.py) `prod`, `inference` ve `gpu` katmanlarını, `core` ve `inference` profillerini seçer. Yerel mimari CI denemesi GPU katmanını atlar. Her iki planda da 12 zorunlu servis bulunur. Başvuru sürümünde 15 imaj rolü vardır. Bunların 11’i zorunlu servislere aittir. Ollama ayrıca [çıkarım katmanında](../../deploy/compose/inference.yaml) sabitlenir.
+[Normal sürüm](../../tools/lib/release.py) `prod`, `inference` ve `gpu` katmanlarını, `core` ve `inference` profillerini seçer. Yerel mimari CI denemesi GPU katmanını atlar. Varsayılan planda 11 zorunlu servis bulunur. Yerel mimari denemesi Console ile birlikte 12 servisi doğrular. Başvuru sürümünde 14 imaj rolü vardır. Bunların 10’u zorunlu servislere aittir. Ollama ayrıca [çıkarım katmanında](../../deploy/compose/inference.yaml) sabitlenir.
 
 | Rol | Çalışma ortamı | İmaj ve kanıt |
 |---|---|---|
 | `gateway` | Rust | `GATEWAY_IMAGE`, [gateway hedefi](../../apps/gateway/Dockerfile) |
 | `job-consumer` | Rust | `JOB_CONSUMER_IMAGE`, aynı dosyada consumer hedefi |
 | `postgres`, `valkey` | PostgreSQL 19, Valkey 8.1 | `POSTGRES_IMAGE`, `VALKEY_IMAGE`. [Ortak tarifler](../../deploy/images/) ve [geçiş provası](../operations/runbook.md#postgresql-and-valkey-image-upgrades) |
-| `ops-console` | Nginx | `OPS_CONSOLE_IMAGE`, [arayüz imajı](../../apps/ops-console/Dockerfile) |
 | `llm`, `vlm`, `face`, `ocr`, `transform`, `video` | Python | [Worker kaydı](../../workers/worker-images.yaml) ve rol başına imaj özeti |
 | `ollama` | Yerel model sunucusu | Sunucu imajı, kurulu model ağırlıklarının sürümünü göstermez. |
 | `vllm-vlm` | vLLM | İsteğe bağlı. [Kurulum profilinde](../../deploy/profiles/README.md) `"vision_engine": "vllm"` ile seçilir. İmaj [katmanda](../../deploy/compose/vision-vllm.yaml) sabitlenir. |

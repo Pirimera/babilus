@@ -211,7 +211,7 @@ def engine(role: str, rust: list[str]) -> str:
         return role
     if role == "vllm-vlm":
         return "vllm"
-    return "nginx" if role in ("ops-console", "console") else "python"
+    return "nginx" if role == "console" else "python"
 
 
 def observed_role(

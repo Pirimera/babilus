@@ -62,8 +62,6 @@ def plan(paths: list[str] | None, mode: str) -> dict[str, object]:
         elif path.startswith("apps/training/"):
             roles.add("training")
             gateway = True  # feedback export integration
-        elif path.startswith("apps/ops-console/"):
-            roles.add("ops-console")
         elif path.startswith(
             ("apps/console/", "packages/publikit/", "brand/")
         ) or path in (

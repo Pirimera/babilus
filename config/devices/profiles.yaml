@@ -184,7 +184,7 @@ profiles:
       mode: single_heavy
     network:
       public_api: reverse_proxy_or_lb
-      notes: Use cloud LB + TLS; do not expose ops-console publicly
+      notes: Use a TLS load balancer and keep Console private
 
   cloud-gpu-a10-24gb:
     label: Cloud GPU — NVIDIA A10 24GB

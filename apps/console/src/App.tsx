@@ -8,6 +8,7 @@ import { AuthPage, explain, FormError } from "./auth-form";
 import type { Unsaved } from "./Glossary";
 import { SignIn } from "./SignIn";
 
+const StatusPage = lazy(() => import("./StatusPage"));
 const Setup = lazy(() => import("./Setup").then(({ Setup }) => ({ default: Setup })));
 const Console = lazy(() => import("./Console"));
 const SESSION = ["session"];
@@ -21,6 +22,17 @@ function setupToken(): string | null {
 }
 
 export function App() {
+  if (window.location.pathname === "/status" || window.location.pathname === "/status/") {
+    return (
+      <Suspense fallback={<Loading label="Checking services…" />}>
+        <StatusPage />
+      </Suspense>
+    );
+  }
+  return <SessionApp />;
+}
+
+function SessionApp() {
   const client = useQueryClient();
   const [setup, setSetup] = useState(setupToken);
   const [ready, setReady] = useState<string>();

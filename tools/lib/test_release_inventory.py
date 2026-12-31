@@ -74,7 +74,8 @@ class ReleaseInventoryTests(unittest.TestCase):
             self.assertEqual(report["deployment_profile"], name)
             self.assertEqual(report["profiles"], [])
             self.assertEqual(
-                report["layers"], ["control", "console"] if size == 5 else ["control"]
+                report["layers"],
+                ["control", "web-console"] if size == 5 else ["control"],
             )
             self.assertEqual(sum(r["required"] for r in report["roles"]), size)
             for row in report["roles"]:

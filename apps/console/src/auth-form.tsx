@@ -31,7 +31,10 @@ export function AuthPage({
     <main className="login-page">
       <div className="login-bar">
         <Brand />
-        <Appearance />
+        <div className="flex items-center gap-3">
+          <a className="sub-link" href="/status">System status</a>
+          <Appearance />
+        </div>
       </div>
       <div className="login-layout">
         <div className="login-art" aria-hidden="true">

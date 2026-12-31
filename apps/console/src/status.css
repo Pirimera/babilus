@@ -1,0 +1,66 @@
+.status-page {
+  min-height: 100dvh;
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+}
+.status-wrap { width: min(48rem, 100% - 2rem); margin: auto; }
+.status-page header {
+  background: var(--chrome);
+  border-bottom: 1px solid hsl(var(--border));
+}
+.status-page header .status-wrap, .status-heading, .check-details, .check-details span,
+.status-summary, .status-report li { display: flex; align-items: center; gap: .85rem; }
+.status-page header .status-wrap { height: 4.75rem; }
+.status-page header .brand { margin-right: auto; }
+.status-page header a { font-weight: 650; }
+.status-page main { padding-block: clamp(2rem, 8vh, 6rem) 2rem; }
+.status-heading, .check-details { justify-content: space-between; }
+.status-heading { margin-bottom: 1.5rem; }
+.status-heading h1 { font-size: clamp(1.65rem, 4vw, 2rem); font-weight: 680; letter-spacing: -.035em; }
+.status-report { overflow: hidden; padding: 0; gap: 0; border-radius: 1rem; }
+.status-summary {
+  --tone: hsl(var(--muted-foreground));
+  padding: clamp(1.25rem, 4vw, 2rem);
+  gap: 1.125rem;
+  background-color: color-mix(in srgb, var(--tone) 7%, var(--chrome));
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.status-summary::after {
+  content: "";
+  position: absolute; inset: -45% -2rem -45% auto; width: 16rem;
+  mask: url("../../../brand/3-ikon/babilus-ikon-renkli.svg") center/contain no-repeat;
+  background: var(--tone); opacity: .07; z-index: -1;
+}
+.status-summary[data-state="operational"] { --tone: hsl(var(--success)); }
+.status-summary[data-state="maintenance"] { --tone: hsl(var(--warning)); }
+.status-summary[data-state="disrupted"] { --tone: hsl(var(--destructive)); }
+.status-summary > span {
+  flex: none; display: grid; place-items: center;
+  width: 3rem; height: 3rem; border-radius: 50%;
+  background: var(--tone); color: var(--chrome);
+}
+.status-summary h2 { font-size: clamp(1.18rem, 4vw, 1.5rem); letter-spacing: -.025em; font-weight: 650; }
+.status-summary p, .check-details, .status-scope { color: hsl(var(--muted-foreground)); }
+.status-summary p { margin-top: .2rem; font-size: .95rem; }
+.status-report ul { padding-inline: clamp(1.25rem, 4vw, 2rem); }
+.status-report li { padding-block: 1.45rem; font-weight: 550; }
+.status-report li + li { border-top: 1px solid hsl(var(--border)); }
+.status-report li > svg { color: hsl(var(--muted-foreground)); }
+.status-report strong { margin-left: auto; font-size: .875rem; font-weight: 600; color: hsl(var(--muted-foreground)); }
+.status-report strong[data-available=true] { color: hsl(var(--success)); }
+.status-report strong[data-available=false] { color: hsl(var(--destructive)); }
+.status-report strong::before { content: ""; display: inline-block; width: .5rem; height: .5rem; border-radius: 50%; background: currentColor; margin-right: .5rem; }
+.check-details { margin-top: 1.25rem; font-size: .84rem; flex-wrap: wrap; gap: .375rem; }
+.check-details span { gap: .375rem; }
+.check-details time { font-variant-numeric: tabular-nums; }
+.status-scope { margin-top: 2.5rem; font-size: .875rem; line-height: 1.6; }
+@media (max-width: 34rem) {
+  .status-summary { align-items: flex-start; flex-direction: column; gap: .75rem; }
+  .status-summary > span { width: 2.5rem; height: 2.5rem; }
+  .status-report li { font-size: .9rem; gap: .5rem; }
+  .status-report strong { font-size: .8rem; }
+  .status-page header .status-wrap { gap: .5rem; }
+  .check-details { flex-direction: column; align-items: flex-start; }
+}

@@ -61,7 +61,7 @@ const routing = admin + "routing/catalog",
   prompts = admin + "prompts/catalog",
   voices = admin + "voice/catalog";
 
-function Effective({ kind, task }: { kind: "routing" | "prompts"; task: string }) {
+export function Effective({ kind, task, workspace }: { kind: "routing" | "prompts"; task: string; workspace?: string }) {
   const [filter, set] = useState("");
   const data = useData<{ blocked_reasons?: string[]; prompt_preview?: string }>(
     admin + kind + "/effective?" + filter,
@@ -81,7 +81,8 @@ function Effective({ kind, task }: { kind: "routing" | "prompts"; task: string }
         }}
       >
         <label>Task<Input required name="task" placeholder="Task or capability" defaultValue={task} /></label>
-        <label>Optional workspace<Input name="tenant_id" placeholder="Workspace ID" /></label>
+        {workspace ? <input type="hidden" name="tenant_id" value={workspace} /> :
+          <label>Optional workspace<Input name="tenant_id" placeholder="Workspace ID" /></label>}
         {kind === "prompts" && <label>Locale<Input className="max-w-28" name="locale" defaultValue="en" minLength={2} /></label>}
         <Button type="submit" variant="outline">
           Preview saved settings

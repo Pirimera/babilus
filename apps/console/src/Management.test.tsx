@@ -552,3 +552,85 @@ it("persists the rail layout but keeps the current role in control of the menu",
   expect(screen.queryByRole("link", { name: "Console users" })).toBeNull();
   localStorage.removeItem("console.navigation");
 });
+
+it("reports tunnel checks, active GPU locks, individual VRAM and uptime without showing raw lock tokens", async () => {
+  open("system", "viewer", {
+    "GET /v1/admin/health/detail": {
+      gpu_mutex: { A: "12345678-private" },
+      tunnel: { available: true, status: "degraded", process_running: true, credentials_present: false, config_present: true },
+      host: { uptime_seconds: 91000, gpu_vram: { devices: [{ name: "card0", percent: 45 }] } },
+    },
+  });
+  await screen.findByText("12345678");
+  expect(screen.queryByText(/-private/)).toBeNull();
+  expect(screen.getByText("Credentials")).toBeTruthy();
+  expect(screen.getByText("1d 1h 16m")).toBeTruthy();
+  expect(screen.getByRole("meter", { name: "VRAM · card0" })).toBeTruthy();
+});
+
+it("can export up to 500 applied audit rows", async () => {
+  open("audit", "admin", {
+    "GET /v1/admin/audit?limit=100": { items: [] },
+    "GET /v1/admin/audit?limit=500": { items: [] },
+  });
+  fireEvent.change(await screen.findByLabelText("Event limit"), { target: { value: "500" } });
+  expect(screen.queryByText("Export filtered CSV")).toBeNull();
+  await press("Apply filters");
+  expect((await screen.findByText("Export filtered CSV")).getAttribute("href")).toBe("/v1/admin/audit/export?limit=500");
+});
+
+it("reviews a previous cloud model and preserves only the approved successor fields", async () => {
+  const path = "/v1/admin/cloud/routes";
+  const { writes } = open("providers", "admin", {
+    "GET /v1/admin/providers": { providers: [
+      { id: "cloud", key_status: "configured", tier: "cloud", model_ids: ["one", "two", "three"], capabilities: [] },
+    ] },
+    "GET /v1/admin/catalog/models": { providers: [] },
+    ["GET " + path]: { revision: "rev", routes: [{
+      id: "primary", provider: "cloud", task: "rewrite", slot: "primary", model: "two", mode: "newest",
+      key_status: "configured", previous: { provider: "cloud", model: "one" },
+      successor: { provider: "cloud", model: "three", eligible: false },
+      retirement: { confirmed: true, retires_on: "2030-02-05", days_left: 12 },
+    }] },
+    ["PUT " + path + "/primary"]: {},
+  });
+  await screen.findByText("Cloud routes need attention");
+  await press("Edit");
+  await press("Use previous model · cloud / one");
+  await press("Save route");
+  expect(writes()).toHaveLength(0);
+  await press("Update route");
+  await waitFor(() => expect(writes()).toHaveLength(1));
+  expect(writes()[0]?.body).toEqual({ revision: "rev", mode: "successor", provider: "cloud", model: "one",
+    successor: { provider: "cloud", model: "three" } });
+});
+
+it("shows urgent cloud route changes to administrators on Overview", async () => {
+  open("overview", "admin", {
+    "GET /v1/admin/cloud/routes": { revision: "rev", routes: [
+      { id: "text", task: null, model: "legacy", listed: false, provider: "cloud", key_status: "configured" },
+      { id: "other", model: "covered", listed: false, mode: "successor", successor: { eligible: true }, key_status: "configured" },
+    ] },
+  });
+  expect((await screen.findByRole("link", { name: "Review cloud routes" })).getAttribute("href")).toBe("#providers");
+  expect(screen.getByText(/legacy · Unlisted/)).toBeTruthy();
+  expect(screen.queryByText(/covered/)).toBeNull();
+});
+
+it("clears a successor promoted to the device default before confirming the route", async () => {
+  open("providers", "admin", {
+    "GET /v1/admin/providers": { providers: [
+      { id: "cloud", tier: "cloud", key_status: "configured", model_ids: ["old", "new"], capabilities: [] },
+    ] },
+    "GET /v1/admin/catalog/models": { providers: [] },
+    "GET /v1/admin/cloud/routes": { revision: "rev", routes: [{
+      id: "device", task: null, slot: "primary", provider: "cloud", model: "old", mode: "successor",
+      newer: "new", successor: { provider: "cloud", model: "new" }, key_status: "configured",
+    }] },
+  });
+  await press("Edit");
+  await press("Use newer model · new");
+  expect(screen.queryByText("Clear successor")).toBeNull();
+  await press("Save route");
+  expect(await screen.findByText("Update Device text default / primary?")).toBeTruthy();
+});
