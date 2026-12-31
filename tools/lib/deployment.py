@@ -665,9 +665,30 @@ def mounts_for(profile: Profile) -> dict[str, dict[str, tuple[str, bool]]]:
 
 
 def _verify_mounts(
-    name: str, volumes: list[dict[str, Any]], root: Path | None, profile: Profile
+    name: str, service: dict[str, Any], root: Path | None, profile: Profile
 ) -> None:
+    volumes = service.get("volumes", [])
     expected = mounts_for(profile).get(name, {})
+    if (
+        name == "gateway"
+        and service.get("environment", {}).get("HOST_LOG_RELAY_DIR") == "service-logs"
+    ):
+        # A private site overlay can bind only this directory, never the Docker socket.
+        if root is None:
+            raise ReleaseError("A relay mount needs an installation root")
+        directory = root / ".service-logs"
+        if (
+            not directory.is_dir()
+            or directory.resolve() != directory
+            or directory.stat().st_uid != os.getuid()
+            or directory.stat().st_mode & 0o077
+            or any(
+                p.name != "babilus-logs.sock" or p.is_symlink() or not p.is_socket()
+                for p in directory.iterdir()
+            )
+        ):
+            raise ReleaseError("Expected a private relay socket directory")
+        expected = {**expected, "/host/root/service-logs": (".service-logs", True)}
     if len(volumes) != len(expected) or {v["target"] for v in volumes} != set(expected):
         raise ReleaseError(f"Unexpected mount targets for {name}")
     for volume in volumes:
@@ -736,7 +757,7 @@ def verify_topology(
             )
         ):
             raise ReleaseError(f"Unexpected device access for {name}")
-        _verify_mounts(name, service.get("volumes", []), root, plan.profile)
+        _verify_mounts(name, service, root, plan.profile)
         reservations = (
             service.get("deploy", {}).get("resources", {}).get("reservations", {})
         )

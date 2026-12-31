@@ -198,6 +198,36 @@ class DeploymentTests(unittest.TestCase):
         with self.assertRaises(dp.ReleaseError):
             dp.verify_topology(doc, plan)
 
+    def test_private_log_relay_requires_exact_read_only_directory(self) -> None:
+        profile = self.target("nvidia-single")
+        pins = manifest()
+        plan = dp.resolve(self.root, profile, pins)
+        doc = self.render(profile, pins)
+        gateway = doc["services"]["gateway"]
+        directory = self.root / ".service-logs"
+        directory.mkdir(mode=0o700)
+        mount = {
+            "type": "bind",
+            "source": str(directory),
+            "target": "/host/root/service-logs",
+            "read_only": True,
+        }
+        gateway["volumes"].append(mount)
+        with self.assertRaises(dp.ReleaseError):
+            dp.verify_topology(doc, plan, root=self.root)
+        gateway["environment"]["HOST_LOG_RELAY_DIR"] = "service-logs"
+        dp.verify_topology(doc, plan, root=self.root)
+        for invalid in (
+            {"source": "/var/run/docker.sock"},
+            {"read_only": False},
+            {"target": "/host/root"},
+        ):
+            with patch.dict(mount, invalid), self.assertRaises(dp.ReleaseError):
+                dp.verify_topology(doc, plan, root=self.root)
+        (directory / "unexpected").touch()
+        with self.assertRaises(dp.ReleaseError):
+            dp.verify_topology(doc, plan, root=self.root)
+
     def test_gb10_can_add_vllm_vision_and_speech(self) -> None:
         profile = self.target("nvidia-single", vision_engine="vllm", speech=True)
         pins = manifest()

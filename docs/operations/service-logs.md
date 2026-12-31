@@ -45,6 +45,34 @@ of the private directory. Do not widen socket permissions to resolve a mismatch.
    a snapshot. Select **Follow live**, observe a new entry and stop the stream.
    A viewer must receive HTTP 403. Check the catalog again after a replacement.
 
+## Private directory alongside the release
+
+If the host mount is managed by a different account, the site operator can
+use a dedicated directory under the release root. Create `.service-logs`
+with mode 0700 as the operator and run the relay there. Pass the following
+additional service configuration through the site's private Compose overlay.
+Replace the source with the absolute path to that release's directory.
+Keep the normal host mount in place for telemetry.
+
+```yaml
+services:
+  gateway:
+    environment:
+      HOST_LOG_RELAY_DIR: service-logs
+    volumes:
+      - type: bind
+        source: /path/to/release/.service-logs
+        target: /host/root/service-logs
+        read_only: true
+        bind:
+          create_host_path: false
+```
+
+Use the same overlay for preflight and activation. The verifier requires the
+operator-owned directory and permits only the relay socket inside. Prepare a
+new directory when switching release roots. Remove both overlay entries when
+disabling the feature.
+
 ## Unavailable services and rollback
 
 | Catalog state | Operator check |
