@@ -82,6 +82,7 @@ services:
       HOST_ROOT_PATH: /host/root
       HOST_DISK_PATHS: ${HOST_DISK_PATHS:-/host/root/opt/babilus,/host/root/opt/babilus/data}
       HOST_GPU_METRICS: ${HOST_GPU_METRICS:-true}
+      BABILUS_HEALTH_WORKERS: "${BABILUS_HEALTH_WORKERS:-face-service,llm-service,ocr-service,transform-service,video-service,vlm-service}"
       DOCKER_LOGS_ENABLED: "false"
       DOCKER_COMPOSE_PROJECT: ${DOCKER_COMPOSE_PROJECT:-}
     depends_on:

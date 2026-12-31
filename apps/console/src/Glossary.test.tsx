@@ -219,6 +219,18 @@ it("keeps the draft when the gateway refuses it", async () => {
   expect(screen.getByLabelText("Reason")).toHaveProperty("value", "Yeni gerekçe.");
 });
 
+it("lets an admin change the glossary requirement without changing versions", async () => {
+  const { calls } = open("admin", [[LINK]], 1, "yayin-tr@1");
+  await openVersion("yayin-tr@1");
+  press("Glossary requirement…");
+  const required = await screen.findByRole("checkbox", { name: /Require a matching glossary/ });
+  expect(required).toHaveProperty("checked", true);
+  fireEvent.click(required);
+  expect(writes(calls)).toHaveLength(0);
+  press("Save requirement");
+  await waitFor(() => expect(writes(calls).map((call) => call.body)).toEqual([{ glossary: "yayin-tr@1", required: false }]));
+});
+
 it("compares with the active version, publishes, activates and goes back in separate steps", async () => {
   const next = [{ ...LINK, preferred: "bağ" }, entry("T03", "online", "çevrim içi")];
   const { calls } = open("admin", [[LINK, MAIL], next], 1, "yayin-tr@1");

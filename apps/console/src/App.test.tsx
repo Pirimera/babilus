@@ -42,6 +42,7 @@ function open(answers: Record<string, Answer>, hash = "") {
   const all: Record<string, Answer> = {
     "GET /v1/console/session": signedOut,
     "GET /ready": () => Response.json(ready),
+    "GET /v1/admin/health/detail": () => Response.json({}),
     ...answers,
   };
   vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {

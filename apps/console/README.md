@@ -1,6 +1,6 @@
 # Console
 
-React successor to the [ops console](../ops-console/). It signs people in with their own [console account](../../docs/operations/runbook.md#console-accounts), sets up new accounts, shows gateway readiness, compares local models, runs the [Studio workflow](#studio) and manages workspace glossaries and application access. The ops console remains available for other administration.
+The React Console uses [Publikit](../../packages/publikit/README.md) and individual [console accounts](../../docs/operations/runbook.md#console-accounts). It covers model evaluation, Studio, operations, routing, workspaces, application access and user administration. The separate [ops console](../ops-console/) remains available.
 
 The [image](Dockerfile) serves the built files with Nginx and forwards `/v1/admin`, `/v1/console` and `/ready` to the gateway's console listener. It holds no credentials. Follow [Console accounts](../../docs/operations/runbook.md#console-accounts) to run it.
 
@@ -15,6 +15,36 @@ bun run typecheck && bun run test && bun run build
 The development server listens on `http://127.0.0.1:5173` and sends `/v1` and `/ready` to the gateway's console listener at `http://127.0.0.1:3082`. Set `CONSOLE_API` to use another address. The gateway needs `CONSOLE_ORIGIN=http://127.0.0.1:5173`, and `http://localhost:5173` counts as a different origin. The session cookie is `Secure`, so use a browser that accepts such cookies on loopback.
 
 A setup link has the form `/#setup=TOKEN`. The page removes the token from the address bar and draws the QR code locally. The CSRF token stays in memory. A 401 from the session check returns the browser to the sign-in form within a minute.
+
+## Navigation and roles
+
+Use **Ctrl K** or **Cmd K** to find a page. On narrow screens, choose **More** for the complete menu. The theme button switches between light and dark. The browser stores the theme preference. The gateway enforces the role on each request.
+
+| Role | Available areas |
+| --- | --- |
+| Viewer | Overview, registry and model hub, providers, effective routes and prompts, voices, glossary summaries, workspace usage, jobs and system health. Every user manages their own password under Settings. |
+| Operator | Viewer tools plus Evaluate, Studio, text and vision Playground, glossary drafts, provider refresh, favorites, queue limits, requeue, maintenance, service logs and audit history. |
+| Admin | Operator tools plus user accounts, workspace policies, application keys, glossary publishing and activation, catalog edits, cloud route changes, model downloads, model server controls and audit export. |
+
+### Operations
+
+Overview refreshes every 30 seconds while active. Pause it to inspect a snapshot. **Jobs** filters the recent jobs and failures provided by the gateway, up to 15 of each. Requeue reuses the saved callback key. Check application delivery history first because another notification may follow. **System** shows resource use, worker probes and maintenance controls. Drain affects all workspaces. Review whether admission should resume afterwards.
+
+**Service logs** lists running services from the [private log relay](../../docs/operations/service-logs.md). Snapshots and live events contain filtered operational summaries. Follow live keeps at most 1,000 lines and closes the stream when you leave. If the source is offline or disabled, refresh the catalog after it is restored.
+
+**Audit trail** and its CSV export use the same applied filters and a limit of 100 events.
+
+### Intelligence
+
+**Models** separates the registry from local and cloud catalogs. Refreshing provider lists can trigger approved retirement rules. **Providers** manages cloud selections, successors and manual retirement dates. A new cloud target receives a trial request. **Routing**, **Prompts** and **Voices** submit the reviewed catalog revision. Reload and review edits on a version conflict. Effective previews use saved settings. Use approved samples in **Playground**, where routing can allow cloud execution.
+
+**Model hub** searches Hugging Face and checks file compatibility. Review the repository and license before accepting a download. Starting a server can interrupt local inference. Installation and startup leave task routing unchanged. Registration remains a separate configuration step. Model promotion remains disabled.
+
+### Access
+
+**Workspaces** shows daily usage. An admin can check a new ID, edit a policy, validate routing and review the proposed change. Existing policies require the exact revision from the latest read. The editor preserves the credential digest without displaying it. The first sync checks the ID again before saving. Coordinate first-time setup because the gateway has no atomic create-only operation.
+
+**Console users** issues setup links, changes roles, disables accounts, resets credentials and ends sessions. Deliver the one-time link privately before leaving the page. Changing your own password requires an authenticator code and revokes other sessions.
 
 ## Evaluate
 
@@ -63,6 +93,8 @@ Under **MCP access**, select incoming metadata access or outgoing tool discovery
 
 Choose **Brief and proofread** to add the missing permissions for `publishing.brief` 0.1.0 and `publishing.proofread` 0.2.0. Review the list before saving. These permissions also allow the two individual calls. This shortcut leaves workspace policy unchanged.
 
+**Review agent** adds the pinned review agent and brief permissions. Add proofreading 0.2.0 separately for a two-step review.
+
 Store each new key securely before leaving this page. The list shows key IDs, expiry and last use. Rotation gives the old key 24 hours by default. Revoking a key also stops jobs and callbacks accepted under that key. Disabling an application is reversible. Revoking access permanently retires the entire record.
 
 ## Resources
@@ -71,7 +103,7 @@ This page holds the [glossary of a workspace](../../docs/development/capability-
 
 A draft starts empty, from an existing version or from a file. Every save stores a new version number, because stored versions never change. The page shows errors and conflicts at their entries with a copy of the gateway's rules in [`terms.ts`](src/terms.ts). The gateway checks each draft again and has the last word. A draft with conflicts can be saved but not published.
 
-Publishing and activating are separate steps. Both show what changes against the active version. To go back, activate an earlier published version. Activation keeps the workspace's `required` setting, which only the API can change.
+Publishing and activating are separate steps. Both show what changes against the active version. To go back, activate an earlier published version. Activation keeps the workspace's `required` setting by default. An admin can change it during activation or through **Glossary requirement** on the active version. A required glossary blocks runs without a matching language.
 
 **Try it** runs the term check of one saved version, also of a draft, on up to 4,096 characters. It calls no model and stores nothing.
 

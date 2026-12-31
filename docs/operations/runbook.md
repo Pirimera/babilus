@@ -378,6 +378,12 @@ A repeated job ID retrieves the existing job.
 
 ## Health checks
 
+The release launcher sets `BABILUS_HEALTH_WORKERS` from the selected deployment
+profile. Compare the health report with the planned services, even when a
+container is missing. A failed probe of an expected worker remains `down`.
+CPU profiles issue no worker probes. Bare gateways without a plan retain the
+legacy probe list. This setting only affects monitoring.
+
 The administrator report separates [GPU activity and dedicated memory](gpu-telemetry.md). If the host exposes only the NVIDIA model name, check the optional sample path and freshness before interpreting an absent reading. A measured zero indicates an idle GPU.
 
 ```bash
@@ -621,6 +627,9 @@ no engine and training only prepares datasets, so neither has a profile setting.
 | Inference error rate | > 5% | Check worker logs, cloud fallback |
 
 ## Log locations
+
+The optional [private log relay](service-logs.md) supplies operational summaries
+to Console. Keep the Docker daemon socket out of the application containers.
 
 - Container logs: `./tools/release/production-stack-up.sh compose logs <service>`
 - Device: `/opt/babilus/logs/`

@@ -1,6 +1,6 @@
 # Babilus roadmap
 
-Build the platform through Agents, then tune the models and check each task for regular use. Keep measuring quality throughout development. The [HTTP contract](../../contracts/openapi.yaml) and the [service tests](../../tests/README.md) describe current behavior. Update this page with each group of changes.
+Complete the Console before resuming model optimization and task acceptance. Keep measuring quality throughout development. The [HTTP contract](../../contracts/openapi.yaml) and the [service tests](../../tests/README.md) describe current behavior. Update this page with each group of changes.
 
 | Order | Block | Status |
 | --- | --- | --- |
@@ -11,7 +11,8 @@ Build the platform through Agents, then tune the models and check each task for 
 | 5 | [Hub](#5-hub) | Offline workflow verified |
 | 6 | [MCP](#6-mcp) | Incoming catalog pilot verified |
 | 7 | [Agents](#7-agents) | Read-only application pilot verified |
-| 8 | [Model and task optimization](#8-model-and-task-optimization) | In progress, current focus |
+| Before 8 | [Console](#console) | Current focus |
+| 8 | [Model and task optimization](#8-model-and-task-optimization) | Paused for Console |
 | 9 | [Product acceptance and stability](#9-product-acceptance-and-stability) | Before regular use |
 | Alongside | [Contributions and quality measurement](#alongside) | Ongoing |
 
@@ -111,9 +112,15 @@ Experimental tasks can inform platform work while quality remains open. Keep hum
 
 **Done when** an agent can use only the capabilities it was granted, stops at a set limit, and tests cover both.
 
+## Console
+
+**Current focus.** Bring operations and administration into the [React Console](../../apps/console/README.md#navigation-and-roles) alongside Evaluate and Studio. Use Publikit across desktop and mobile layouts. Keep the operator interface available during verification.
+
+**Done when** the three roles can complete their permitted workflows against an installed gateway, denied actions have no effect, and workspace changes, operational confirmations, credential handling and responsive navigation have been verified. Track deployment and live verification separately from component tests.
+
 ## 8. Model and task optimization
 
-**In progress.** Start with proofreading. Keep false warnings, misplaced evidence, missed contradictions and unfinished answers separate. Keep ambiguous texts outside automatic scoring. The [stored report](../../apps/console/README.md#comparisons) can isolate a repeat and a text length for both models. Check the cases behind each count, including earlier failures that now pass.
+**Paused for Console.** Resume with proofreading. Keep false warnings, misplaced evidence, missed contradictions and unfinished answers separate. Keep ambiguous texts outside automatic scoring. The [stored report](../../apps/console/README.md#comparisons) can isolate a repeat and a text length for both models. Check the cases behind each count, including earlier failures that now pass.
 
 **Baseline.** The [fixed Turkish set](../../contracts/evaluation-sets/README.md) contains 52 synthetic examples. An archived three-repeat regression run located all 57 expected contradictions and raised no false warnings in 93 clean trials. Nine ambiguous trials were excluded from scoring. The set has been used during development. A separate, independently labelled sample is needed to estimate quality on new texts.
 

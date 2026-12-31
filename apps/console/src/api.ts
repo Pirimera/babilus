@@ -225,13 +225,16 @@ export class ApiError extends Error {
   }
 }
 
-type Options = { body?: unknown; csrf?: string; signal?: AbortSignal };
+type Options = { body?: unknown; csrf?: string; signal?: AbortSignal; match?: string };
 
-async function request(method: string, path: string, { body, csrf, signal }: Options = {}): Promise<Response> {
+export async function request(method: string, path: string, { body, csrf, signal, match }: Options = {}): Promise<Response> {
   const response = await fetch(path, {
     method,
     signal,
+    mode: "same-origin",
+    redirect: "error",
     headers: {
+      ...(match && { "If-Match": match }),
       ...(body !== undefined && { "Content-Type": "application/json" }),
       ...(csrf && { "X-CSRF-Token": csrf }),
     },

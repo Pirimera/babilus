@@ -251,6 +251,7 @@ function AccessEditor({ action, pending, error, cancel, save }: {
   if (action.kind === "create" || action.kind === "edit") {
     const permissions = tasks.split(/\s+/).filter(Boolean);
     const missing = WORKFLOW_PERMISSIONS.filter((task) => !permissions.includes(task));
+    const review = ["agent.publishing.review@0.1.0", WORKFLOW_PERMISSIONS[0]!].filter((task) => !permissions.includes(task));
     const valid = permissions.length > 0 && permissions.length <= 64 &&
       permissions.every((token) => /^[a-z0-9_.@-]{1,128}$/.test(token)) &&
       permissions.length === new Set(permissions).size;
@@ -291,10 +292,15 @@ function AccessEditor({ action, pending, error, cancel, save }: {
             onClick={() => setTasks([...permissions, ...missing].join("\n"))}>
             <Plus aria-hidden /> Brief and proofread
           </Button>
+          <Button variant="outline" disabled={pending || !review.length || permissions.length + review.length > 64}
+            onClick={() => setTasks([...permissions, ...review].join("\n"))}>
+            <Plus aria-hidden /> Review agent
+          </Button>
         </div>
         <p className="text-sm text-muted-foreground">
           Brief and proofread adds both steps. The application can also run each step separately.
           The workspace must allow both versions for the workflow to run.
+          Review agent adds the agent and source brief. A second step also needs proofreading 0.2.0.
         </p>
         <fieldset className="grid gap-2">
           <legend className="mb-2 text-sm font-medium">MCP access</legend>

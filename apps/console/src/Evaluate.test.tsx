@@ -55,6 +55,7 @@ function open(targets: object[], replies: Record<string, Reply> = {}, role: Role
       const user = { id: "0190", username: "deniz", role };
       return Response.json({ user, csrf_token: "synthetic-csrf", idle_expires_at: "", expires_at: "" });
     }
+    if (path === "/v1/admin/health/detail") return Response.json({});
     if (path === "/ready") {
       return Response.json({ ready: true, device_profile: "x", maintenance_mode: false, dependencies: {} });
     }
@@ -278,11 +279,13 @@ it("drops an outdated preview and refuses an empty or oversized text", async () 
   expect(enabled()).toBe(false);
 });
 
-it("hides the page from a viewer and asks the gateway for nothing", async () => {
+it("sends viewers to the dashboard and only asks for viewer health data", async () => {
   const calls = open([target(FIRST)], {}, "viewer");
   expect(await screen.findByText("Gateway is ready")).toBeTruthy();
   expect(screen.queryByRole("link", { name: "Evaluate" })).toBeNull();
-  expect(calls.some((call) => call.path.startsWith("/v1/admin/"))).toBe(false);
+  expect(calls.filter(({path}) => path.startsWith("/v1/admin/")).every(
+    ({method,path}) => method === "GET" && path === "/v1/admin/health/detail",
+  )).toBe(true);
 });
 it("shows no preview when the targets cannot be reloaded", async () => {
   open([target(FIRST)]);

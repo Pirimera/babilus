@@ -3,7 +3,6 @@
 import asyncio
 import json
 import struct
-from urllib.parse import parse_qs, urlsplit
 
 from tests.contract.client import ContractClient, record
 from tests.fixtures.fixture import fixed_worker
@@ -26,35 +25,19 @@ class LogSource:
             method, target, _ = raw.decode().split("\r\n")[0].split()
             assert method == "GET" and b"authorization:" not in raw.lower()
             self.calls += 1
-            url = urlsplit(target)
-            query = parse_qs(url.query)
             code = "200 OK"
             follow = False
-            if url.path == "/containers/json":
-                service = json.loads(query["filters"][0])["label"][0].split("=")[1]
-                assert query["all"] == ["true"]
-                record = {
-                    "Id": ID if service == "gateway" else "d" * 64,
-                    "State": "running",
-                    "Names": ["/synthetic"],
-                }
-                data = json.dumps(
-                    [record] if service in ("gateway", "valkey") else []
-                ).encode()
+            if target == "/catalog":
+                data = json.dumps({"gateway": ID, "valkey": "d" * 64}).encode()
             else:
-                assert url.path in (
-                    f"/containers/{ID}/logs",
-                    "/containers/" + "d" * 64 + "/logs",
-                )
-                assert query["tail"] == ["2"]
-                assert all(
-                    query[k] == ["true"] for k in ("stderr", "stdout", "timestamps")
-                )
-                if ID not in url.path:
+                _, mode, service, container, tail = target.split("/")
+                assert mode in ("history", "follow") and tail == "2"
+                assert (service, container) in (("gateway", ID), ("valkey", "d" * 64))
+                if service == "valkey":
                     code = "500 broken"
                     data = b"private-marker"
                 else:
-                    follow = query.get("follow") == ["true"]
+                    follow = mode == "follow"
                     data = b""
                     for index, line in enumerate(LINES, 1):
                         encoded = (line + "\n").encode()
@@ -146,7 +129,7 @@ async def run(source):
                     assert lines == LINES
                     record(res, stream=line)
                 await asyncio.wait_for(source.closed.wait(), 3)
-                assert not source.errors and source.calls == 23, (
+                assert not source.errors and source.calls == 11, (
                     source.errors,
                     source.calls,
                 )

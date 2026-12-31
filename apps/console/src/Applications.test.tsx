@@ -135,6 +135,19 @@ it("adds only missing workflow permissions and leaves existing grants intact unt
   await waitFor(() => expect(writes).toEqual([["PATCH", BASE + "/app", "csrf", { permissions }]]));
 });
 
+it("adds the review agent and source brief without granting the optional second step",async()=>{
+  const {writes}=open("admin",{...record(),permissions:["mcp.incoming"]});
+  await screen.findByText("Editor");
+  press("Edit access");
+  press("Review agent");
+  const permissions=["mcp.incoming","agent.publishing.review@0.1.0","capability.publishing.brief@0.1.0"];
+  expect(screen.getByRole("textbox",{name:"Permissions"})).toHaveProperty("value",permissions.join("\n"));
+  expect(button("Review agent")).toHaveProperty("disabled",true);
+  expect(writes).toEqual([]);
+  press("Save changes");
+  await waitFor(()=>expect(writes).toEqual([["PATCH",BASE+"/app","csrf",{permissions}]]));
+});
+
 it("edits MCP directions independently and leaves workspace policy and existing tasks intact", async () => {
   const { writes } = open("admin", { ...record(), permissions: [PERMISSION, "mcp.incoming"] });
   await screen.findByText("Editor");

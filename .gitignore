@@ -25,6 +25,7 @@ apps/ops-console/dist/
 .job-keys.env*
 .console-keys.env*
 /release.env
+/.service-logs/
 /.release-source
 /.runtime.lock
 *.pem

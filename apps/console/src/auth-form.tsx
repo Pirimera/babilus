@@ -16,18 +16,50 @@ import {
 import type { ReactNode } from "react";
 
 import { ApiError } from "./api";
+import { Appearance, Brand } from "./Appearance";
 
-export function AuthPage({ title, description, children }: { title: string; description: ReactNode; children: ReactNode }) {
+export function AuthPage({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description: ReactNode;
+  children: ReactNode;
+}) {
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-6 p-6">
-      <h1 className="text-center text-2xl font-semibold">Babilus console</h1>
-      <Card>
-        <CardHeader>
-          <CardTitle>{title}</CardTitle>
-          <CardDescription>{description}</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-4">{children}</CardContent>
-      </Card>
+    <main className="login-page">
+      <div className="login-bar">
+        <Brand />
+        <Appearance />
+      </div>
+      <div className="login-layout">
+        <div className="login-art" aria-hidden="true">
+          <div className="weave">
+            {Array.from({ length: 19 }, (_, i) => (
+              <i key={i} style={{ transform: "rotate(" + (i * 5 - 40) + "deg) translateY(" + (i * 5 - 45) + "px)" }} />
+            ))}
+          </div>
+          <p>Model operations</p>
+          <strong>
+            Evaluate models.
+            <br />
+            Manage access.
+            <br />
+            Monitor every job.
+          </strong>
+        </div>
+        <div className="login-form">
+          <h1>Babilus console</h1>
+          <Card>
+            <CardHeader>
+              <CardTitle>{title}</CardTitle>
+              <CardDescription>{description}</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-4">{children}</CardContent>
+          </Card>
+        </div>
+      </div>
     </main>
   );
 }

@@ -382,6 +382,7 @@ function Version({
   const heading = useRef<HTMLHeadingElement>(null);
   const [query, setQuery] = useState("");
   const [asking, setAsking] = useState<"publish" | "activate">();
+  const [required, setRequired] = useState<boolean>();
   const version = useVersion(tenant, reference);
   const active = reference === overview.active;
   const admin = session.user.role === "admin";
@@ -407,7 +408,7 @@ function Version({
   });
   const activate = useMutation({
     mutationFn: () =>
-      activateGlossary(tenant, { glossary: reference, required: overview.required }, session.csrf_token),
+      activateGlossary(tenant, { glossary: reference, required: required ?? overview.required }, session.csrf_token),
     onSuccess: (next) => {
       client.setQueryData(["glossary", "versions", tenant], next);
       setAsking(undefined);
@@ -419,6 +420,7 @@ function Version({
     publish.reset();
     activate.reset();
     onNotice("");
+    setRequired(undefined);
     setAsking(what);
     // Someone else may have activated another version since this page was loaded.
     void refresh();
@@ -470,9 +472,9 @@ function Version({
                     Publish…
                   </Button>
                 )}
-                {admin && !asking && data.status === "published" && !active && (
+                {admin && !asking && data.status === "published" && (
                   <Button onClick={() => ask("activate")}>
-                    <Play aria-hidden /> Activate…
+                    <Play aria-hidden /> {active ? "Glossary requirement…" : "Activate…"}
                   </Button>
                 )}
               </div>
@@ -487,9 +489,9 @@ function Version({
                   render={(comparison, ready) => (
                     <Ask
                       title={asking === "publish" ? `Publish ${reference}?` : `Use ${reference} for ${placeName(tenant)}?`}
-                      action={asking === "publish" ? `Publish ${reference}` : `Activate ${reference}`}
+                      action={asking === "publish" ? `Publish ${reference}` : active ? "Save requirement" : `Activate ${reference}`}
                       pending={publish.isPending || activate.isPending}
-                      blocked={!ready}
+                      blocked={!ready || (asking === "activate" && active && (required ?? overview.required) === overview.required)}
                       onAction={() => (asking === "publish" ? publish : activate).mutate()}
                       onCancel={() => setAsking(undefined)}
                     >
@@ -498,6 +500,13 @@ function Version({
                           ? "Publishing cannot be undone. It does not change any run. You activate the version in a separate step."
                           : "New runs and newly accepted jobs use this version at once. Jobs that are already accepted keep theirs. You can activate an earlier version again at any time."}
                       </p>
+                      {asking === "activate" && (
+                        <label className="flex items-start gap-2">
+                          <input type="checkbox" checked={required ?? overview.required} disabled={activate.isPending}
+                            onChange={(event) => setRequired(event.target.checked)} />
+                          Require a matching glossary. Stop runs when no active glossary fits the language of the text.
+                        </label>
+                      )}
                       {comparison}
                       {error && <FormError>{explain(error, FAILED)}</FormError>}
                     </Ask>

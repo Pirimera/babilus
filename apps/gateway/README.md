@@ -70,6 +70,10 @@ Görselde `enabled` ve `allow_vision` birlikte gerekir. Yalnız Google etiketlem
 
 ## Gözlem ve devir sınırı
 
+Yayın aracı, `BABILUS_HEALTH_WORKERS` değerini dağıtım profilindeki servislerden üretir. Etkinleştirilmeyen işçiler yoklanmaz. Etkin bir işçi erişilemezse `down` olarak görünür. Bu ayar görev yönlendirmesini değiştirmez. Eşzamanlı sağlık sorguları sürmekte olan makine ölçümünü paylaşır.
+
+İsteğe bağlı [yerel kayıt okuyucusu](../../docs/operations/service-logs.md) için `HOST_LOG_RELAY_DIR` değeri `HOST_ROOT_PATH` altındaki dizini belirtir. Docker yönetim soketi gateway'e bağlanmaz. Kayıt okuyucusu tanımlanmadığında geçmiş ve canlı akış kapalı kalır.
+
 [İşletim kılavuzundaki](../../docs/operations/runbook.md#collect-process-metrics) sayaçları rol ve süreç bazında toplayın. İş tüketicisinde `babilus_job_queue_wait_ms`, `babilus_job_processing_ms` ve `babilus_delivery_attempt_ms` histogramları ile `babilus_callback_deliveries_total` sayacı bulunur. Tek HTTP denemesinin süresi, yeniden denemeler dahil toplam teslimat süresinden farklıdır.
 
 [Salt okunur SQL](../../deploy/diagnostics/job-latency.sql) son 24 saatteki başarıların kuyruk, işlem ve toplam teslimat p95 değerlerini, örnek sayılarını ve tüm bekleyenler içindeki en eski kaydın yaşını döndürür. Örnek yoksa yüzdelik değer boştur. İş satırı son çalışmanın zamanlarını, teslimat satırı her çalışmanın ayrı sonucunu taşır. Gerçek karşılaştırmada her rolü eşdeğer yükle ayrı ölçün.

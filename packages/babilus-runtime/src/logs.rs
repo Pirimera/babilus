@@ -1,4 +1,4 @@
-//! Read-only service logs. The isolated adapter talks only to the harness socket.
+//! Read-only operational summaries over a dedicated local relay protocol.
 use crate::{Error, Gateway};
 use axum::{
     Json, Router,
@@ -13,7 +13,12 @@ use axum::{
 use reqwest::Client;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{io, os::unix::fs::FileTypeExt, time::Duration};
+use std::{
+    io,
+    os::unix::fs::FileTypeExt,
+    path::{Component, PathBuf},
+    time::Duration,
+};
 use tokio::time::timeout;
 
 const SERVICES: [&str; 13] = [
@@ -47,6 +52,38 @@ pub fn isolated(root: &std::path::Path) -> Result<Option<Client>, ()> {
     {
         return Err(());
     }
+    client(socket)
+}
+
+pub fn service() -> Result<Option<Client>, ()> {
+    let Some(dir) = std::env::var_os("HOST_LOG_RELAY_DIR") else {
+        return Ok(None);
+    };
+    let mut socket = PathBuf::from(std::env::var_os("HOST_ROOT_PATH").ok_or(())?);
+    if !socket.is_absolute() || dir.is_empty() {
+        return Err(());
+    }
+    for part in std::path::Path::new(&dir).components() {
+        let Component::Normal(name) = part else {
+            return Err(());
+        };
+        socket.push(name);
+        if socket.symlink_metadata().is_ok_and(|m| !m.is_dir()) {
+            return Err(());
+        }
+    }
+    socket.push("babilus-logs.sock");
+    if socket
+        .symlink_metadata()
+        .is_ok_and(|m| !m.file_type().is_socket())
+    {
+        return Err(());
+    }
+    // The relay can start after the gateway. Never fall back to a Docker socket.
+    client(socket)
+}
+
+fn client(socket: PathBuf) -> Result<Option<Client>, ()> {
     Client::builder()
         .unix_socket(socket)
         .no_proxy()
@@ -89,11 +126,9 @@ async fn bounded(mut response: reqwest::Response) -> Result<Vec<u8>, Error> {
     Ok(data)
 }
 
-async fn container(client: &Client, name: &str) -> Result<Option<Value>, Error> {
-    let filters = json!({"label":[format!("com.docker.compose.service={name}")]}).to_string();
+async fn catalog(client: &Client) -> Result<Value, Error> {
     let res = client
-        .get("http://docker/containers/json")
-        .query(&[("all", "true"), ("filters", filters.as_str())])
+        .get("http://relay/catalog")
         .timeout(WAIT)
         .send()
         .await
@@ -102,14 +137,16 @@ async fn container(client: &Client, name: &str) -> Result<Option<Value>, Error> 
         return Err(failed());
     }
     let data = crate::worker_json::decode(&bounded(res).await?).ok_or_else(failed)?;
-    let Some(row) = data.as_array().ok_or_else(failed)?.first() else {
-        return Ok(None);
-    };
-    let id = row["Id"].as_str().ok_or_else(failed)?;
-    if !(12..=64).contains(&id.len()) || !id.bytes().all(|c| c.is_ascii_hexdigit()) {
-        return Err(failed());
+    for (name, value) in data.as_object().ok_or_else(failed)? {
+        let id = value.as_str().ok_or_else(failed)?;
+        if !SERVICES.contains(&name.as_str())
+            || id.len() != 64
+            || !id.bytes().all(|c| c.is_ascii_hexdigit())
+        {
+            return Err(failed());
+        }
     }
-    Ok(Some(row.clone()))
+    Ok(data)
 }
 
 async fn services(State(app): State<Gateway>, headers: HeaderMap) -> Result<Json<Value>, Error> {
@@ -122,15 +159,15 @@ async fn services(State(app): State<Gateway>, headers: HeaderMap) -> Result<Json
     let Some(client) = &app.logs else {
         return Ok(fallback("unavailable"));
     };
+    let Ok(active) = catalog(client).await else {
+        return Ok(fallback("docker_error"));
+    };
     let mut rows = Vec::new();
     for service in SERVICES {
-        let result = container(client, service).await;
-        let value = match result {
-            Err(_) => return Ok(fallback("docker_error")),
-            Ok(None) => json!({"service":service,"status":"not_found","container_id":null}),
-            Ok(Some(row)) => {
-                json!({"service":service,"status":row["State"].as_str().unwrap_or("unknown"),
-                "container_id":&row["Id"].as_str().ok_or_else(failed)?[..12],"name":row["Names"][0].as_str().unwrap_or("").trim_start_matches('/')})
+        let value = match active[service].as_str() {
+            None => json!({"service":service,"status":"not_found","container_id":null}),
+            Some(id) => {
+                json!({"service":service,"status":"running","container_id":&id[..12],"name":service})
             }
         };
         rows.push(value);
@@ -171,25 +208,16 @@ async fn open(
         ));
     }
     let client = app.logs.as_ref().ok_or_else(disabled)?;
-    let row = container(client, &service).await?.ok_or_else(|| {
+    let active = catalog(client).await?;
+    let id = active[&service].as_str().ok_or_else(|| {
         Error::new(
             StatusCode::NOT_FOUND,
             "CONTAINER_NOT_FOUND",
             "No running service container",
         )
     })?;
-    let id = row["Id"].as_str().ok_or_else(failed)?;
-    let mut req = client
-        .get(format!("http://docker/containers/{id}/logs"))
-        .query(&[
-            ("stdout", "true"),
-            ("stderr", "true"),
-            ("timestamps", "true"),
-            ("tail", &tail.to_string()),
-        ]);
-    if follow {
-        req = req.query(&[("follow", "true")]);
-    }
+    let mode = if follow { "follow" } else { "history" };
+    let req = client.get(format!("http://relay/{mode}/{service}/{id}/{tail}"));
     let body = timeout(WAIT, req.send())
         .await
         .map_err(|_| failed())?

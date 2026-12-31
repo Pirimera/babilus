@@ -4,6 +4,10 @@ mod nvidia;
 
 use super::{container_stats, memory};
 use crate::Error;
+use futures_util::{
+    FutureExt,
+    future::{BoxFuture, Shared, WeakShared},
+};
 use serde_json::{Value, json};
 use std::{
     env,
@@ -13,6 +17,7 @@ use std::{
     mem::MaybeUninit,
     os::unix::fs::OpenOptionsExt,
     path::{Component, Path, PathBuf},
+    sync::Mutex,
     time::Duration,
 };
 
@@ -197,17 +202,21 @@ fn tunnel(m: &Mounts) -> Value {
         "status":status,"config_path":config})
 }
 
-pub(super) async fn read(service: bool) -> Result<(Value, Value), Error> {
-    if !service {
-        return Ok((container_stats().await?, unavailable()));
-    }
+#[derive(Clone)]
+struct Sample {
+    host: Option<Value>,
+    disks: Vec<Value>,
+    gpu: Option<Value>,
+    activity: Option<Value>,
+    tunnel: Value,
+}
+
+async fn measure() -> Option<Sample> {
     // A slow filesystem can outlive the HTTP deadline. Keep the permit
     // inside the task until the actual statvfs call returns.
     static PROBES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
-    let Ok(permit) = PROBES.try_acquire() else {
-        return Ok((container_stats().await?, unavailable()));
-    };
-    let task = tokio::task::spawn_blocking(move || {
+    let permit = PROBES.try_acquire().ok()?;
+    tokio::task::spawn_blocking(move || {
         let _permit = permit;
         let m = Mounts::service();
         let host = if absolute(&m.proc) {
@@ -216,10 +225,47 @@ pub(super) async fn read(service: bool) -> Result<(Value, Value), Error> {
             None
         };
         let disks: Vec<_> = m.disks.iter().filter_map(|p| disk(p, &m.root)).collect();
-        (host, disks, nvidia::read(&m), tunnel(&m))
-    });
-    let Ok(Ok((host, disks, (gpu, activity), tunnel))) =
-        tokio::time::timeout(Duration::from_secs(3), task).await
+        let (gpu, activity) = nvidia::read(&m);
+        Sample {
+            host,
+            disks,
+            gpu,
+            activity,
+            tunnel: tunnel(&m),
+        }
+    })
+    .await
+    .ok()
+}
+
+type Probe = BoxFuture<'static, Option<Sample>>;
+
+// Share only an in-flight filesystem read. A weak reference cannot retain a
+// completed sample, extend its freshness or keep cancelled readers alive.
+fn pending(slot: &Mutex<Option<WeakShared<Probe>>>) -> Shared<Probe> {
+    let mut current = slot.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(active) = current.as_ref().and_then(WeakShared::upgrade)
+        && active.peek().is_none()
+    {
+        return active;
+    }
+    let next = measure().boxed().shared();
+    *current = next.downgrade();
+    next
+}
+
+pub(super) async fn read(service: bool) -> Result<(Value, Value), Error> {
+    if !service {
+        return Ok((container_stats().await?, unavailable()));
+    }
+    static ACTIVE: Mutex<Option<WeakShared<Probe>>> = Mutex::new(None);
+    let Ok(Some(Sample {
+        host,
+        disks,
+        gpu,
+        activity,
+        tunnel,
+    })) = tokio::time::timeout(Duration::from_secs(3), pending(&ACTIVE)).await
     else {
         return Ok((container_stats().await?, unavailable()));
     };
@@ -238,6 +284,15 @@ pub(super) async fn read(service: bool) -> Result<(Value, Value), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn concurrent_readers_share_only_the_pending_measurement() {
+        let slot = Mutex::new(None);
+        let readers = (0..12).map(|_| pending(&slot)).collect::<Vec<_>>();
+        assert!(readers.iter().all(|r| r.ptr_eq(&readers[0])));
+        drop(readers);
+        assert!(slot.lock().unwrap().as_ref().unwrap().upgrade().is_none());
+    }
 
     #[test]
     fn synthetic_host_reports_only_expected_metadata() {
