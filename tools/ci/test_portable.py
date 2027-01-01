@@ -12,7 +12,9 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
+from deploy.install.first_run import start
 from tests.fixtures.remote import certificate
 from tools.lib import deployment, release
 from tools.lib.test_rust_compose import manifest
@@ -171,6 +173,119 @@ class PortableFixture(unittest.TestCase):
         )
 
 
+class StartupTests(unittest.TestCase):
+    def test_startup_order_and_failure(self) -> None:
+        launch = Path("/site/launch")
+        with patch("deploy.install.first_run.subprocess.run") as run:
+            start(launch, {})
+            self.assertEqual(
+                [c.args[0] for c in run.call_args_list],
+                [[launch, "up"], [launch, "verify-running"]],
+            )
+            run.reset_mock()
+            run.return_value.returncode = 0
+            start(launch, {"text:test": "MIT", "vision:test": "MIT"})
+            self.assertEqual(
+                [c.args[0][-1] for c in run.call_args_list],
+                ["ollama", "list", "text:test", "vision:test", "up", "verify-running"],
+            )
+            run.reset_mock()
+            run.side_effect = subprocess.CalledProcessError(1, "up")
+            with self.assertRaises(subprocess.CalledProcessError):
+                start(launch, {})
+            run.assert_called_once_with([launch, "up"], check=True)
+
+
+class FirstRunTests(PortableFixture):
+    def setUp(self) -> None:
+        super().setUp()
+        for script in ("babilusctl.py", "first_run.py"):
+            shutil.copyfile(
+                release.ROOT / "deploy/install" / script, self.root / script
+            )
+        self.revision = self.root / "revision"
+        self.revision.write_text(self.revisions[self.package] + "\n")
+        self.setup_command = (
+            sys.executable,
+            "-I",
+            self.root / "first_run.py",
+            "--package",
+            self.package,
+            self.site,
+            "--profile",
+        )
+
+    def test_prepares_console_and_preserves_existing_site(self) -> None:
+        result = self.invoke(
+            *self.setup_command,
+            "cpu-cloud",
+            "--gateway-port",
+            "18080",
+            "--console-port",
+            "18091",
+        )
+        self.assertIn("Validated 5 services", result)
+        self.assertIn("http://127.0.0.1:18091", result)
+        self.assertIn("console-setup admin", result)
+        self.assertNotIn("Startup verified", result)
+        profile = json.loads((self.site / "deployment.json").read_text())
+        self.assertEqual(profile["gateway_port"], 18080)
+        self.assertEqual(profile["web_console_port"], 18091)
+        keys = self.site / ".console-keys.env"
+        original = keys.read_text()
+        self.assertIn("CONSOLE_ORIGIN=http://127.0.0.1:18091", original)
+        self.assertEqual(keys.stat().st_mode & 0o777, 0o600)
+        self.assertNotIn("CONSOLE_SECRET_KEYS", result)
+        self.invoke(*self.setup_command, "cpu-cloud", "--start", fail=True)
+        self.assertEqual(original, keys.read_text())
+        self.assertIn(
+            "Validated 5 services",
+            self.invoke(
+                self.site / "current/tools/release/production-stack-up.sh", "check"
+            ),
+        )
+
+    def test_remote_keeps_one_origin_and_protects_registration(self) -> None:
+        _, settings = certificate(self.root)
+        private = self.root / "private.env"
+        private.write_text("".join(f"{k}={v}\n" for k, v in settings.items()))
+        private.chmod(0o600)
+        result = self.invoke(
+            *self.setup_command,
+            "cpu-remote",
+            "--remote-env",
+            private,
+            "--console-port",
+            "18091",
+        )
+        keys = (self.site / ".console-keys.env").read_text()
+        self.assertEqual(keys.count("CONSOLE_ORIGIN="), 1)
+        self.assertIn("CONSOLE_ORIGIN=http://127.0.0.1:18091", keys)
+        self.assertNotIn("synthetic-remote-token", result)
+
+    def test_failed_checks_do_not_select_a_site(self) -> None:
+        for options in (("cpu-cloud", "--console-port", "3080"), ("cpu-remote",)):
+            self.invoke(*self.setup_command, *options, fail=True)
+            self.assertFalse(self.site.exists())
+        self.revision.write_text("0" * 40)
+        self.assertIn(
+            "approved revision",
+            self.invoke(*self.setup_command, "cpu-cloud", fail=True),
+        )
+        self.revision.write_text(self.revisions[self.package])
+        self.package.with_suffix(".pyz.sig").write_text("wrong")
+        self.assertIn(
+            "signature", self.invoke(*self.setup_command, "cpu-cloud", fail=True)
+        )
+        self.package.write_bytes(b"damaged")
+        self.assertIn(
+            "Checksum mismatch",
+            self.invoke(*self.setup_command, "cpu-cloud", fail=True),
+        )
+        self.assertFalse(self.site.exists())
+        self.assertFalse(list(self.root.glob(".first-run-*")))
+
+
 class PortableReleaseTests(PortableFixture):
     def test_signed_gpu_check_is_independent_of_the_site(self) -> None:
         for device in ("rtx-4090-24gb", "cloud-gpu-l40s-48gb", "h100-80gb-x4"):
@@ -238,7 +353,13 @@ class PortableReleaseTests(PortableFixture):
         link = self.site / "current/.console-keys.env"
         self.assertTrue(link.is_symlink())
         self.assertEqual(link.resolve(), keyring.resolve())
-        upgrade: list[str | Path] = [sys.executable, "-I", self.package, "upgrade", self.site]
+        upgrade: list[str | Path] = [
+            sys.executable,
+            "-I",
+            self.package,
+            "upgrade",
+            self.site,
+        ]
         keyring.unlink()
         self.assertIn("Missing Console keyring", self.invoke(*upgrade, fail=True))
         self.assertFalse(keyring.exists())

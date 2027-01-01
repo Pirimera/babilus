@@ -279,22 +279,23 @@ jobs:
           fi
           cd portable
           sha256sum -c babilus.pyz.sha256
-          site="$RUNNER_TEMP/babilus-cpu"
+          site="$(mktemp -d "$RUNNER_TEMP/private.XXXXXXXX")/babilus-cpu"
           # This disposable signer exercises the verifier and never signs a release for distribution.
           signer="$RUNNER_TEMP/ci-test-key"
           ssh-keygen -q -t ed25519 -N '' -f "$signer"
           printf 'babilus-release %s\n' "$(cat "$signer.pub")" > "$signer.allowed"
           ssh-keygen -Y sign -f "$signer" -n babilus-release-v1 babilus.pyz
-          python3 -I ../deploy/install/babilusctl.py --signers "$signer.allowed" --revision "$GITHUB_SHA" install --profile cpu-cloud "$site"
+          trust="$RUNNER_TEMP/babilus-trust"
+          mkdir -m 700 "$trust"
+          cp ../deploy/install/{first_run,babilusctl}.py "$trust/"
+          cp "$signer.allowed" "$trust/allowed_signers"
+          printf '%s\n' "$GITHUB_SHA" > "$trust/revision"
+          # The native stack owns the default ports on this ephemeral runner.
+          python3 -I "$trust/first_run.py" --profile cpu-cloud --gateway-port 18080 --console-port 18091 --start "$site"
           test "$(cat "$site/current/.release-source")" = "$GITHUB_SHA"
-          # The native smoke stack still owns 3080 on this ephemeral runner.
-          python3 -I - "$site/deployment.json" <<'PY'
-          import json, pathlib, sys
-          profile = pathlib.Path(sys.argv[1])
-          profile.write_text(json.dumps({**json.loads(profile.read_text()), "gateway_port": 18080}))
-          PY
-          "$site/current/tools/release/production-stack-up.sh" up
-          "$site/current/tools/release/production-stack-up.sh" verify-running
+          curl -fsS http://127.0.0.1:18091/status | grep -q 'id="root"'
+          curl -fsS http://127.0.0.1:18091/v1/console/status | jq -e '.state == "operational"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18091/ready)" = 401
 
   sign-portable:
     needs: native-startup

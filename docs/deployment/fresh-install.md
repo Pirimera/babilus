@@ -1,5 +1,7 @@
 # Install Babilus on a new host
 
+For an online installation with a private Console, use the [guided first run](portable.md#first-run-with-console) in step 3. Leave out `--start` to inspect the site before starting any services.
+
 1. Choose a [deployment profile](../../deploy/profiles/README.md). Check architecture, local storage, permissions and network policy. Verify [GPU eligibility](gpu-qualification.md) for local inference. Confirm independent administrative access and a recovery path with the [device checklist](../operations/device-security.md).
 2. Check for an existing deployment, Compose projects and persistent volumes. If any exist, stop the fresh install and use the appropriate [upgrade procedure](README.md). Preserve the database and its original job keyring.
 3. Obtain an approved revision, trusted launcher and signer keys through an independent channel. Download the matching signed release or use an [offline archive](offline.md). Follow the [portable installation commands](portable.md) as the site owner. The host needs no GitHub account or Actions runner.
