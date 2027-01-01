@@ -84,7 +84,7 @@ babilus/
 
 ## Deploy targets
 
-The [portable installer](docs/deployment/portable.md) prepares a Linux CPU or DGX Spark site without Git or a training environment. It saves the [deployment profile](deploy/profiles/README.md) for service selection and sets `DEVICE_PROFILE` for routing and capacity. The checkout launcher defaults to the 12-service DGX Spark stack. See [CPU cloud](docs/deployment/README.md#cpu-cloud) or [CPU remote](docs/deployment/README.md#cpu-remote) for provider setup and [hardware qualification](docs/deployment/gpu-qualification.md) for hardware acceptance.
+The [guided first run](docs/deployment/portable.md#first-run-with-console) prepares a signed Linux CPU or DGX Spark release with Console and a private status page. It needs no Git checkout. The installer saves the [deployment profile](deploy/profiles/README.md) and sets `DEVICE_PROFILE` for routing and capacity. See [CPU cloud](docs/deployment/README.md#cpu-cloud) or [CPU remote](docs/deployment/README.md#cpu-remote) for provider setup and [hardware qualification](docs/deployment/gpu-qualification.md) for hardware acceptance.
 
 | Profile | Use case |
 |---------|----------|

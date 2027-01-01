@@ -1,6 +1,6 @@
 # Babilus roadmap
 
-Complete the Console before resuming model optimization and task acceptance. Keep measuring quality throughout development. The [HTTP contract](../../contracts/openapi.yaml) and the [service tests](../../tests/README.md) describe current behavior. Update this page with each group of changes.
+Verify signed distribution and first installation before resuming model optimization and task acceptance. Keep measuring quality throughout development. The [HTTP contract](../../contracts/openapi.yaml) and the [service tests](../../tests/README.md) describe current behavior. Update this page with each group of changes.
 
 | Order | Block | Status |
 | --- | --- | --- |
@@ -11,8 +11,9 @@ Complete the Console before resuming model optimization and task acceptance. Kee
 | 5 | [Hub](#5-hub) | Offline workflow verified |
 | 6 | [MCP](#6-mcp) | Incoming catalog pilot verified |
 | 7 | [Agents](#7-agents) | Read-only application pilot verified |
-| Before 8 | [Console](#console) | Current focus |
-| 8 | [Model and task optimization](#8-model-and-task-optimization) | Paused for Console |
+| Before 8 | [Console](#console) | Operations and administration unified |
+| Before 8 | [Signed distribution and first run](#signed-distribution-and-first-run) | Current focus |
+| 8 | [Model and task optimization](#8-model-and-task-optimization) | Paused for installation |
 | 9 | [Product acceptance and stability](#9-product-acceptance-and-stability) | Before regular use |
 | Alongside | [Contributions and quality measurement](#alongside) | Ongoing |
 
@@ -114,13 +115,17 @@ Experimental tasks can inform platform work while quality remains open. Keep hum
 
 ## Console
 
-**Current focus.** Bring operations and administration into the [React Console](../../apps/console/README.md#navigation-and-roles) alongside Evaluate and Studio. Use Publikit across desktop and mobile layouts. Keep the operator interface available during verification.
+The [React Console](../../apps/console/README.md#navigation-and-roles) includes operations and administration alongside Evaluate and Studio. Its status page works without signing in.
 
 **Done when** the three roles can complete their permitted workflows against an installed gateway, denied actions have no effect, and workspace changes, operational confirmations, credential handling and responsive navigation have been verified. Track deployment and live verification separately from component tests.
 
+## Signed distribution and first run
+
+Verify the [guided installation](../deployment/portable.md#first-run-with-console) on both native CPU architectures, sign the tested archive with protected approval and verify it with independently distributed trust files. On a clean staging host, check Console enrollment, anonymous status, blocked administration and an authorized synthetic job before accepting the installation. Keep migration of existing data separate.
+
 ## 8. Model and task optimization
 
-**Paused for Console.** Resume with proofreading. Keep false warnings, misplaced evidence, missed contradictions and unfinished answers separate. Keep ambiguous texts outside automatic scoring. The [stored report](../../apps/console/README.md#comparisons) can isolate a repeat and a text length for both models. Check the cases behind each count, including earlier failures that now pass.
+**Paused for installation.** Resume with proofreading. Keep false warnings, misplaced evidence, missed contradictions and unfinished answers separate. Keep ambiguous texts outside automatic scoring. The [stored report](../../apps/console/README.md#comparisons) can isolate a repeat and a text length for both models. Check the cases behind each count, including earlier failures that now pass.
 
 **Baseline.** The [fixed Turkish set](../../contracts/evaluation-sets/README.md) contains 52 synthetic examples. An archived three-repeat regression run located all 57 expected contradictions and raised no false warnings in 93 clean trials. Nine ambiguous trials were excluded from scoring. The set has been used during development. A separate, independently labelled sample is needed to estimate quality on new texts.
 

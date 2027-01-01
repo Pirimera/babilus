@@ -16,7 +16,13 @@ Mevcut kurulumlarda ad değişikliği ortam ayarlarını, geri çağrıları, de
 
 Rust geçidi ve iş tüketicisi aynı çalışma zamanı kütüphanesini kullanır. Model işçileri ve veri kümesi hazırlığı Python ile çalışır. Linux AMD64 ve ARM64 üzerinde bulut sağlayıcısı veya tek bir özel HTTPS modeli seçebilirsiniz. Yerel NVIDIA kurulumu için [donanım koşullarına](deploy/profiles/README.md) bakın.
 
-[İmzalı kurulumu](docs/deployment/portable.md) operatör başlatır. Her makine aynı sürüm paketini kullanabilir. Kurumun anahtarları, kiracı kuralları ve yedekleri Git dışında tutulur.
+[İmzalı ilk kurulum](docs/deployment/portable.md#first-run-with-console) Linux sunucuda Git gerektirmeden Console ve durum sayfasını hazırlar. Güvenilir kurulum araçlarını, açık anahtarı ve onaylı sürüm bilgisini paketten bağımsız edinin. Üç sürüm dosyasının bulunduğu dizinde, yeni bir CPU kurulumu için aşağıdaki komutu çalıştırın.
+
+```bash
+python3 -I "$HOME/babilus-trust/first_run.py" --profile cpu-cloud "$HOME/babilus-site"
+```
+
+Bu komut servisleri başlatmaz. Çıktıdaki başlatma ve kontrol komutlarını izleyin. İlk yönetici hesabını özel bir terminalde oluşturun. Bulut modeli için sağlayıcı anahtarı ve çalışma alanı izni gerekir. Mevcut kurulumlarda [yükseltme adımlarını](docs/deployment/portable.md#upgrade-a-portable-site) kullanın. Kurumun anahtarlarını, kiracı kurallarını ve yedeklerini Git dışında tutun.
 
 ## Katkı ve lisans
 

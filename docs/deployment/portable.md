@@ -6,7 +6,7 @@ Use this procedure for a **new Linux installation** or an upgrade of a site crea
 | --- | --- | --- |
 | `cpu-cloud` | Linux AMD64 or ARM64 | Gateway, job consumer, PostgreSQL and Valkey. The console is optional. |
 | `cpu-remote` | Linux AMD64 or ARM64 | Same four services and an optional console, enabled by default. One operator-managed HTTPS model. |
-| `nvidia-single` | Linux ARM64, DGX Spark GB10 | Twelve services including the console, Ollama and local workers. |
+| `nvidia-single` | Linux ARM64, DGX Spark GB10 | Eleven services including Ollama and local workers. Console adds a twelfth. |
 
 ## Before you run the installer
 
@@ -14,7 +14,37 @@ Use Bash, Linux core utilities, OpenSSH with `ssh-keygen -Y`, Python 3.11+ with 
 
 Download `babilus.pyz`, `babilus.pyz.sha256` and `babilus.pyz.sig` from the approved [versioned release](https://github.com/Pirimera/babilus/releases) into a private directory, or obtain them from a trusted offline signer. Keep the previous signed artifact for recovery. Provision the [trusted launcher](../../deploy/install/babilusctl.py), expected commit and trusted public key independently of the downloaded release. Use a dedicated OpenSSH allowed signers file with one line per approved signing key, for example `babilus-release namespaces="babilus-release-v1" ssh-ed25519 <approved-public-key>`. Protect it and the launcher from writes by the artifact publisher.
 
-Set `CTL` to the trusted launcher's absolute path, `SIGNERS` to the trusted file and `REVISION` to the approved 40-character commit. From the artifact directory run the following commands.
+## First run with Console
+
+For a new online site, obtain a private `$HOME/babilus-trust` directory from your release administrator through an independent channel. It contains four files:
+
+- Reviewed copies of [first_run.py](../../deploy/install/first_run.py) and [babilusctl.py](../../deploy/install/babilusctl.py).
+- `allowed_signers` in the format above. Verify the key fingerprint with the administrator.
+- `revision` containing the approved 40-character Git commit on one line.
+
+Keep the download in a different directory. From that directory choose **one** command below. Use an unused site path under an existing private parent. Leave `COMPOSE_PROJECT` unset.
+
+```bash
+setup=(python3 -I "$HOME/babilus-trust/first_run.py")
+site="$HOME/babilus-site"
+"${setup[@]}" --profile cpu-cloud "$site"
+# Or, with a private TLS model and the seven registration settings:
+"${setup[@]}" --profile cpu-remote --remote-env "$HOME/private/model.env" "$site"
+# Or, on DGX Spark GB10:
+"${setup[@]}" --profile nvidia-single "$site"
+```
+
+The helper verifies the checksum, signature and revision, creates a separate project and private keyrings, and checks the Console-enabled configuration before selecting the new directory. It refuses an existing target. For a second isolated site choose distinct free ports with `--gateway-port 18080 --console-port 18091`. The default endpoints are loopback only. Preparation does not test port availability.
+
+Follow the printed commands to start and verify. For an approved unattended first start, add `--start` to the **initial** command. This downloads images and starts containers. On GB10 it also retrieves both registered Ollama models. Review model licenses and disk needs before opting in. CPU cloud can start without inference credentials. Configure the [provider and grants](README.md#cpu-cloud) before using a model. CPU remote verifies the [registered server](README.md#cpu-remote) during startup.
+
+After verification, run the printed [administrator setup](../operations/runbook.md#console-accounts) once in a private terminal. Visit `http://127.0.0.1:3091/` on the host, use the one-time token, set a password and enroll an authenticator. Check `/status` while signed out. Follow the [acceptance checklist](fresh-install.md) before admitting traffic.
+
+If startup fails, keep the new site, project and keys. Use the printed launcher with `compose ps`, correct the reported issue, then run `check`, `up` and `verify-running` on that installation. Never repeat account setup to check readiness. It resets credentials.
+
+## Manual verification
+
+For manual installation, offline transfer or upgrades, set `CTL` to the trusted launcher's absolute path, `SIGNERS` to the trusted file and `REVISION` to the approved 40-character commit. From the artifact directory run the following commands.
 
 ```bash
 python3 -I -c 'import sys, yaml; assert sys.version_info >= (3, 11)'
@@ -26,7 +56,7 @@ candidate=(python3 -I "$CTL" --signers "$SIGNERS" --revision "$REVISION" --packa
 
 `babilusctl.py` verifies the detached `babilus.pyz.sig` with OpenSSH, checks the expected revision, then loads the exact verified copy. Never execute a downloaded archive directly or use its checksum as authorization. Do not trust a key bundled alongside a release.
 
-Check the full source commit, profile, architecture, image digests and expected schema version. The package includes the Python control-plane release manifest, launcher, Compose files, configuration defaults and database scripts. For an internal mirror or disconnected site, follow the [offline transfer procedure](offline.md) before installing. It covers image archives, license checks and separately approved weights. Rust handoff remains separate.
+Check the full source commit, profile, architecture, image digests and expected schema version. The package includes the Rust gateway and consumer image references, launcher, Compose files, configuration defaults and database scripts. For an internal mirror or disconnected site, follow the [offline transfer procedure](offline.md) before installing. It covers image archives, license checks and separately approved weights.
 
 ## GPU qualification outside a site
 
@@ -67,7 +97,7 @@ Set `gateway_port` in `deployment.json` to change the default 3080. Use `"web_co
 
 ## Start only after operational approval
 
-Arrange Docker Engine access. Online installations pull the public Babilus images anonymously. An operator-managed mirror may require separate credentials. For [CPU cloud](README.md#cpu-cloud), add an approved provider key to the site's private `.env` and prepare tenant policies. For [GB10](README.md#production-release), check NVIDIA support. Online installations provision the required Ollama weights using the site's launcher. Offline GB10 sites use the verified read-only copy. Rerun `check` after changing settings. Never log resolved Compose data.
+Arrange Docker Engine access. Online installations pull the public Babilus images anonymously. An operator-managed mirror may require separate credentials. For [CPU cloud](README.md#cpu-cloud), add an approved provider key to the site's private `.env` and prepare tenant policies. For [GB10](README.md#production-release), check NVIDIA support and provision both weights using the linked Ollama commands with `"$launch"` before manual startup. Offline GB10 sites use the verified read-only copy. Rerun `check` after changing settings. Never log resolved Compose data.
 
 ```bash
 "$launch" check
